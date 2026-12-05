@@ -1,0 +1,21 @@
+# Relay for machines that cannot open a port. scripts/install.sh --relay HOST fills in
+# the host and installs it; it passes TLS through without being able to decrypt it.
+[Unit]
+Description=syncem relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=syncem-relay
+Environment=SYNCEM_RELAY_HOST=@HOST@
+ExecStart=/usr/local/bin/syncem relay
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

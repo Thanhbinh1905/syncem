@@ -12,26 +12,62 @@ import (
 
 	"github.com/Thanhbinh1905/syncem/internal/auth"
 	"github.com/Thanhbinh1905/syncem/internal/files"
+	"github.com/Thanhbinh1905/syncem/internal/manage"
+	"github.com/Thanhbinh1905/syncem/internal/transport"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 
-// New builds the router.
-func New(log *slog.Logger, login *auth.Handler, fh *files.Handler, pages *web.Pages) http.Handler {
+// Deps are the handlers the router dispatches to.
+type Deps struct {
+	Login  *auth.Handler
+	Manage *manage.Handler
+	Files  *files.Handler
+	DAV    http.Handler
+	Pages  *web.Pages
+}
+
+// New builds the router. allowHTTP accepts plain HTTP from any address.
+func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	h := func(fn func(http.ResponseWriter, *http.Request) error) http.Handler {
 		return handle(log, fn)
 	}
-	assets := pages.Assets()
+	assets := d.Pages.Assets()
+	login := d.Login
 
 	mux := http.NewServeMux()
 	mux.Handle(web.AssetsPrefix, assets)
 	mux.Handle("GET /apple-touch-icon.png", assets)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, _ *http.Request) { _ = d.Pages.Handoff(w) })
 	mux.Handle("/login", h(login.Login))
 	mux.Handle("/logout", h(login.Logout))
+	mux.Handle("/setup", h(login.Setup))
+	mux.Handle("/invite/{token}", h(login.Invite))
+	mux.Handle("POST /api/session", h(login.Session))
 	mux.Handle("/api/token", h(login.Token))
-	mux.Handle("GET /api/whoami", login.Guard(h(login.Whoami)))
-	mux.Handle("/", login.Guard(h(fh.Serve)))
-	return logRequests(log, secure(mux))
+	mux.Handle("GET /api/handoff", login.Guard(h(login.Handoff)))
+	d.Manage.Register(mux, login.Guard)
+	mux.Handle("/dav/", login.BasicGuard(d.DAV))
+	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
+	mux.Handle("/", login.Guard(h(d.Files.Serve)))
+	return logRequests(log, transport.PlainGuard(allowHTTP, csrf(secure(mux))))
+}
+
+// csrf asks state-changing API calls for a custom header, which a page on
+// another site cannot send without a CORS preflight that this server refuses.
+func csrf(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			p := r.URL.Path
+			if strings.HasPrefix(p, "/api/") && p != "/api/token" && !strings.HasPrefix(p, "/api/cluster/") && r.Header.Get("X-Syncem") == "" {
+				http.Error(w, "missing X-Syncem header", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func handle(log *slog.Logger, fn func(http.ResponseWriter, *http.Request) error) http.Handler {
@@ -60,6 +96,12 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, files.ErrInvalidPath):
 		return http.StatusBadRequest
+	case errors.Is(err, files.ErrForbidden), errors.Is(err, auth.ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, files.ErrQuota):
+		return http.StatusInsufficientStorage
+	case errors.Is(err, auth.ErrNotControl):
+		return http.StatusConflict
 	case errors.Is(err, files.ErrMethod), errors.Is(err, auth.ErrMethodNotAllowed):
 		return http.StatusMethodNotAllowed
 	case errors.Is(err, auth.ErrBadCredentials), errors.Is(err, auth.ErrUnauthorized):
@@ -83,6 +125,8 @@ func message(err error, status int) string {
 		return files.ErrExists.Error()
 	case errors.Is(err, files.ErrInvalidPath):
 		return files.ErrInvalidPath.Error()
+	case errors.Is(err, files.ErrQuota):
+		return files.ErrQuota.Error()
 	}
 	return err.Error()
 }

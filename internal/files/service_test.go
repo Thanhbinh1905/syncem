@@ -83,3 +83,41 @@ func write(t *testing.T, p string, b []byte) {
 		t.Fatal(err)
 	}
 }
+
+func TestRealFollowsLinksInOrder(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"a/deep", "b", "secret"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// b/up leads to a/deep; b/up/.. is therefore a, not b.
+	if err := os.Symlink("../a/deep", filepath.Join(dir, "b", "up")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("up/../../secret", filepath.Join(dir, "b", "tricky")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../..", filepath.Join(dir, "a", "deep", "out")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewService(root)
+	for in, want := range map[string]string{
+		"b/up/x":     "a/deep/x",
+		"b/up/../y":  "a/y",
+		"b/tricky":   "secret",
+		"b/new/file": "b/new/file",
+		".":          ".",
+	} {
+		if got, ok := s.Real(in); !ok || got != want {
+			t.Errorf("Real(%q) = %q %v, want %q", in, got, ok, want)
+		}
+	}
+	if _, ok := s.Real("a/deep/out/x"); ok {
+		t.Error("a link out of the root resolved")
+	}
+}

@@ -1,4 +1,5 @@
-// Package web holds the browser UI: static assets, the file browser page and the login page.
+// Package web holds the browser UI: static assets, the file browser, the
+// management page and the sign-in pages.
 package web
 
 import (
@@ -16,7 +17,7 @@ import (
 	"strings"
 )
 
-//go:embed ui login.html
+//go:embed ui auth.html
 var embedded embed.FS
 
 // AssetsPrefix is the URL path under which UI assets are served.
@@ -27,7 +28,9 @@ type Pages struct {
 	assets  fs.FS
 	version string
 	index   []byte
-	login   *template.Template
+	manage  []byte
+	handoff []byte
+	auth    *template.Template
 }
 
 // NewPages prepares the embedded templates. The asset URLs carry a content hash,
@@ -41,47 +44,111 @@ func NewPages() (*Pages, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hash assets: %w", err)
 	}
-	index, err := fs.ReadFile(assets, "index.html")
-	if err != nil {
-		return nil, err
-	}
 	prefix := AssetsPrefix + version + "/"
-	index = bytes.ReplaceAll(index, []byte("__ASSETS_PREFIX__"), []byte(prefix))
-	index = bytes.ReplaceAll(index, []byte("__PATH_PREFIX__"), []byte("/"))
-
-	login, err := template.New("login.html").
-		Funcs(template.FuncMap{"asset": func(name string) string { return prefix + name }}).
-		ParseFS(embedded, "login.html")
+	page := func(name string) ([]byte, error) {
+		b, err := fs.ReadFile(assets, name)
+		if err != nil {
+			return nil, err
+		}
+		b = bytes.ReplaceAll(b, []byte("__ASSETS_PREFIX__"), []byte(prefix))
+		return bytes.ReplaceAll(b, []byte("__PATH_PREFIX__"), []byte("/")), nil
+	}
+	p := &Pages{assets: assets, version: version}
+	if p.index, err = page("index.html"); err != nil {
+		return nil, err
+	}
+	if p.manage, err = page("manage.html"); err != nil {
+		return nil, err
+	}
+	if p.handoff, err = page("handoff.html"); err != nil {
+		return nil, err
+	}
+	p.auth, err = template.New("auth.html").Funcs(template.FuncMap{
+		"asset": func(name string) string { return prefix + name },
+		"json": func(v any) (string, error) {
+			b, err := json.Marshal(v)
+			return string(b), err
+		},
+		"dict": func(kv ...any) map[string]any {
+			m := map[string]any{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				m[kv[i].(string)] = kv[i+1]
+			}
+			return m
+		},
+	}).ParseFS(embedded, "auth.html")
 	if err != nil {
 		return nil, err
 	}
-	return &Pages{assets: assets, version: version, index: index, login: login}, nil
+	return p, nil
 }
 
 // Index writes the file browser page with data embedded as base64 JSON.
 func (p *Pages) Index(w http.ResponseWriter, status int, data any) error {
+	return writeData(w, status, p.index, "__INDEX_DATA__", data)
+}
+
+// Manage writes the account and administration page.
+func (p *Pages) Manage(w http.ResponseWriter, status int, data any) error {
+	return writeData(w, status, p.manage, "__MANAGE_DATA__", data)
+}
+
+// Handoff writes the page that receives a login from another node.
+func (p *Pages) Handoff(w http.ResponseWriter) error {
+	writeHTML(w, http.StatusOK)
+	_, err := w.Write(p.handoff)
+	return err
+}
+
+func writeData(w http.ResponseWriter, status int, page []byte, marker string, data any) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
-	page := bytes.Replace(p.index, []byte("__INDEX_DATA__"), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
+	out := bytes.Replace(page, []byte(marker), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
 	writeHTML(w, status)
-	_, err = w.Write(page)
+	_, err = w.Write(out)
 	return err
 }
 
-// LoginView is what the login page shows.
-type LoginView struct {
-	Error    string
-	User     string
-	Next     string
-	Remember bool
+// AuthView is what the login, setup, invite and notice pages show.
+type AuthView struct {
+	Mode        string // login, remote, setup, invite, notice
+	Error       string
+	User        string
+	Next        string
+	To          string
+	Remember    bool
+	Code        string
+	Tab         string // setup: create or join
+	CanJoin     bool
+	JoinCode    string
+	InviteName  string
+	Reset       bool
+	ControlName string
+	ControlURLs []string
+	Title       string
+	Message     string
+	Refresh     string
 }
 
-// Login writes the login page.
-func (p *Pages) Login(w http.ResponseWriter, status int, v LoginView) error {
+// PageTitle is the window title for the mode.
+func (v AuthView) PageTitle() string {
+	switch v.Mode {
+	case "setup":
+		return "Thiết lập"
+	case "invite":
+		return "Lời mời"
+	case "notice":
+		return v.Title
+	}
+	return "Đăng nhập"
+}
+
+// Auth writes one of the sign-in pages.
+func (p *Pages) Auth(w http.ResponseWriter, status int, v AuthView) error {
 	var buf bytes.Buffer
-	if err := p.login.Execute(&buf, v); err != nil {
+	if err := p.auth.Execute(&buf, v); err != nil {
 		return err
 	}
 	writeHTML(w, status)
@@ -101,7 +168,7 @@ func (p *Pages) Assets() http.Handler {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
 		}
-		if name == "" || name == "index.html" {
+		if name == "" || strings.HasSuffix(name, ".html") {
 			http.NotFound(w, r)
 			return
 		}

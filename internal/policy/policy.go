@@ -1,0 +1,268 @@
+// Package policy is what every node knows about the cluster: users, active
+// sessions, grants and nodes, as published by the control. It also decides
+// what a signed-in user may see and change on one node.
+package policy
+
+import (
+	"crypto/ed25519"
+	"path"
+	"strings"
+)
+
+// Role is a user's role.
+type Role string
+
+const (
+	RoleAdmin  Role = "admin"
+	RoleMember Role = "member"
+)
+
+// Access is the level a grant gives.
+type Access string
+
+const (
+	Read  Access = "read"
+	Write Access = "write"
+)
+
+// Session kinds.
+const (
+	KindBrowser = "browser"
+	KindAPI     = "api"
+)
+
+// User is an account, without its password.
+type User struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Role   Role   `json:"role"`
+	Locked bool   `json:"locked,omitempty"`
+}
+
+// Grant gives one user access to one folder of one node. Path is root-relative,
+// "." for the whole drive. Quota is in bytes; 0 means none.
+type Grant struct {
+	UserID string `json:"user_id"`
+	NodeID string `json:"node_id"`
+	Path   string `json:"path"`
+	Access Access `json:"access"`
+	Quota  int64  `json:"quota,omitempty"`
+}
+
+// Session is an active login. Expires is Unix seconds, 0 for never. Scope, when
+// set, narrows an API token to one folder of one node.
+type Session struct {
+	ID      string `json:"id"`
+	UserID  string `json:"user_id"`
+	Kind    string `json:"kind"`
+	Expires int64  `json:"expires,omitempty"`
+	Scope   *Grant `json:"scope,omitempty"`
+}
+
+// Addr is one way to reach a node.
+type Addr struct {
+	URL  string `json:"url"`
+	Kind string `json:"kind"` // tailscale, domain, relay, extra
+}
+
+// Node is one machine in the cluster.
+type Node struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Addrs    []Addr `json:"addrs"`
+	LastSeen int64  `json:"last_seen,omitempty"` // Unix seconds, as the control saw it
+}
+
+// Policy is one published version of the cluster state.
+type Policy struct {
+	Version     int64             `json:"version"`
+	ClusterID   string            `json:"cluster_id"`
+	ControlKey  ed25519.PublicKey `json:"control_key"`
+	ControlNode string            `json:"control_node"`
+	Users       []User            `json:"users"`
+	Sessions    []Session         `json:"sessions"`
+	Grants      []Grant           `json:"grants"`
+	Nodes       []Node            `json:"nodes"`
+
+	users    map[string]User
+	sessions map[string]Session
+}
+
+// Index builds the lookup maps. Call it once after decoding or building.
+func (p *Policy) Index() *Policy {
+	p.users = make(map[string]User, len(p.Users))
+	for _, u := range p.Users {
+		p.users[u.ID] = u
+	}
+	p.sessions = make(map[string]Session, len(p.Sessions))
+	for _, s := range p.Sessions {
+		p.sessions[s.ID] = s
+	}
+	return p
+}
+
+// User finds a user by ID.
+func (p *Policy) User(id string) (User, bool) {
+	u, ok := p.users[id]
+	return u, ok
+}
+
+// Session finds an active session by ID.
+func (p *Policy) Session(id string) (Session, bool) {
+	s, ok := p.sessions[id]
+	return s, ok
+}
+
+// Node finds a node by ID.
+func (p *Policy) Node(id string) (Node, bool) {
+	for _, n := range p.Nodes {
+		if n.ID == id {
+			return n, true
+		}
+	}
+	return Node{}, false
+}
+
+// View is what one user may do on one node.
+func (p *Policy) View(u User, nodeID string, scope *Grant) View {
+	v := View{Admin: u.Role == RoleAdmin, Scope: scope, NodeID: nodeID}
+	for _, g := range p.Grants {
+		if g.UserID == u.ID && g.NodeID == nodeID {
+			v.Grants = append(v.Grants, g)
+		}
+	}
+	return v
+}
+
+// Visible reports whether a user may see a node at all.
+func (p *Policy) Visible(u User, nodeID string, scope *Grant) bool {
+	if scope != nil && scope.NodeID != nodeID {
+		return false
+	}
+	if u.Role == RoleAdmin {
+		return true
+	}
+	for _, g := range p.Grants {
+		if g.UserID == u.ID && g.NodeID == nodeID {
+			return true
+		}
+	}
+	return false
+}
+
+// View holds one user's grants on one node. Paths are root-relative with "."
+// for the root, as files.Clean returns them.
+type View struct {
+	NodeID string
+	Admin  bool
+	Grants []Grant
+	Scope  *Grant
+	// Real resolves the symlinks in a path. When set, a user limited to some
+	// folders must also be allowed on the path a symlink leads to.
+	Real func(p string) (string, bool)
+}
+
+// Within reports whether p is g or inside it.
+func Within(p, g string) bool {
+	return g == "." || p == g || strings.HasPrefix(p, g+"/")
+}
+
+// Can reports whether the user may read (or, with write, change) p.
+func (v View) Can(p string, write bool) bool {
+	if !v.can(p, write) {
+		return false
+	}
+	if v.Real == nil || (v.Admin && v.Scope == nil) {
+		return true
+	}
+	real, ok := v.Real(p)
+	return ok && (real == p || v.can(real, write))
+}
+
+func (v View) can(p string, write bool) bool {
+	if s := v.Scope; s != nil {
+		if s.NodeID != v.NodeID || !Within(p, s.Path) || (write && s.Access != Write) {
+			return false
+		}
+	}
+	if v.Admin {
+		return true
+	}
+	for _, g := range v.Grants {
+		if Within(p, g.Path) && (!write || g.Access == Write) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanChange reports whether p may be created, deleted or renamed: that needs
+// write access to the folder holding it, so a granted folder itself stays put.
+func (v View) CanChange(p string) bool {
+	if p == "." {
+		return false
+	}
+	return v.Can(path.Dir(p), true)
+}
+
+// Navigable reports whether p may be shown: it is readable, or a folder on the
+// way to something readable.
+func (v View) Navigable(p string) bool {
+	if v.Can(p, false) {
+		return true
+	}
+	roots := v.roots()
+	for _, g := range roots {
+		if Within(g, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// roots are the folders the user can read from, narrowed by the scope.
+func (v View) roots() []string {
+	var out []string
+	if v.Admin {
+		out = []string{"."}
+	} else {
+		for _, g := range v.Grants {
+			out = append(out, g.Path)
+		}
+	}
+	if s := v.Scope; s != nil {
+		if s.NodeID != v.NodeID {
+			return nil
+		}
+		var narrowed []string
+		for _, r := range out {
+			switch {
+			case Within(s.Path, r):
+				narrowed = append(narrowed, s.Path)
+			case Within(r, s.Path):
+				narrowed = append(narrowed, r)
+			}
+		}
+		out = narrowed
+	}
+	return out
+}
+
+// Quota returns the most specific quota covering p: the folder it applies to and
+// its limit in bytes. ok is false when no quota applies.
+func (v View) Quota(p string) (folder string, limit int64, ok bool) {
+	best := -1
+	for _, g := range v.Grants {
+		if d := depth(g.Path); g.Quota > 0 && Within(p, g.Path) && d > best {
+			folder, limit, ok, best = g.Path, g.Quota, true, d
+		}
+	}
+	return folder, limit, ok
+}
+
+func depth(p string) int {
+	if p == "." {
+		return 0
+	}
+	return strings.Count(p, "/") + 1
+}

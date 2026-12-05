@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,15 +15,17 @@ import (
 
 // Server configures `syncem serve`.
 type Server struct {
-	Addr      string
-	Root      string
-	StateDir  string
-	User      string
-	Password  string
-	Secret    string
-	PublicURL string
-	NoAuth    bool
-	Debug     bool
+	Addr          string
+	Root          string
+	StateDir      string
+	User          string // with Password, imported as the first admin on a fresh install
+	Password      string
+	AllowHTTP     bool
+	ACMEDirectory string
+	CAFile        string
+	Join          string
+	Advertise     []string
+	Debug         bool
 }
 
 // LoadServer reads flags first, then SYNCEM_* environment variables, then defaults.
@@ -42,21 +45,27 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 	var c Server
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&c.Addr, "addr", env("SYNCEM_ADDR", ":5000"), "listen address (SYNCEM_ADDR)")
+	fs.StringVar(&c.Addr, "addr", env("SYNCEM_ADDR", "127.0.0.1:5000"), "plain HTTP listen address, served to loopback and Tailscale only (SYNCEM_ADDR)")
 	fs.StringVar(&c.Root, "root", env("SYNCEM_ROOT", filepath.Join(home, "syncem")), "folder to share (SYNCEM_ROOT)")
-	fs.StringVar(&c.StateDir, "state-dir", env("SYNCEM_STATE_DIR", stateDefault), "where the signing secret is kept (SYNCEM_STATE_DIR)")
-	fs.StringVar(&c.User, "user", getenv("SYNCEM_USER"), "login name (SYNCEM_USER)")
-	fs.StringVar(&c.PublicURL, "public-url", getenv("SYNCEM_PUBLIC_URL"), "HTTPS URL that tailnet browsers are sent to, e.g. https://host.tailnet.ts.net (SYNCEM_PUBLIC_URL)")
-	fs.BoolVar(&c.NoAuth, "no-auth", getenv("SYNCEM_NO_AUTH") == "1", "disable login (SYNCEM_NO_AUTH=1)")
+	fs.StringVar(&c.StateDir, "state-dir", env("SYNCEM_STATE_DIR", stateDefault), "accounts, keys and certificates (SYNCEM_STATE_DIR)")
+	fs.BoolVar(&c.AllowHTTP, "allow-http", getenv("SYNCEM_ALLOW_HTTP") == "1", "accept plain HTTP from any address, behind your own TLS proxy (SYNCEM_ALLOW_HTTP=1)")
+	fs.StringVar(&c.ACMEDirectory, "acme-directory", getenv("SYNCEM_ACME_DIRECTORY"), "ACME server URL, Let's Encrypt by default (SYNCEM_ACME_DIRECTORY)")
+	fs.StringVar(&c.CAFile, "ca-file", getenv("SYNCEM_CA_FILE"), "extra CA certificates to trust, PEM (SYNCEM_CA_FILE)")
+	fs.StringVar(&c.Join, "join", getenv("SYNCEM_JOIN"), "join code used on the first start (SYNCEM_JOIN)")
 	fs.BoolVar(&c.Debug, "debug", getenv("SYNCEM_DEBUG") == "1", "log every request (SYNCEM_DEBUG=1)")
-	passFile := fs.String("password-file", getenv("SYNCEM_PASSWORD_FILE"), "file holding the password (SYNCEM_PASSWORD_FILE); SYNCEM_PASSWORD also works")
+	advertise := fs.String("advertise", getenv("SYNCEM_ADVERTISE"), "other URLs this machine is reachable at, comma separated (SYNCEM_ADVERTISE)")
+	passFile := fs.String("password-file", getenv("SYNCEM_PASSWORD_FILE"), "file holding the first admin's password (SYNCEM_PASSWORD_FILE)")
 	if err := fs.Parse(args); err != nil {
 		return Server{}, err
 	}
 	if fs.NArg() > 0 {
 		return Server{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
+	if getenv("SYNCEM_NO_AUTH") == "1" {
+		return Server{}, errors.New("SYNCEM_NO_AUTH was removed in syncem 2: every request needs an account")
+	}
 
+	c.User = getenv("SYNCEM_USER")
 	c.Password = getenv("SYNCEM_PASSWORD")
 	if *passFile != "" {
 		b, err := os.ReadFile(*passFile)
@@ -65,14 +74,53 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 		}
 		c.Password = strings.TrimSpace(string(b))
 	}
-	c.Secret = getenv("SYNCEM_SECRET")
-	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
-
-	if !c.NoAuth && (c.User == "" || c.Password == "") {
-		return Server{}, errors.New("set SYNCEM_USER and SYNCEM_PASSWORD (or --no-auth)")
+	// SYNCEM_PUBLIC_URL from syncem 1 is one more address to advertise.
+	for _, u := range append(strings.Split(*advertise, ","), getenv("SYNCEM_PUBLIC_URL")) {
+		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
+			c.Advertise = append(c.Advertise, u)
+		}
 	}
-	if c.Secret != "" && len(c.Secret) < 32 {
-		return Server{}, errors.New("SYNCEM_SECRET must be at least 32 characters")
+	return c, nil
+}
+
+// Relay configures `syncem relay`.
+type Relay struct {
+	Addr     string
+	Host     string // host:port nodes dial, written into the pairing code
+	StateDir string
+}
+
+// LoadRelay reads the relay's flags and environment.
+func LoadRelay(args []string, getenv func(string) string, stderr io.Writer) (Relay, error) {
+	home := getenv("HOME")
+	stateDefault := getenv("STATE_DIRECTORY")
+	if stateDefault == "" {
+		stateDefault = filepath.Join(home, ".local", "state", "syncem-relay")
+	}
+	env := func(key, def string) string {
+		if v := getenv(key); v != "" {
+			return v
+		}
+		return def
+	}
+	var c Relay
+	fs := flag.NewFlagSet("relay", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.StringVar(&c.Addr, "addr", env("SYNCEM_RELAY_ADDR", ":443"), "listen address (SYNCEM_RELAY_ADDR)")
+	fs.StringVar(&c.Host, "host", getenv("SYNCEM_RELAY_HOST"), "this machine's public host name or IP, for the pairing code (SYNCEM_RELAY_HOST)")
+	fs.StringVar(&c.StateDir, "state-dir", env("SYNCEM_STATE_DIR", stateDefault), "certificate, secret and claims (SYNCEM_STATE_DIR)")
+	if err := fs.Parse(args); err != nil {
+		return Relay{}, err
+	}
+	if c.Host == "" {
+		return Relay{}, errors.New("set SYNCEM_RELAY_HOST to this machine's public host name or IP")
+	}
+	if _, _, err := net.SplitHostPort(c.Host); err != nil {
+		_, port, err := net.SplitHostPort(c.Addr)
+		if err != nil {
+			return Relay{}, fmt.Errorf("bad listen address %q", c.Addr)
+		}
+		c.Host = net.JoinHostPort(c.Host, port)
 	}
 	return c, nil
 }

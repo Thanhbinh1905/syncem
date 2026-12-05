@@ -1,8 +1,11 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,136 +13,446 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 
-// Handler serves /login, /logout and the token API, and guards everything else.
+// ErrMethodNotAllowed is returned for a method an endpoint does not support.
+var ErrMethodNotAllowed = errors.New("method not allowed")
+
+// ErrNotControl is returned on a member node for what only the control can do.
+var ErrNotControl = errors.New("only the control can do this")
+
+// Handler serves login, logout, setup, invites and the token endpoints, and
+// guards everything else.
 type Handler struct {
-	svc   *Service
-	pages *web.Pages
-	log   *slog.Logger
-	now   func() time.Time
+	a           *Authenticator
+	pages       *web.Pages
+	log         *slog.Logger
+	now         func() time.Time
+	controlURLs func() []string                              // where the control can be reached, for member nodes
+	join        func(ctx context.Context, code string) error // joins another cluster from the setup page
+	removed     func() bool
+	endSession  func(ctx context.Context, id string) error
+}
+
+// HandlerConfig holds the optional hooks of a Handler.
+type HandlerConfig struct {
+	ControlURLs func() []string
+	Join        func(ctx context.Context, code string) error
+	Removed     func() bool
+	EndSession  func(ctx context.Context, token string) error // asks the control to end a token's session, on member nodes
 }
 
 // NewHandler wires the login endpoints.
-func NewHandler(svc *Service, pages *web.Pages, log *slog.Logger, now func() time.Time) *Handler {
-	return &Handler{svc: svc, pages: pages, log: log, now: now}
+func NewHandler(a *Authenticator, pages *web.Pages, log *slog.Logger, now func() time.Time, cfg HandlerConfig) *Handler {
+	h := &Handler{a: a, pages: pages, log: log, now: now, controlURLs: cfg.ControlURLs, join: cfg.Join, removed: cfg.Removed, endSession: cfg.EndSession}
+	if h.controlURLs == nil {
+		h.controlURLs = func() []string { return nil }
+	}
+	if h.removed == nil {
+		h.removed = func() bool { return false }
+	}
+	return h
 }
 
-// Login shows the login page and handles its form.
+func (h *Handler) ctrl() *control.Service { return h.a.ctrl }
+
+func (h *Handler) needsSetup() bool { return h.ctrl() != nil && h.ctrl().NeedsSetup() }
+
+// Login shows the login page and handles its form. On a member node it sends
+// the browser to the control's login page.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
-	next := safeNext(r.URL.Query().Get("next"))
+	q := r.URL.Query()
+	next, to := safeNext(q.Get("next")), q.Get("to")
+	if r.Method == http.MethodPost {
+		next, to = safeNext(r.PostFormValue("next")), r.PostFormValue("to")
+	}
+	if h.needsSetup() {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return nil
+	}
 	if r.Method != http.MethodPost {
-		if _, err := h.svc.Authenticate(r); err == nil {
-			http.Redirect(w, r, next, http.StatusSeeOther)
-			return nil
+		if p, err := h.a.Authenticate(r); err == nil && p.Cookie {
+			return h.finish(w, r, p.Token, p.Session, to, next)
 		}
-		return h.pages.Login(w, http.StatusOK, web.LoginView{Next: next, Remember: true})
+		if h.ctrl() == nil {
+			return h.remoteLogin(w, next)
+		}
+		return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "login", Next: next, To: to, Remember: true})
+	}
+	if h.ctrl() == nil {
+		return ErrNotControl
 	}
 
 	ip := ClientIP(r)
 	user := strings.TrimSpace(r.PostFormValue("user"))
 	remember := r.PostFormValue("remember") != ""
-	view := web.LoginView{User: user, Next: safeNext(r.PostFormValue("next")), Remember: remember}
-	err := h.svc.CheckPassword(ip, user, r.PostFormValue("password"))
+	view := web.AuthView{Mode: "login", User: user, Next: next, To: to, Remember: remember}
+	u, err := h.a.CheckPassword(ip, user, r.PostFormValue("password"))
 	var throttled *ThrottledError
 	switch {
 	case errors.As(err, &throttled):
 		view.Error = "Sai quá nhiều lần. Thử lại sau " + strconv.Itoa(int(throttled.Wait.Seconds())+1) + " giây."
-		return h.pages.Login(w, http.StatusTooManyRequests, view)
+		return h.pages.Auth(w, http.StatusTooManyRequests, view)
 	case err != nil:
-		h.log.Warn("login failed", "ip", ip)
+		h.log.Warn("login failed", "ip", ip, "user", user)
 		time.Sleep(400 * time.Millisecond)
 		view.Error = "Sai tên đăng nhập hoặc mật khẩu."
-		return h.pages.Login(w, http.StatusUnauthorized, view)
+		return h.pages.Auth(w, http.StatusUnauthorized, view)
 	}
-	h.log.Info("login", "ip", ip, "remember", remember)
-	kind := KindSession
+	tok, sess, err := h.startBrowserSession(w, r, u, remember)
+	if err != nil {
+		return err
+	}
+	h.log.Info("login", "user", u.Name, "ip", ip, "remember", remember)
+	return h.finish(w, r, tok, sess, to, next)
+}
+
+func (h *Handler) remoteLogin(w http.ResponseWriter, next string) error {
+	if h.removed() {
+		return h.pages.Auth(w, http.StatusServiceUnavailable, web.AuthView{Mode: "notice",
+			Title: "Máy này đã bị gỡ", Message: "Quản trị viên đã gỡ máy này khỏi hệ thống. Cài lại và tham gia bằng mã mới để dùng tiếp."})
+	}
+	p := h.a.Policy()
+	name := ""
+	if n, ok := p.Node(p.ControlNode); ok {
+		name = n.Name
+	}
+	return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "remote", Next: next, ControlName: name, ControlURLs: h.controlURLs()})
+}
+
+func (h *Handler) startBrowserSession(w http.ResponseWriter, r *http.Request, u policy.User, remember bool) (string, policy.Session, error) {
+	ttl := SessionTTL
 	if remember {
-		kind = KindRemember
+		ttl = RememberTTL
 	}
-	h.setCookie(w, r, kind)
-	http.Redirect(w, r, view.Next, http.StatusSeeOther)
+	tok, sess, err := h.ctrl().NewSession(u.ID, policy.KindBrowser, DeviceName(r.UserAgent()), ttl, nil, ClientIP(r))
+	if err != nil {
+		return "", policy.Session{}, err
+	}
+	h.setCookie(w, r, tok, sess)
+	return tok, sess, nil
+}
+
+// finish sends the browser on after login: to another node's handoff page when
+// to names one, else to next.
+func (h *Handler) finish(w http.ResponseWriter, r *http.Request, tok string, sess policy.Session, to, next string) error {
+	if origin, ok := h.knownOrigin(to); ok && origin != Origin(r) {
+		frag := url.Values{"t": {tok}, "n": {next}}
+		if h.remembered(sess) {
+			frag.Set("r", "1")
+		}
+		http.Redirect(w, r, origin+"/__syncem/handoff#"+frag.Encode(), http.StatusSeeOther)
+		return nil
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
 	return nil
 }
 
-// Logout clears the session cookie.
+func (h *Handler) remembered(sess policy.Session) bool {
+	return sess.Expires != 0 && time.Unix(sess.Expires, 0).Sub(h.now()) > SessionTTL+time.Hour
+}
+
+// knownOrigin accepts only origins of the cluster's nodes, so login cannot be
+// used to send a token anywhere else.
+func (h *Handler) knownOrigin(to string) (string, bool) {
+	if to == "" {
+		return "", false
+	}
+	want := originOf(to)
+	if want == "" {
+		return "", false
+	}
+	for _, n := range h.a.Policy().Nodes {
+		for _, a := range n.Addrs {
+			if originOf(a.URL) == want {
+				return want, true
+			}
+		}
+	}
+	return "", false
+}
+
+func originOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host)
+}
+
+// Logout ends the session and clears the cookie. A member node asks the
+// control to end it, which ends it on every node.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
+	var err error
+	if p, aerr := h.a.Authenticate(r); aerr == nil && p.Cookie {
+		switch {
+		case h.ctrl() != nil:
+			err = h.ctrl().EndSession(p.Session.ID, "")
+		case h.endSession != nil:
+			err = h.endSession(r.Context(), p.Token)
+		}
+	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: IsHTTPS(r)})
+	if err != nil && !errors.Is(err, control.ErrNotFound) {
+		h.log.Warn("logout: session not ended on the control", "err", err)
+		return h.pages.Auth(w, http.StatusBadGateway, web.AuthView{Mode: "notice",
+			Title: "Đã đăng xuất ở máy này", Message: "Chưa báo được máy điều khiển, nên phiên này có thể vẫn dùng được ở máy khác. Đăng xuất lại khi máy điều khiển online, hoặc kết thúc phiên ở trang Tài khoản."})
+	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 	return nil
 }
 
-type tokenResponse struct {
-	Token string `json:"token"`
-	User  string `json:"user"`
+// Setup creates the first admin, or joins this fresh node to another cluster.
+func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
+	if !h.needsSetup() {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return nil
+	}
+	if r.Method != http.MethodPost {
+		return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "setup", Tab: "create", Code: r.URL.Query().Get("code"), CanJoin: h.join != nil})
+	}
+	ip := ClientIP(r)
+	if r.PostFormValue("action") == "join" && h.join != nil {
+		setup, code := r.PostFormValue("code"), r.PostFormValue("join_code")
+		view := web.AuthView{Mode: "setup", Tab: "join", Code: setup, JoinCode: code, CanJoin: true}
+		err := h.a.Throttle(ip, func() error {
+			if err := h.ctrl().CheckSetupCode(setup); err != nil {
+				return errSetupCode
+			}
+			return h.join(r.Context(), code)
+		}, control.ErrBadCode)
+		if err != nil {
+			view.Error = joinError(err)
+			return h.pages.Auth(w, http.StatusBadRequest, view)
+		}
+		h.log.Info("joined a cluster", "ip", ip)
+		return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "notice", Refresh: "/login",
+			Title: "Đã tham gia ✓", Message: "Máy này giờ thuộc hệ thống của bạn. Đang chuyển sang trang đăng nhập..."})
+	}
+	name, code := r.PostFormValue("user"), r.PostFormValue("code")
+	pw, confirm := r.PostFormValue("password"), r.PostFormValue("confirm")
+	view := web.AuthView{Mode: "setup", Tab: "create", User: name, Code: code, CanJoin: h.join != nil}
+	if pw != confirm {
+		view.Error = "Hai mật khẩu chưa khớp nhau."
+		return h.pages.Auth(w, http.StatusBadRequest, view)
+	}
+	var u policy.User
+	err := h.a.Throttle(ip, func() (err error) { u, err = h.ctrl().Setup(code, name, pw); return err }, control.ErrBadCode)
+	if err != nil {
+		view.Error = userError(err)
+		return h.pages.Auth(w, http.StatusBadRequest, view)
+	}
+	if _, _, err := h.startBrowserSession(w, r, u, true); err != nil {
+		return err
+	}
+	h.log.Info("setup done", "admin", u.Name, "ip", ip)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+	return nil
 }
 
-// Token exchanges Basic credentials for a long-lived bearer token (POST /api/token).
+// Invite lets an invited person pick a password (GET and POST /invite/{token}).
+func (h *Handler) Invite(w http.ResponseWriter, r *http.Request) error {
+	if h.ctrl() == nil {
+		return ErrNotControl
+	}
+	tok := r.PathValue("token")
+	inv, err := h.ctrl().Invite(tok)
+	if err != nil {
+		return h.pages.Auth(w, http.StatusNotFound, web.AuthView{Mode: "notice",
+			Title: "Link đã hết hạn", Message: "Link mời này đã được dùng hoặc đã quá 7 ngày. Nhờ người mời gửi link mới nhé."})
+	}
+	view := web.AuthView{Mode: "invite", InviteName: inv.Name, Reset: inv.UserID != ""}
+	if r.Method != http.MethodPost {
+		return h.pages.Auth(w, http.StatusOK, view)
+	}
+	pw, confirm := r.PostFormValue("password"), r.PostFormValue("confirm")
+	if pw != confirm {
+		view.Error = "Hai mật khẩu chưa khớp nhau."
+		return h.pages.Auth(w, http.StatusBadRequest, view)
+	}
+	var u policy.User
+	err = h.a.Throttle(ClientIP(r), func() (err error) { u, err = h.ctrl().AcceptInvite(tok, pw); return err }, control.ErrBadCode)
+	if err != nil {
+		view.Error = userError(err)
+		return h.pages.Auth(w, http.StatusBadRequest, view)
+	}
+	if _, _, err := h.startBrowserSession(w, r, u, true); err != nil {
+		return err
+	}
+	h.log.Info("invite accepted", "user", u.Name, "reset", view.Reset)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+	return nil
+}
+
+func userError(err error) string {
+	switch {
+	case errors.Is(err, control.ErrBadCode):
+		return "Mã không đúng hoặc đã hết hạn."
+	case errors.Is(err, control.ErrExists):
+		return "Tên này đã có người dùng."
+	case errors.Is(err, control.ErrInvalid):
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "password"):
+			return "Mật khẩu cần ít nhất 8 ký tự."
+		case strings.Contains(msg, "user name"):
+			return "Tên đăng nhập gồm 1-32 chữ thường không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới."
+		}
+		return "Thông tin chưa hợp lệ."
+	}
+	var throttled *ThrottledError
+	if errors.As(err, &throttled) {
+		return "Sai quá nhiều lần. Thử lại sau " + strconv.Itoa(int(throttled.Wait.Seconds())+1) + " giây."
+	}
+	return "Có lỗi xảy ra, thử lại nhé."
+}
+
+var errSetupCode = fmt.Errorf("%w: setup code", control.ErrBadCode)
+
+func joinError(err error) string {
+	if errors.Is(err, errSetupCode) {
+		return "Mã thiết lập của máy này không đúng."
+	}
+	if errors.Is(err, control.ErrBadCode) {
+		return "Mã tham gia không đúng hoặc đã hết hạn."
+	}
+	var throttled *ThrottledError
+	if errors.As(err, &throttled) {
+		return userError(err)
+	}
+	return "Không kết nối được tới máy chủ điều khiển: " + err.Error()
+}
+
+type sessionRequest struct {
+	Token string `json:"token"`
+}
+
+// Session turns a token handed over from another node into this origin's
+// session cookie (POST /api/session).
+func (h *Handler) Session(w http.ResponseWriter, r *http.Request) error {
+	var req sessionRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
+		return ErrUnauthorized
+	}
+	p, err := h.a.FromToken(req.Token)
+	if err != nil || p.Session.Kind != policy.KindBrowser {
+		return ErrUnauthorized
+	}
+	h.setCookie(w, r, req.Token, p.Session)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// Handoff gives the page its own token, to carry the login to another node
+// (GET /api/handoff). Only cookie sessions qualify.
+func (h *Handler) Handoff(w http.ResponseWriter, r *http.Request) error {
+	p := PrincipalFrom(r.Context())
+	if p == nil || !p.Cookie {
+		return ErrForbidden
+	}
+	return writeJSON(w, map[string]any{"token": p.Token, "remember": h.remembered(p.Session)})
+}
+
+type tokenResponse struct {
+	Token     string `json:"token"`
+	User      string `json:"user"`
+	ClusterID string `json:"cluster_id"`
+	NodeID    string `json:"node_id"`
+}
+
+// Token exchanges Basic credentials for an API token (POST /api/token). A
+// member node points the client at the control.
 func (h *Handler) Token(w http.ResponseWriter, r *http.Request) error {
 	if r.Method != http.MethodPost {
 		return ErrMethodNotAllowed
+	}
+	if h.ctrl() == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		return json.NewEncoder(w).Encode(map[string]any{"error": "log in on the control", "control_urls": h.controlURLs()})
 	}
 	user, pass, ok := r.BasicAuth()
 	if !ok {
 		return ErrBadCredentials
 	}
-	if h.svc.Enabled() {
-		if err := h.svc.CheckPassword(ClientIP(r), user, pass); err != nil {
-			h.log.Warn("token request failed", "ip", ClientIP(r))
-			return err
-		}
+	ip := ClientIP(r)
+	u, err := h.a.CheckPassword(ip, user, pass)
+	if err != nil {
+		h.log.Warn("token request failed", "ip", ip)
+		return err
 	}
-	token, _ := h.svc.Issue(KindAPI)
-	h.log.Info("token issued", "ip", ClientIP(r))
-	return writeJSON(w, tokenResponse{Token: token, User: user})
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		name = "CLI"
+	}
+	tok, _, err := h.ctrl().NewSession(u.ID, policy.KindAPI, name, 0, nil, ip)
+	if err != nil {
+		return err
+	}
+	h.log.Info("token issued", "user", u.Name, "ip", ip)
+	return writeJSON(w, tokenResponse{Token: tok, User: u.Name, ClusterID: h.ctrl().ClusterID(), NodeID: h.ctrl().NodeID()})
 }
-
-// Whoami reports the signed-in user (GET /api/whoami).
-func (h *Handler) Whoami(w http.ResponseWriter, r *http.Request) error {
-	return writeJSON(w, map[string]string{"user": UserFrom(r.Context())})
-}
-
-// ErrMethodNotAllowed is returned for a method an endpoint does not support.
-var ErrMethodNotAllowed = errors.New("method not allowed")
 
 // Guard lets authenticated requests through. Browsers asking for a page are sent
 // to the login page; other clients get 401 without a Basic challenge, so no
 // browser popup appears.
 func (h *Handler) Guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t, err := h.svc.Authenticate(r)
+		p, err := h.a.Authenticate(r)
 		if err != nil {
 			var throttled *ThrottledError
 			switch {
 			case errors.As(err, &throttled):
 				http.Error(w, err.Error(), http.StatusTooManyRequests)
 			case r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html"):
-				http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+				target := "/login?next=" + url.QueryEscape(r.URL.RequestURI())
+				if h.needsSetup() {
+					target = "/setup"
+				}
+				http.Redirect(w, r, target, http.StatusSeeOther)
 			default:
 				w.Header().Set("WWW-Authenticate", `Bearer realm="syncem"`)
 				http.Error(w, "unauthorized: run `syncem login`", http.StatusUnauthorized)
 			}
 			return
 		}
-		if h.svc.NeedsRenewal(t, h.now()) {
-			h.setCookie(w, r, KindRemember)
-		}
-		next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), t.User)))
+		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
 	})
 }
 
-func (h *Handler) setCookie(w http.ResponseWriter, r *http.Request, kind Kind) {
-	token, exp := h.svc.Issue(kind)
+// BasicGuard is Guard for WebDAV clients: a failure asks for Basic credentials,
+// so Finder and Explorer show their login prompt.
+func (h *Handler) BasicGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, err := h.a.Authenticate(r)
+		if err != nil {
+			var throttled *ThrottledError
+			if errors.As(err, &throttled) {
+				http.Error(w, err.Error(), http.StatusTooManyRequests)
+				return
+			}
+			w.Header().Set("WWW-Authenticate", `Basic realm="syncem", charset="UTF-8"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
+	})
+}
+
+func (h *Handler) setCookie(w http.ResponseWriter, r *http.Request, tok string, sess policy.Session) {
 	ck := &http.Cookie{
 		Name:     CookieName,
-		Value:    token,
+		Value:    tok,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   IsHTTPS(r),
 	}
-	if kind == KindRemember {
+	if h.remembered(sess) {
+		exp := time.Unix(sess.Expires, 0)
 		ck.Expires = exp
 		ck.MaxAge = int(exp.Sub(h.now()).Seconds())
 	}
@@ -157,4 +470,35 @@ func writeJSON(w http.ResponseWriter, v any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	return json.NewEncoder(w).Encode(v)
+}
+
+// DeviceName summarizes a User-Agent as "Browser · OS" for the sessions list.
+func DeviceName(ua string) string {
+	os := "?"
+	switch {
+	case strings.Contains(ua, "iPhone"):
+		os = "iPhone"
+	case strings.Contains(ua, "iPad"):
+		os = "iPad"
+	case strings.Contains(ua, "Android"):
+		os = "Android"
+	case strings.Contains(ua, "Mac OS X"), strings.Contains(ua, "Macintosh"):
+		os = "Mac"
+	case strings.Contains(ua, "Windows"):
+		os = "Windows"
+	case strings.Contains(ua, "Linux"):
+		os = "Linux"
+	}
+	browser := "Trình duyệt"
+	switch {
+	case strings.Contains(ua, "Edg/"):
+		browser = "Edge"
+	case strings.Contains(ua, "Firefox/"), strings.Contains(ua, "FxiOS"):
+		browser = "Firefox"
+	case strings.Contains(ua, "Chrome/"), strings.Contains(ua, "CriOS"):
+		browser = "Chrome"
+	case strings.Contains(ua, "Safari/"):
+		browser = "Safari"
+	}
+	return browser + " · " + os
 }

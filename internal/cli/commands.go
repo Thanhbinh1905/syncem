@@ -96,11 +96,12 @@ func (a *App) ls(ctx context.Context, args []string, jsonOut bool) error {
 	if len(pos) > 1 {
 		return usageError{"ls takes one folder"}
 	}
-	c, err := a.client()
+	folder := first(pos)
+	c, err := a.target(ctx, &folder)
 	if err != nil {
 		return err
 	}
-	r, err := opLs(ctx, c, first(pos), *query, *limit)
+	r, err := opLs(ctx, c, folder, *query, *limit)
 	if err != nil {
 		return err
 	}
@@ -171,6 +172,10 @@ func (a *App) push(ctx context.Context, args []string, jsonOut bool) error {
 	if *name != "" && len(pos) > 1 {
 		return usageError{"--name works with a single file"}
 	}
+	c, err := a.target(ctx, to)
+	if err != nil {
+		return err
+	}
 	var srcs []source
 	var locals []string
 	for _, p := range pos {
@@ -193,10 +198,6 @@ func (a *App) push(ctx context.Context, args []string, jsonOut bool) error {
 		return err
 	}
 	srcs = append(srcs, more...)
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
 	r, err := opPush(ctx, c, srcs, policy)
 	if err != nil {
 		return err
@@ -242,7 +243,7 @@ func (a *App) pull(ctx context.Context, args []string, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.client()
+	c, err := a.target(ctx, ptrs(pos)...)
 	if err != nil {
 		return err
 	}
@@ -284,7 +285,7 @@ func (a *App) rm(ctx context.Context, args []string, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.client()
+	c, err := a.target(ctx, ptrs(pos)...)
 	if err != nil {
 		return err
 	}
@@ -312,7 +313,7 @@ func (a *App) mkdir(ctx context.Context, args []string, jsonOut bool) error {
 	if len(pos) != 1 {
 		return usageError{"give one folder path"}
 	}
-	c, err := a.client()
+	c, err := a.target(ctx, &pos[0])
 	if err != nil {
 		return err
 	}
@@ -340,7 +341,7 @@ func (a *App) mv(ctx context.Context, args []string, jsonOut bool) error {
 	if len(pos) != 2 {
 		return usageError{"give <from> and <to>"}
 	}
-	c, err := a.client()
+	c, err := a.target(ctx, &pos[0], &pos[1])
 	if err != nil {
 		return err
 	}
@@ -364,11 +365,12 @@ func (a *App) url(ctx context.Context, args []string, jsonOut bool) error {
 	if len(pos) > 1 {
 		return usageError{"give one path"}
 	}
-	c, err := a.client()
+	target := first(pos)
+	c, err := a.target(ctx, &target)
 	if err != nil {
 		return err
 	}
-	r, err := opURL(ctx, c, first(pos))
+	r, err := opURL(ctx, c, target)
 	if err != nil {
 		return err
 	}
@@ -392,4 +394,57 @@ func quoteArg(s string) string {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
 	return s
+}
+
+func (a *App) nodes(ctx context.Context, args []string, jsonOut bool) error {
+	if _, err := parse(flag.NewFlagSet("nodes", flag.ContinueOnError), args); err != nil {
+		return err
+	}
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	r, err := opNodes(ctx, c)
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		writeJSON(a.Stdout, r)
+		return nil
+	}
+	p := printer{a.Stdout}
+	rows := [][]string{}
+	example := ""
+	for _, n := range r.Nodes {
+		role := ""
+		switch {
+		case n.Self && n.Control:
+			role = "this, control"
+		case n.Self:
+			role = "this"
+		case n.Control:
+			role = "control"
+		}
+		reach := "offline"
+		if n.Best != "" {
+			reach = fmt.Sprintf("%s (%s, %d ms)", n.Best, n.BestKind, n.Ms)
+		}
+		if example == "" && !n.Self {
+			example = n.Name
+		}
+		rows = append(rows, []string{n.Name, n.ID, role, reach})
+	}
+	p.table("machines", []string{"name", "id", "role", "reachable_at"}, rows)
+	if example != "" {
+		p.help("Prefix a remote path with a machine name to use it, e.g. `syncem ls " + quoteArg(example+":/") + "`")
+	}
+	return nil
+}
+
+func ptrs(s []string) []*string {
+	out := make([]*string, len(s))
+	for i := range s {
+		out[i] = &s[i]
+	}
+	return out
 }

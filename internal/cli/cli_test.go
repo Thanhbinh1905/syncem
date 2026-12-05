@@ -5,47 +5,36 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/apptest"
 	"github.com/Thanhbinh1905/syncem/internal/cli"
 	"github.com/Thanhbinh1905/syncem/internal/config"
-	"github.com/Thanhbinh1905/syncem/internal/files"
-	"github.com/Thanhbinh1905/syncem/internal/server"
-	"github.com/Thanhbinh1905/syncem/web"
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
 )
 
-// newApp starts a real server with the same wiring as cmd/syncem and returns a
+// newApp starts a real node with the same wiring as cmd/syncem and returns a
 // CLI that is not logged in yet.
 func newApp(t *testing.T) (*cli.App, string) {
 	t.Helper()
-	dir := t.TempDir()
-	root, _ := os.OpenRoot(dir)
-	t.Cleanup(func() { root.Close() })
-	pages, err := web.NewPages()
-	if err != nil {
-		t.Fatal(err)
-	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	now := time.Now
-	svc := auth.NewService("u", "pw", []byte(strings.Repeat("k", 32)), now)
-	ts := httptest.NewServer(server.New(log, auth.NewHandler(svc, pages, log, now), files.NewHandler(files.NewService(root), pages, log, "", true), pages))
-	t.Cleanup(ts.Close)
+	n := apptest.Start(t, apptest.Options{})
+	return newCLI(t, n.URL), n.Root
+}
+
+func newCLI(t *testing.T, server string) *cli.App {
 	app := &cli.App{
 		Version:    "test",
 		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
 		HTTP:       &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		Stderr:     io.Discard,
 	}
-	app.Config = config.Client{Server: ts.URL}
-	return app, dir
+	app.Config = config.Client{Server: server}
+	return app
 }
 
 func run(app *cli.App, stdin string, args ...string) (string, int) {
@@ -61,7 +50,7 @@ func TestCLIFlow(t *testing.T) {
 	if out, code := run(app, "", "ls"); code != cli.ExitAuth {
 		t.Fatalf("ls before login: exit %d\n%s", code, out)
 	}
-	if out, code := run(app, "pw\n", "login", "--user", "u", "--password-stdin"); code != 0 {
+	if out, code := run(app, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin"); code != 0 {
 		t.Fatalf("login: %d\n%s", code, out)
 	}
 	saved, _ := config.LoadClient(app.ConfigPath, func(string) string { return "" })
@@ -98,7 +87,7 @@ func TestCLIFlow(t *testing.T) {
 
 func TestAxi(t *testing.T) {
 	app, _ := newApp(t)
-	run(app, "pw\n", "login", "--user", "u", "--password-stdin")
+	run(app, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin")
 
 	call := func(req string) map[string]any {
 		out, code := run(app, req, "axi")
@@ -131,5 +120,97 @@ func TestAxi(t *testing.T) {
 	}
 	if env := call(`{"version":1,"op":"mkdir","path":"n"}`); env["state"] != "exists" {
 		t.Errorf("mkdir twice = %v", env)
+	}
+}
+
+func TestMachinePrefix(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	apptest.WaitFor(t, "laptop address", func() bool {
+		n, ok := pc.App.Control.Policy().Node(laptop.App.NodeID)
+		return ok && len(n.Addrs) > 0
+	})
+
+	// Logging in through the laptop goes to the control; the token works everywhere.
+	app := newCLI(t, laptop.URL)
+	if out, code := run(app, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin"); code != 0 {
+		t.Fatalf("login via member: %d %s", code, out)
+	}
+	app = newCLI(t, pc.URL)
+	app.Config.Token = loginToken(t, pc.URL)
+	apptest.WaitFor(t, "token on the laptop", func() bool {
+		_, code := run(app, "", "ls", "laptop:/")
+		return code == 0
+	})
+	if out, code := run(app, "hello", "push", "-", "--name", "a.txt", "--to", "Laptop:/Drop"); code != 0 {
+		t.Fatalf("push to laptop: %d %s", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(laptop.Root, "Drop", "a.txt")); string(b) != "hello" {
+		t.Fatalf("file on the laptop = %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(pc.Root, "Drop")); err == nil {
+		t.Fatal("the push landed on the PC")
+	}
+	out, code := run(app, "", "--node", "laptop", "ls", "Drop")
+	if code != 0 || !strings.Contains(out, "a.txt") {
+		t.Fatalf("--node ls: %d %s", code, out)
+	}
+	if out, code := run(app, "", "mv", "laptop:/Drop/b.txt", "pc:/b.txt"); code != 2 {
+		t.Fatalf("paths on two machines: %d %s", code, out)
+	}
+	if out, code := run(app, "", "ls", "nowhere:/"); code == 0 || !strings.Contains(out, "no machine") {
+		t.Fatalf("unknown machine: %d %s", code, out)
+	}
+	out, code = run(app, "", "nodes", "--json")
+	if code != 0 || !strings.Contains(out, laptop.URL) || !strings.Contains(out, `"self":true`) {
+		t.Fatalf("nodes: %d %s", code, out)
+	}
+	out, code = run(app, `{"version":1,"op":"pull","path":"laptop:/Drop/a.txt","inline":true}`, "axi")
+	if code != 0 || !strings.Contains(out, `"text":"hello"`) {
+		t.Fatalf("axi pull from laptop: %d %s", code, out)
+	}
+}
+
+func loginToken(t *testing.T, server string) string {
+	t.Helper()
+	app := newCLI(t, server)
+	if out, code := run(app, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin"); code != 0 {
+		t.Fatalf("login: %d %s", code, out)
+	}
+	return app.Config.Token
+}
+
+func TestRefusedByPermissions(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	ctrl := n.App.Control
+	self := ctrl.SelfNode()
+	tok, _, err := ctrl.CreateInvite(control.InviteSpec{Name: "guest", Role: policy.RoleMember, Grants: []policy.Grant{
+		{NodeID: self, Path: "Shared", Access: policy.Read},
+		{NodeID: self, Path: "Small", Access: policy.Write, Quota: 4},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctrl.AcceptInvite(tok, "guestpass1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(n.Root, "Shared"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(n.Root, "Small"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := newCLI(t, n.URL)
+	if out, code := run(app, "guestpass1\n", "login", "--user", "guest", "--password-stdin"); code != 0 {
+		t.Fatalf("login: %d %s", code, out)
+	}
+	for _, c := range []struct{ req, code string }{
+		{`{"version":1,"op":"push","path":"Shared/a.txt","text":"no"}`, "forbidden"},
+		{`{"version":1,"op":"push","path":"Small/a.txt","text":"too big"}`, "quota"},
+	} {
+		out, _ := run(app, c.req, "axi")
+		if !strings.Contains(out, `"outcome":"refused"`) || !strings.Contains(out, `"code":"`+c.code+`"`) {
+			t.Errorf("%s: %s", c.req, out)
+		}
 	}
 }

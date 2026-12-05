@@ -11,6 +11,14 @@ linters:
         - (io.ReadCloser).Close
         - (io.Closer).Close
         - (io/fs.File).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (net.Conn).SetReadDeadline
+        - (*crypto/tls.Conn).Close
+        - (*github.com/hashicorp/yamux.Session).Close
+        - (*github.com/hashicorp/yamux.Stream).Close
+        - (*github.com/Thanhbinh1905/syncem/internal/relay.Tunnel).Close
+        - (*net/http.Server).Close
         - (net/http.ResponseWriter).Write
         - (*os.Root).Remove
         - os.Remove

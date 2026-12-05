@@ -24,6 +24,7 @@ var (
 	ErrInvalidPath = errors.New("invalid path")
 	ErrIsDir       = errors.New("is a directory")
 	ErrMethod      = errors.New("method not allowed")
+	ErrForbidden   = errors.New("you do not have permission for this")
 )
 
 // tempPrefix marks in-progress uploads; listings hide them.
@@ -40,11 +41,18 @@ type Entry struct {
 
 // Service operates on the shared folder through os.Root, so no path can escape it.
 type Service struct {
-	root *os.Root
+	root  *os.Root
+	usage usage
 }
 
 // NewService takes the opened shared folder.
 func NewService(root *os.Root) *Service { return &Service{root: root} }
+
+// Root is the shared folder, for other protocols such as WebDAV.
+func (s *Service) Root() *os.Root { return s.root }
+
+// Changed tells the service that rel was written by another protocol.
+func (s *Service) Changed(rel string) { s.changed(rel) }
 
 // Clean turns a slash-separated URL path into a root-relative path; the root is ".".
 func Clean(p string) string {
@@ -171,6 +179,7 @@ func (s *Service) Save(_ context.Context, rel string, r io.Reader, noClobber boo
 		return 0, wrap(err)
 	}
 	defer s.root.Remove(tmp) // no-op once renamed
+	defer s.changed(rel)
 	n, err := io.Copy(f, r)
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -188,6 +197,47 @@ func (s *Service) Save(_ context.Context, rel string, r io.Reader, noClobber boo
 	return n, wrap(s.root.Rename(tmp, rel))
 }
 
+// Real resolves the symlinks in rel the way the filesystem does, one component
+// at a time, so ".." after a link climbs from where the link led. The part of
+// rel that does not exist yet is kept as given. ok is false for a link that
+// leaves the root or loops.
+func (s *Service) Real(rel string) (string, bool) {
+	if rel == "." {
+		return rel, true
+	}
+	todo := strings.Split(rel, "/")
+	cur := "."
+	for hops := 0; len(todo) > 0; {
+		part := todo[0]
+		todo = todo[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if cur == "." {
+				return "", false
+			}
+			cur = path.Dir(cur)
+			continue
+		}
+		next := path.Join(cur, part)
+		info, err := s.root.Lstat(next)
+		if err != nil {
+			return path.Join(append([]string{next}, todo...)...), errors.Is(err, fs.ErrNotExist)
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		target, err := s.root.Readlink(next)
+		if hops++; err != nil || path.IsAbs(target) || hops > 40 {
+			return "", false
+		}
+		todo = append(strings.Split(target, "/"), todo...)
+	}
+	return cur, true
+}
+
 // Remove deletes a file or a directory tree.
 func (s *Service) Remove(_ context.Context, rel string) error {
 	if rel == "." {
@@ -196,6 +246,7 @@ func (s *Service) Remove(_ context.Context, rel string) error {
 	if _, err := s.root.Lstat(rel); err != nil {
 		return wrap(err)
 	}
+	defer s.changed(rel)
 	return wrap(s.root.RemoveAll(rel))
 }
 
@@ -218,6 +269,8 @@ func (s *Service) Move(_ context.Context, src, dst string, overwrite bool) error
 	if err := s.root.MkdirAll(path.Dir(dst), 0o755); err != nil {
 		return wrap(err)
 	}
+	defer s.changed(src)
+	defer s.changed(dst)
 	return wrap(s.root.Rename(src, dst))
 }
 

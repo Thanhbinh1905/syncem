@@ -2,16 +2,6 @@
 
 const DATA = JSON.parse(decodeBase64(document.getElementById("index-data").innerHTML.trim()));
 
-// Over plain HTTP, iOS hides the share sheet (Save to Photos/Files). When the page is reached
-// through the tailnet (MagicDNS short name, *.ts.net or a 100.x address), switch to the
-// server's HTTPS URL (Tailscale Serve), if one is configured.
-if (DATA.public_url && location.protocol === "http:") {
-  const h = location.hostname;
-  if (/^100\./.test(h) || h.endsWith(".ts.net") || (!h.includes(".") && h !== "localhost")) {
-    location.replace(DATA.public_url + location.pathname + location.search);
-  }
-}
-
 const $ = (s, el = document) => el.querySelector(s);
 const ROOT = DATA.uri_prefix;
 const SEGS = DATA.href.split("/").filter(Boolean);
@@ -132,12 +122,111 @@ function setupHeader() {
     const q = form.q.value.trim();
     location.href = DIR_URL + (q ? "?q=" + encodeURIComponent(q) : "");
   });
-  if (DATA.auth && DATA.user) {
+  if (DATA.user) {
     const btn = $("#logout");
     btn.hidden = false;
     btn.title = `Đăng xuất (${DATA.user})`;
     btn.onclick = () => (location.href = abs("/logout"));
   }
+}
+
+let NODES = [];
+const busyNow = () => active > 0 || !$(".editor").hidden;
+
+async function setupNodes() {
+  let data;
+  try {
+    const r = await api("/api/nodes", { cache: "no-store" });
+    if (!r.ok) return;
+    data = await r.json();
+  } catch {
+    return;
+  }
+  NODES = data.nodes;
+  const self = NODES.find((n) => n.self);
+  if (!self) {
+    if (DATA.elsewhere) goElsewhere();
+    return;
+  }
+  const chip = $("#node");
+  $(".node-name", chip).textContent = self.name;
+  chip.title = "Đang xem ổ của " + self.name;
+  if (NODES.length > 1) {
+    chip.hidden = false;
+    chip.onclick = openNodes;
+  }
+  measureRoute(self);
+  // Addresses change (Tailscale Serve turned on, a new domain): reload them before measuring again.
+  const again = async () => {
+    try {
+      const r = await api("/api/nodes", { cache: "no-store" });
+      if (r.ok) NODES = (await r.json()).nodes;
+    } catch {}
+    const now = NODES.find((n) => n.self);
+    if (now) measureRoute(now);
+  };
+  setInterval(again, 5 * 60 * 1000);
+  addEventListener("online", again);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && again());
+}
+
+let measuring = false;
+async function measureRoute(self) {
+  if (measuring) return;
+  measuring = true;
+  try {
+    const here = self.addrs.find((a) => a.url === location.origin) || { url: location.origin, kind: "current" };
+    const addrs = self.addrs.some((a) => a.url === location.origin) ? self.addrs : [here, ...self.addrs];
+    const live = await SyncemPaths.measure(addrs, self.id);
+    const cur = live.find((a) => a.url === location.origin);
+    const route = $("#route");
+    if (cur) {
+      route.innerHTML = `qua <b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
+      route.hidden = false;
+    }
+    const fast = live[0];
+    const secureOK = location.protocol !== "https:" || fast?.url.startsWith("https:");
+    if (fast && fast.url !== location.origin && secureOK && !busyNow() && (!cur || (fast.ms < cur.ms * 0.6 && cur.ms - fast.ms > 25))) {
+      toast(`Chuyển sang ${SyncemPaths.label(fast.kind)} cho nhanh hơn...`);
+      SyncemPaths.handoff(fast.url, location.pathname + location.search);
+    }
+  } finally {
+    measuring = false;
+  }
+}
+
+// This machine shares nothing with the user: go to the one they can see, or let them pick.
+async function goElsewhere() {
+  if (NODES.length === 0) {
+    $(".empty-sub").textContent = "Bạn chưa được cấp thư mục nào. Nhờ admin cấp quyền nhé.";
+    return;
+  }
+  if (NODES.length > 1) return openNodes();
+  const fast = (await SyncemPaths.measure(NODES[0].addrs, NODES[0].id))[0];
+  if (fast) return SyncemPaths.handoff(fast.url, "/");
+  $(".empty-sub").textContent = `Không tới được ${NODES[0].name} từ thiết bị này.`;
+}
+
+function openNodes() {
+  const sheet = openSheet(`
+    <div class="sheet-head"><div class="name">Xem ổ của máy nào?</div></div>
+    ${NODES.map((n, i) => `
+      <button class="sheet-item node-opt" data-i="${i}"${n.self ? ' aria-current="true"' : ""}>
+        <span class="node-dot${n.online !== false ? " on" : ""}"></span>
+        <span class="info"><span class="name"><span class="hl">${esc(n.name)}</span></span>
+        <span class="meta">${n.self ? "đang xem" : n.addrs.length ? n.addrs.map((a) => SyncemPaths.label(a.kind)).join(", ") : "chưa có địa chỉ"}</span></span>
+      </button>`).join("")}`);
+  sheet.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
+    const n = NODES[+b.dataset.i];
+    if (n.self) return closeSheet();
+    b.querySelector(".meta").textContent = "đang tìm đường...";
+    const fast = (await SyncemPaths.measure(n.addrs, n.id))[0];
+    if (!fast) {
+      b.querySelector(".meta").textContent = "không tới được từ thiết bị này";
+      return;
+    }
+    SyncemPaths.handoff(fast.url, "/");
+  }));
 }
 
 /* ---------- file list ---------- */
@@ -195,8 +284,8 @@ function renderList() {
       $(".empty-title").textContent = "Không tìm thấy";
       $(".empty-sub").textContent = `Không có file nào khớp “${Q}”`;
     } else {
-      $(".empty-title").textContent = DATA.dir_exists ? "Thư mục trống" : "Thư mục chưa tồn tại";
-      $(".empty-sub").textContent = !DATA.allow_upload ? "" : IS_TOUCH
+      $(".empty-title").textContent = DATA.elsewhere ? "Máy này không chia sẻ gì cho bạn" : DATA.dir_exists ? "Thư mục trống" : "Thư mục chưa tồn tại";
+      $(".empty-sub").textContent = DATA.elsewhere ? "Đang tìm máy bạn được xem..." : !DATA.allow_upload ? "" : IS_TOUCH
         ? "Bấm Tải lên để chọn ảnh hoặc file"
         : "Kéo thả file/thư mục vào đây, dán (Ctrl+V) hoặc bấm Tải lên";
     }
@@ -672,6 +761,7 @@ document.addEventListener("keydown", (e) => {
 
 renderCrumbs();
 setupHeader();
+setupNodes();
 if (DATA.kind === "Index") {
   setupList();
   setupUpload();
