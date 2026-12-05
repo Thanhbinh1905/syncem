@@ -68,11 +68,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// The WebDAV library removes an overwritten destination before moving or
-	// copying onto it: refuse a move or copy over the quota first, so the
+	// copying onto it: refuse a move or copy that cannot succeed first, so the
 	// destination survives.
 	if r.Method == "MOVE" || r.Method == "COPY" {
 		if u, err := url.Parse(r.Header.Get("Destination")); err == nil && strings.HasPrefix(u.Path, Prefix+"/") {
 			src, dst := rel(strings.TrimPrefix(r.URL.Path, Prefix)), rel(strings.TrimPrefix(u.Path, Prefix))
+			if _, err := fs.Stat(r.Context(), src); err != nil {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			if r.Method == "MOVE" && !fs.v.CanChange(src) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
 			if fs.v.CanChange(dst) && errors.Is(fs.fits(r.Context(), src, dst, r.Method == "COPY"), files.ErrQuota) {
 				http.Error(w, "quota exceeded", http.StatusInsufficientStorage)
 				return

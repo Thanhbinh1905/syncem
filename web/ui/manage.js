@@ -230,7 +230,10 @@ function render() {
     goControl(tab.id);
     return;
   }
-  const view = $("#view");
+  // Each render gets its own container: a page still loading after the user
+  // switched tabs writes into a detached one and is never seen.
+  const view = document.createElement("div");
+  $("#view").replaceChildren(view);
   view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>Đang tải...</p></section>`;
   PAGES[tab.id](view).catch((err) => {
     view.innerHTML = `<section class="section card"><h2>Không tải được</h2><p class="lead">${esc(err.message)}</p></section>`;
@@ -419,7 +422,6 @@ function grantRow(g, nodes) {
     </div>`;
 }
 
-// grantsEditor fills box with rows and returns a function reading them back.
 function grantsEditor(box, grants, nodes) {
   box.innerHTML = `<div class="grants"></div><button type="button" class="link-btn" data-add>+ Thêm thư mục</button>`;
   const list = $(".grants", box);
@@ -661,6 +663,7 @@ async function pageMachines(view) {
     $$("[data-node]", view).forEach((b) => (b.onclick = () => nodeMenu(nodes.find((n) => n.id === b.dataset.node))));
   };
   await draw();
+  if (!view.isConnected) return;
   const t = setInterval(() => !sheetClose && draw().catch(() => {}), 10000);
   stopTimers.push(() => clearInterval(t));
 }

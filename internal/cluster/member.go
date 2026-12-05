@@ -157,7 +157,7 @@ func (m *Member) fetchPolicy(ctx context.Context, u string) (*policy.Policy, err
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
+	if resp.StatusCode == http.StatusUnauthorized && resp.Header.Get("X-Syncem-Cluster") == m.id.ClusterID {
 		return nil, ErrRemoved
 	}
 	if resp.StatusCode != http.StatusOK {

@@ -117,7 +117,7 @@ func TestFileLifecycle(t *testing.T) {
 			t.Errorf("%s %s = %d, want %d", s.method, s.path, res.StatusCode, s.want)
 		}
 	}
-	if entries, _ := os.ReadDir(n.Root); len(entries) != 1 { // only "a" remains
+	if entries, _ := os.ReadDir(n.Root); len(entries) != 1 {
 		t.Errorf("root has %d entries, want 1", len(entries))
 	}
 }
@@ -452,6 +452,15 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 		t.Errorf("file removed by a copy over quota: %q %v", b, err)
 	}
 	send(t, boss, req{method: "DELETE", url: n.URL + "/Photos/big900"})
+	// Moving a file lan may not move onto one they may replace keeps the destination.
+	res, _ = send(t, nil, req{method: "MOVE", url: n.URL + "/dav/Movies/m.mp4", basic: [2]string{"lan", tok.Token},
+		hdr: map[string]string{"Destination": n.URL + "/dav/Photos/d.txt", "Overwrite": "T"}})
+	if res.StatusCode != 403 {
+		t.Errorf("dav move of a read-only file: %d", res.StatusCode)
+	}
+	if b, err := os.ReadFile(filepath.Join(n.Root, "Photos", "d.txt")); err != nil || string(b) != "dav" {
+		t.Errorf("file removed by a refused move: %q %v", b, err)
+	}
 	if res, _ := send(t, nil, req{method: "MKCOL", url: n.URL + "/dav/Secret/x", basic: [2]string{"lan", tok.Token}}); res.StatusCode < 400 {
 		t.Errorf("dav mkcol outside: %d", res.StatusCode)
 	}

@@ -149,7 +149,10 @@ else
   [ -z "$PORT" ] || set_var SYNCEM_ADDR ":$PORT"
   say "config: $ENV_FILE (kept${SHARE:+, root updated}${PORT:+, port updated})"
 fi
-[ -z "$JOIN" ] || set_var SYNCEM_JOIN "$JOIN"
+if [ -n "$JOIN" ]; then
+  [ ! -f "$STATE_DIR/node.json" ] || die "this machine already belongs to a syncem system; remove it on the Machines page and delete $STATE_DIR before joining another"
+  set_var SYNCEM_JOIN "$JOIN"
+fi
 SHARE=$(get_var SYNCEM_ROOT)
 PORT=$(get_var SYNCEM_ADDR | sed 's/.*://')
 mkdir -p "$SHARE"
@@ -188,7 +191,7 @@ say "sharing: $SHARE"
 if [ -n "$JOIN" ]; then
   i=0
   while [ ! -f "$STATE_DIR/node.json" ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
-  [ -f "$STATE_DIR/node.json" ] || die "joining failed: $LOGS"
+  [ -f "$STATE_DIR/node.json" ] || { del_var SYNCEM_JOIN; die "joining failed (a machine that already has accounts cannot join): $LOGS"; }
   del_var SYNCEM_JOIN
   say "joined: this machine now appears on the Machines page of your syncem system"
   exit 0

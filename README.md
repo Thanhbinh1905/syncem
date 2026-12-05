@@ -2,7 +2,7 @@
 
 # syncem
 
-Keep your files on your own machines and open them from any device: the browser on a phone, a mounted drive on a laptop, or the CLI for scripts and AI agents. Each machine serves its own drive; one of them holds the accounts, so you can invite family and friends to the folders you choose.
+Keep your files on your own machines and open them from your other devices: in a browser, as a mounted WebDAV drive, or with the CLI for scripts and AI agents. Each machine serves its own drive; one of them holds the accounts, so you can invite family and friends to the folders you choose.
 
 ## Install
 

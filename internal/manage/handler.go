@@ -245,6 +245,11 @@ func (h *Handler) nodeAuth(r *http.Request) (string, bool) {
 func (h *Handler) policy(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.nodeAuth(r)
 	if !ok {
+		// Names the cluster, so a member can tell its own control removing it from
+		// a stale address or a proxy that also answers 401.
+		if h.ctrl() != nil {
+			w.Header().Set("X-Syncem-Cluster", h.ctrl().ClusterID())
+		}
 		http.Error(w, "unknown node", http.StatusUnauthorized)
 		return
 	}
