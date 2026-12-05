@@ -32,7 +32,7 @@ Run the same command again to update. Docker: `docker compose -f deployments/com
 
 ## Reaching a machine
 
-A device tries every address a machine has and uses the fastest one that answers, switching by itself when a faster one appears. Every way in is encrypted:
+The browser measures every address a machine has and moves to one that is clearly faster, unless an upload or download is running; the CLI uses the first address that answers. The ways in from other devices are encrypted:
 
 - **Tailscale**: run `tailscale serve --bg 5000`; syncem notices within a minute.
 - **Your own domain**: point its DNS at the machine, forward the port, and enter it on the Access page. syncem gets a Let's Encrypt certificate.

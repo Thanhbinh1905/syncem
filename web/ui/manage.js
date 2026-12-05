@@ -111,6 +111,9 @@ const copyBox = (value, label) => `
     <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="Sao chép ${esc(label)}" title="Sao chép">${svg("copy")}</button>
   </div>`;
 
+// shq quotes a value for a POSIX shell.
+const shq = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+
 function bindCopy(el) {
   $$("[data-copy]", el).forEach((b) => (b.onclick = () => copyText(b.dataset.copy)));
 }
@@ -370,7 +373,7 @@ function showToken(kind, res, node) {
       <ul class="steps">
         <li><b>macOS:</b> Finder → Go → Connect to Server (⌘K), dán địa chỉ.</li>
         <li><b>Windows:</b> File Explorer → This PC → Map network drive → "Connect to a Web site", dán địa chỉ.</li>
-        <li><b>iPhone, iPad:</b> Files → ⋯ → Connect to Server.</li>
+        <li><b>iPhone, iPad:</b> app Files chỉ gắn được SMB; dùng một app có WebDAV (như Documents hay FE File Explorer) và thêm địa chỉ này.</li>
         <li><b>Linux:</b> Files → Other Locations, gõ <code>davs://</code> thay cho <code>https://</code>.</li>
       </ul>
       <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>Xong</button></div>`, { wide: true, onClose: render });
@@ -387,7 +390,7 @@ function showToken(kind, res, node) {
     <div class="warn-note">Token chỉ hiện một lần.</div>
     ${copyBox(res.token, "token")}
     <p class="kv">dùng với syncem CLI hoặc skill của agent:</p>
-    ${copyBox(`export SYNCEM_SERVER=${server}\nexport SYNCEM_TOKEN=${res.token}`, "biến môi trường")}
+    ${copyBox(`export SYNCEM_SERVER=${shq(server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, "biến môi trường")}
     <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>Xong</button></div>`, { wide: true, onClose: render });
 }
 
@@ -658,7 +661,6 @@ async function pageMachines(view) {
     $$("[data-node]", view).forEach((b) => (b.onclick = () => nodeMenu(nodes.find((n) => n.id === b.dataset.node))));
   };
   await draw();
-  // A new machine shows up here as soon as it joins.
   const t = setInterval(() => !sheetClose && draw().catch(() => {}), 10000);
   stopTimers.push(() => clearInterval(t));
 }

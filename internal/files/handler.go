@@ -274,9 +274,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 // visible keeps the entries the user may see. A folder they can only pass
 // through counts only the children they may see.
 func (h *Handler) visible(r *http.Request, v policy.View, dir string, entries []Entry) []Entry {
-	if v.Can(dir, false) {
-		return entries
-	}
+	readable := v.Can(dir, false)
 	out := entries[:0]
 	for _, e := range entries {
 		full := e.Name
@@ -284,7 +282,7 @@ func (h *Handler) visible(r *http.Request, v policy.View, dir string, entries []
 			full = dir + "/" + e.Name
 		}
 		switch {
-		case v.Can(full, false):
+		case readable && !e.Symlink, v.Can(full, false):
 			out = append(out, e)
 		case e.Dir && v.Navigable(full):
 			if kids, err := h.svc.List(r.Context(), full); err == nil {

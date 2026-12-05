@@ -127,12 +127,13 @@ type Supervisor struct {
 	cacheDir string
 	owner    string
 
-	mu    sync.Mutex
-	hosts []string
-	ln    net.Listener
-	tlsEr string
-	tun   *relay.Tunnel
-	addr  string
+	mu       sync.Mutex
+	hosts    []string
+	ln       net.Listener
+	tlsEr    string
+	tun      *relay.Tunnel
+	relayKey string // the pairing code and host tun was opened with
+	addr     string
 }
 
 // NewSupervisor prepares TLS for handler. acmeDirectory is the ACME server
@@ -197,10 +198,17 @@ func (s *Supervisor) Apply(st cluster.Settings) {
 			s.log.Info("serving HTTPS", "addr", st.TLSAddr, "domain", st.Domain)
 		}
 	}
+	// Keep a tunnel whose pairing is unchanged: closing it would cut off the
+	// requests going through it, the save that called Apply among them.
+	relayKey := st.RelayCode + "\x00" + st.RelayHost
+	if s.tun != nil && s.relayKey == relayKey {
+		return
+	}
 	if s.tun != nil {
 		s.tun.Close()
 		s.tun = nil
 	}
+	s.relayKey = relayKey
 	if st.RelayCode != "" && st.RelayHost != "" {
 		tun, err := relay.NewTunnel(st.RelayCode, []string{st.RelayHost}, s.owner, s.log)
 		if err != nil {

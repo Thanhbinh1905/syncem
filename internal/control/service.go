@@ -621,7 +621,7 @@ func (s *Service) CreateInvite(spec InviteSpec) (string, InviteInfo, error) {
 		if !namePattern.MatchString(r.Name) {
 			return "", InviteInfo{}, fmt.Errorf("%w: a user name has 1-32 lowercase letters, digits, dots, dashes or underscores", ErrInvalid)
 		}
-		if s.userByNameLocked(r.Name) != nil || slices.ContainsFunc(s.st.Invites, func(i inviteRec) bool { return i.UserID == "" && i.Name == r.Name }) {
+		if s.userByNameLocked(r.Name) != nil || slices.ContainsFunc(s.st.Invites, func(i inviteRec) bool { return i.UserID == "" && i.Name == r.Name && i.Expires >= r.Created }) {
 			return "", InviteInfo{}, fmt.Errorf("%w: user %s", ErrExists, r.Name)
 		}
 		r.Role = spec.Role

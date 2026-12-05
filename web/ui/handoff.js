@@ -7,17 +7,24 @@
   const n = frag.get("n") || "/";
   const next = n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
   const msg = document.getElementById("msg");
-  try {
-    const r = await fetch("/api/session", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Syncem": "1" },
-      body: JSON.stringify({ token: frag.get("t") || "" }),
-    });
-    if (r.ok) {
-      location.replace(next);
-      return;
-    }
-  } catch {}
+  const body = JSON.stringify({ token: frag.get("t") || "" });
+  // A login made a moment ago may not have reached this machine's policy yet:
+  // retry a 401 for a few seconds before giving up.
+  for (let wait = 250; wait <= 2000; wait *= 2) {
+    try {
+      const r = await fetch("/api/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Syncem": "1" },
+        body,
+      });
+      if (r.ok) {
+        location.replace(next);
+        return;
+      }
+      if (r.status !== 401) break;
+    } catch {}
+    await new Promise((ok) => setTimeout(ok, wait));
+  }
   msg.textContent = "Không chuyển được đăng nhập sang máy này.";
   const a = document.createElement("a");
   a.href = "/login?next=" + encodeURIComponent(next);

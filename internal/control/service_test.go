@@ -270,3 +270,18 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 		t.Fatal("removed node kept")
 	}
 }
+
+func TestExpiredInviteFreesTheName(t *testing.T) {
+	s, c, _ := open(t)
+	must[policy.User](t)(s.Setup(s.SetupCode(), "admin", "password1"))
+	if _, _, err := s.CreateInvite(InviteSpec{Name: "mai"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateInvite(InviteSpec{Name: "mai"}); !errors.Is(err, ErrExists) {
+		t.Fatalf("second live invite: %v", err)
+	}
+	c.t = c.t.Add(8 * 24 * time.Hour)
+	if _, _, err := s.CreateInvite(InviteSpec{Name: "mai"}); err != nil {
+		t.Fatalf("invite after the first expired: %v", err)
+	}
+}

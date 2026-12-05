@@ -297,6 +297,9 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	if !strings.Contains(body, `"Photos"`) || !strings.Contains(body, `"Movies"`) || strings.Contains(body, "Secret") {
 		t.Errorf("root listing: %s", body)
 	}
+	if _, body := send(t, lan, req{method: "GET", url: n.URL + "/Movies/?json"}); strings.Contains(body, "s-link") {
+		t.Error("the listing shows a link into a folder lan cannot see")
+	}
 	_, body = send(t, lan, req{method: "GET", url: n.URL + "/?json&q=s"})
 	if strings.Contains(body, "Secret") || strings.Contains(body, "s.txt") {
 		t.Errorf("search leaks: %s", body)
@@ -436,6 +439,19 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(n.Root, "Photos", "d.txt")); err != nil || string(b) != "dav" {
 		t.Errorf("file replaced by a cut-off upload: %q %v", b, err)
 	}
+	// A copy over the quota onto an existing file is refused before the file is removed.
+	if res, _ := send(t, boss, req{method: "PUT", url: n.URL + "/Photos/big900", body: strings.Repeat("b", 900)}); res.StatusCode != 201 {
+		t.Fatalf("admin upload: %d", res.StatusCode)
+	}
+	res, _ = send(t, nil, req{method: "COPY", url: n.URL + "/dav/Photos/big900", basic: [2]string{"lan", tok.Token},
+		hdr: map[string]string{"Destination": n.URL + "/dav/Photos/d.txt", "Overwrite": "T"}})
+	if res.StatusCode != 507 {
+		t.Errorf("dav copy over quota: %d", res.StatusCode)
+	}
+	if b, err := os.ReadFile(filepath.Join(n.Root, "Photos", "d.txt")); err != nil || string(b) != "dav" {
+		t.Errorf("file removed by a copy over quota: %q %v", b, err)
+	}
+	send(t, boss, req{method: "DELETE", url: n.URL + "/Photos/big900"})
 	if res, _ := send(t, nil, req{method: "MKCOL", url: n.URL + "/dav/Secret/x", basic: [2]string{"lan", tok.Token}}); res.StatusCode < 400 {
 		t.Errorf("dav mkcol outside: %d", res.StatusCode)
 	}

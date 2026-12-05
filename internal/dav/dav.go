@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -61,6 +62,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if fs.v.CanChange(rel(name)) {
 			room, limited, err := fs.room(r.Context(), rel(name), true)
 			if err == nil && limited && r.ContentLength > room {
+				http.Error(w, "quota exceeded", http.StatusInsufficientStorage)
+				return
+			}
+		}
+	}
+	// The WebDAV library removes an overwritten destination before moving or
+	// copying onto it: refuse a move or copy over the quota first, so the
+	// destination survives.
+	if r.Method == "MOVE" || r.Method == "COPY" {
+		if u, err := url.Parse(r.Header.Get("Destination")); err == nil && strings.HasPrefix(u.Path, Prefix+"/") {
+			src, dst := rel(strings.TrimPrefix(r.URL.Path, Prefix)), rel(strings.TrimPrefix(u.Path, Prefix))
+			if fs.v.CanChange(dst) && errors.Is(fs.fits(r.Context(), src, dst, r.Method == "COPY"), files.ErrQuota) {
 				http.Error(w, "quota exceeded", http.StatusInsufficientStorage)
 				return
 			}
@@ -216,23 +229,36 @@ func (f fsys) Rename(ctx context.Context, oldName, newName string) error {
 	if !f.v.CanChange(src) || !f.v.CanChange(dst) {
 		return os.ErrPermission
 	}
-	if folder, limit, ok := f.v.Quota(dst); ok && !policy.Within(src, folder) {
+	if folder, _, ok := f.v.Quota(dst); ok && !policy.Within(src, folder) {
 		defer f.svc.LockQuota(folder)()
-		size, err := f.svc.Usage(ctx, src)
-		if err != nil {
-			return err
-		}
-		used, err := f.svc.Usage(ctx, folder)
-		if err != nil {
-			return err
-		}
-		if used+size > limit {
-			return files.ErrQuota
-		}
+	}
+	if err := f.fits(ctx, src, dst, false); err != nil {
+		return err
 	}
 	defer f.svc.Changed(src)
 	defer f.svc.Changed(dst)
 	return f.svc.Root().Rename(src, dst)
+}
+
+// fits reports whether moving (or with copy, copying) src to dst stays within
+// dst's quota.
+func (f fsys) fits(ctx context.Context, src, dst string, copy bool) error {
+	folder, limit, ok := f.v.Quota(dst)
+	if !ok || (!copy && policy.Within(src, folder)) {
+		return nil
+	}
+	size, err := f.svc.Usage(ctx, src)
+	if err != nil {
+		return err
+	}
+	used, err := f.svc.Usage(ctx, folder)
+	if err != nil {
+		return err
+	}
+	if used+size > limit {
+		return files.ErrQuota
+	}
+	return nil
 }
 
 func (f fsys) Stat(_ context.Context, name string) (os.FileInfo, error) {
