@@ -352,6 +352,15 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(n.Root, "Photos", "big")); err == nil {
 		t.Error("a WebDAV upload over quota was kept")
 	}
+	// A chunked upload declares no size: going over the quota half way keeps the file it replaces.
+	chunked, _ := http.NewRequest("PUT", n.URL+"/dav/Photos/d.txt", io.MultiReader(strings.NewReader(strings.Repeat("y", 2000))))
+	chunked.SetBasicAuth("lan", tok.Token)
+	if res, err := http.DefaultClient.Do(chunked); err != nil || res.StatusCode < 400 {
+		t.Errorf("chunked dav put over quota: %v %v", res, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(n.Root, "Photos", "d.txt")); err != nil || string(b) != "dav" {
+		t.Errorf("file replaced by a failed upload: %q %v", b, err)
+	}
 	if res, _ := send(t, nil, req{method: "MKCOL", url: n.URL + "/dav/Secret/x", basic: [2]string{"lan", tok.Token}}); res.StatusCode < 400 {
 		t.Errorf("dav mkcol outside: %d", res.StatusCode)
 	}

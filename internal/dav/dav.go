@@ -5,6 +5,7 @@ package dav
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
@@ -104,6 +105,19 @@ func (f fsys) OpenFile(ctx context.Context, name string, flag int, perm os.FileM
 		if err != nil {
 			return nil, err
 		}
+		if flag&os.O_TRUNC != 0 {
+			// A replacing write goes to a temporary file, renamed over p on Close,
+			// so a failed upload leaves the old file intact.
+			if info, err := f.svc.Root().Stat(p); err == nil && info.IsDir() {
+				return nil, os.ErrInvalid
+			}
+			tmp := path.Join(path.Dir(p), tempPrefix+rand.Text())
+			file, err := f.svc.Root().OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+			if err != nil {
+				return nil, err
+			}
+			return &davFile{File: file, fs: f, rel: p, tmp: tmp, room: room, limited: limited, wrote: true}, nil
+		}
 		file, err := f.svc.Root().OpenFile(p, flag, 0o644)
 		if err != nil {
 			return nil, err
@@ -201,10 +215,12 @@ type davFile struct {
 	*os.File
 	fs       fsys
 	rel      string
+	tmp      string // set while a replacing write goes to a temporary file
 	room     int64
 	limited  bool
 	wrote    bool
 	exceeded bool
+	failed   bool
 }
 
 func (d *davFile) Write(b []byte) (int, error) {
@@ -215,7 +231,11 @@ func (d *davFile) Write(b []byte) (int, error) {
 		}
 		d.room -= int64(len(b))
 	}
-	return d.File.Write(b)
+	n, err := d.File.Write(b)
+	if err != nil {
+		d.failed = true
+	}
+	return n, err
 }
 
 // ReadFrom hides os.File's own, which would write around the quota check.
@@ -223,14 +243,22 @@ func (d *davFile) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{d}, r)
 }
 
-// Close drops a file that went over the quota half way.
+// Close puts a replacing write in place, or drops a write that failed half way.
 func (d *davFile) Close() error {
 	err := d.File.Close()
-	if d.wrote {
-		if d.exceeded {
-			_ = d.fs.svc.Root().Remove(d.rel)
+	if !d.wrote {
+		return err
+	}
+	defer d.fs.svc.Changed(d.rel)
+	if d.tmp != "" {
+		if err != nil || d.exceeded || d.failed {
+			_ = d.fs.svc.Root().Remove(d.tmp)
+			return err
 		}
-		d.fs.svc.Changed(d.rel)
+		return d.fs.svc.Root().Rename(d.tmp, d.rel)
+	}
+	if d.exceeded {
+		_ = d.fs.svc.Root().Remove(d.rel)
 	}
 	return err
 }

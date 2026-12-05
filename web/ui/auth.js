@@ -11,7 +11,6 @@ document.querySelectorAll(".eye").forEach((eye) => {
   });
 });
 
-// Setup: the two tabs.
 document.querySelectorAll('[role="tab"]').forEach((tab) => {
   tab.addEventListener("click", () => {
     document.querySelectorAll('[role="tab"]').forEach((t) => {
