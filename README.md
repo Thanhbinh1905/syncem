@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/banner.png" alt="syncem: drop files between your devices" width="840"></p>
+
 # syncem
 
 A file drop between your own devices. One machine shares a folder; every other device opens it in a browser, with no app to install or keep running. Drop files in from a phone, download them on the laptop, or the other way round. Scripts and AI agents use the same folder through the CLI.
