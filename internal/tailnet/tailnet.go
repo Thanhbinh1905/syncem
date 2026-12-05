@@ -1,4 +1,5 @@
-// Package tailnet finds the HTTPS address Tailscale Serve gives this node.
+// Package tailnet finds the HTTPS address Tailscale Serve gives this node, and
+// whether Funnel opens it to the Internet.
 package tailnet
 
 import (
@@ -24,35 +25,42 @@ type Site struct {
 }
 
 type serveConfig struct {
-	Web map[string]Site `json:"Web"`
+	Web         map[string]Site `json:"Web"`
+	AllowFunnel map[string]bool `json:"AllowFunnel"`
 }
 
-// Detect returns https://<node>.<tailnet>.ts.net when `tailscale serve` proxies
-// the root of that name to the local port, or "" when it does not.
-func Detect(ctx context.Context, port string) string {
+// Serve is what Tailscale Serve offers for this node's port.
+type Serve struct {
+	URL    string // https://<node>.<tailnet>.ts.net[:port], or "" when nothing is served
+	Funnel bool   // the URL is open to the Internet, not only the tailnet
+}
+
+// Detect reads `tailscale serve status` for a served name whose root proxies to
+// the local port.
+func Detect(ctx context.Context, port string) Serve {
 	if _, err := exec.LookPath("tailscale"); err != nil {
-		return ""
+		return Serve{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var st status
 	if out, err := exec.CommandContext(ctx, "tailscale", "status", "--json", "--peers=false").Output(); err != nil || json.Unmarshal(out, &st) != nil {
-		return ""
+		return Serve{}
 	}
 	dns := strings.TrimSuffix(st.Self.DNSName, ".")
 	if dns == "" {
-		return ""
+		return Serve{}
 	}
 	var sc serveConfig
 	if out, err := exec.CommandContext(ctx, "tailscale", "serve", "status", "--json").Output(); err != nil || json.Unmarshal(out, &sc) != nil {
-		return ""
+		return Serve{}
 	}
-	return Match(sc.Web, dns, port)
+	return match(sc, dns, port)
 }
 
-// Match finds the served URL whose root handler proxies to the local port.
-func Match(web map[string]Site, dns, port string) string {
-	for hostport, site := range web {
+// match finds the served name whose root handler proxies to the local port.
+func match(sc serveConfig, dns, port string) Serve {
+	for hostport, site := range sc.Web {
 		host, p, err := net.SplitHostPort(hostport)
 		if err != nil || !strings.EqualFold(host, dns) {
 			continue
@@ -61,12 +69,13 @@ func Match(web map[string]Site, dns, port string) string {
 		if !ok || !proxiesTo(h.Proxy, port) {
 			continue
 		}
-		if p == "443" {
-			return "https://" + host
+		u := "https://" + host
+		if p != "443" {
+			u += ":" + p
 		}
-		return "https://" + host + ":" + p
+		return Serve{URL: u, Funnel: sc.AllowFunnel[hostport]}
 	}
-	return ""
+	return Serve{}
 }
 
 func proxiesTo(proxy, port string) bool {

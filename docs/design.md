@@ -52,7 +52,7 @@ A node can be reached through these paths, configured on its Access page:
 
 | Path | How | Certificate |
 | --- | --- | --- |
-| Tailscale | detected from `tailscale serve` pointing at the node | Tailscale's |
+| Tailscale | detected from `tailscale serve` pointing at the node; with Funnel on, the address is advertised as `funnel` because anyone can open it | Tailscale's |
 | Own domain | a TLS port the router forwards to | Let's Encrypt, TLS-ALPN-01 |
 | Relay | the node dials out to a relay and keeps the tunnel open | Let's Encrypt, through the relay |
 
@@ -62,6 +62,7 @@ A node can be reached through these paths, configured on its Access page:
 - A node dials the relay on port 443 with the ALPN protocol `syncem-tunnel/1`, verifies the relay's pinned certificate, presents the relay's join secret and claims its host names. Connections are multiplexed over that tunnel with yamux. The first line of each stream carries the client's IP.
 - The relay prints one pairing code: its address, certificate fingerprint and secret. A node pastes it on its Access page with the host name it wants, for example `files.example.com` or `laptop.files.example.com`. DNS for those names points at the relay.
 - A name belongs to the first node that claims it; the relay remembers that node's key.
+- A node advertises its relay address with the relay's own `host:port` (`via`), so the Machines diagram groups the nodes that share a relay.
 
 ### Choosing a path
 

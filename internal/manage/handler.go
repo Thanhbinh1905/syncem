@@ -562,11 +562,13 @@ func (h *Handler) removeNode(_ http.ResponseWriter, r *http.Request) (any, error
 // --- this node's access ---
 
 func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
+	ts := h.rt.Tailscale()
 	return map[string]any{
 		"settings":  h.rt.Settings(),
 		"status":    h.rt.Status(),
 		"addrs":     h.rt.Addresses(),
-		"tailscale": h.rt.Tailscale(),
+		"tailscale": ts.URL,
+		"funnel":    ts.Funnel,
 		"port":      h.rt.Port(),
 		"node":      h.a.NodeID(),
 		"control":   h.ctrl() != nil,
@@ -594,7 +596,7 @@ func accessError(err error) string {
 	case strings.Contains(msg, "go together"):
 		return "Tên miền và cổng TLS phải đi cùng nhau."
 	case strings.Contains(msg, "relay needs"):
-		return "Điểm hẹn cần cả mã ghép và tên miền."
+		return "Relay cần cả pairing code và tên miền."
 	case strings.Contains(msg, "not a URL"):
 		return "Địa chỉ khác phải bắt đầu bằng https:// hoặc http://."
 	}

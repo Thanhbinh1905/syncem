@@ -27,14 +27,14 @@ Run the same command again to update. Docker: `docker compose -f deployments/com
 | --- | --- |
 | Account | Change your password, sign devices out, make a token for an agent or for mounting a drive |
 | Users | Invite people by link, choose which folders on which machine they see, read or write, with a size limit |
-| Machines | Add a machine with a join code, see which ones are online, remove one |
+| Machines | A diagram of the machines and their relays; add one with a join code, open one for its addresses, remove one |
 | Access | Name this machine and choose how it is reached: Tailscale, your own domain, a relay |
 
 ## Reaching a machine
 
 The browser measures every address a machine has and moves to one that is clearly faster, unless an upload or download is running; the CLI uses the first address that answers. The ways in from other devices are encrypted:
 
-- **Tailscale**: run `tailscale serve --bg 5000`; syncem notices within a minute.
+- **Tailscale**: run `tailscale serve --bg 5000`; syncem notices within a minute. `tailscale funnel --bg 5000` opens the same address to anyone, without a VPS.
 - **Your own domain**: point its DNS at the machine, forward the port, and enter it on the Access page. syncem gets a Let's Encrypt certificate.
 - **Relay**: when the machine cannot open a port, run a relay on any VPS and paste its pairing code on the Access page. The relay passes TLS through and cannot read it.
 
