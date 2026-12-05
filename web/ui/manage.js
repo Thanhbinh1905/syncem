@@ -158,9 +158,13 @@ function fold({ id, icon, title, meta = "", open = false, tint = "", body }) {
       <div class="fold-body">${body}</div>
     </details>`;
 }
+document.addEventListener("click", (e) => {
+  const d = e.target.closest?.(".fold > summary")?.parentElement;
+  if (d) d.dataset.touched = "1";
+});
 document.addEventListener("toggle", (e) => {
   const id = e.target.dataset?.fold;
-  if (!id) return;
+  if (!id || !e.target.dataset.touched) return;
   folds[id] = e.target.open;
   try {
     localStorage.setItem("syncem.folds", JSON.stringify(folds));
@@ -764,7 +768,8 @@ function wires(dg, nodes, relays, animate) {
       const el = $(`[data-node="${CSS.escape(n.id)}"]`, dg);
       if (!el) return;
       const d = curve(at(host, "bottom", (i + 1) / (members.length + 1)), at(el, "top"));
-      out.push(`<path class="wire${n.online ? (animate ? " draw" : "") : " off"}" d="${d}" pathLength="1"/>`);
+      const draw = n.online && animate;
+      out.push(`<path class="wire${draw ? " draw" : n.online ? "" : " off"}" d="${d}"${draw ? ' pathLength="1"' : ""}/>`);
       if (n.online) out.push(`<path class="wire-flow" d="${d}" pathLength="100"/>`);
     });
   }
@@ -971,9 +976,9 @@ function tailscaleBody(a, name) {
   return `
     <p class="lead">Thiết bị cùng tailnet vào được qua <code>${esc(a.tailscale)}</code>.</p>
     <h3>Mở ra Internet bằng Funnel</h3>
-    <p class="hint">Người không dùng Tailscale cũng vào được. Tailscale chỉ chuyển tiếp TLS, không giải mã.${FUNNEL_PORTS.includes(httpsPort(a.tailscale)) ? "" : ` Funnel chỉ dùng cổng 443, 8443 hoặc 10000, nên lệnh mở thêm cổng 8443 thay cho cổng ${httpsPort(a.tailscale)}.`}</p>
+    <p class="hint">Người không dùng Tailscale cũng vào được. Máy chủ Funnel chỉ chuyển tiếp dữ liệu đã mã hoá, Tailscale trên ${esc(name)} giải mã rồi chuyển cho syncem.${FUNNEL_PORTS.includes(httpsPort(a.tailscale)) ? "" : ` Funnel chỉ dùng cổng 443, 8443 hoặc 10000, nên lệnh mở thêm cổng 8443 thay cho cổng ${httpsPort(a.tailscale)}.`}</p>
     ${copyBox(onCmd(a.tailscale, port), "lệnh bật Funnel")}
-    <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang này tự cập nhật trong vòng một phút.</p>`;
+    <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang tự cập nhật khi syncem nhận ra thay đổi.</p>`;
 }
 
 const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
@@ -1064,6 +1069,7 @@ async function pageAccess(view) {
     const b = await call("GET", "/api/node/access").catch(() => null);
     if (!b || !view.isConnected || key(b) === last) return;
     last = key(b);
+    D.addrs = b.addrs;
     $("#ts-badge", view).innerHTML = tsBadge(b);
     $("#ts-body", view).innerHTML = tailscaleBody(b, s.name);
     $("#addr-count", view).innerHTML = count(b.addrs.length);

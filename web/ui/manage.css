@@ -21,7 +21,6 @@
 .view-in > :nth-child(4) { animation-delay: 120ms; }
 .view-in > :nth-child(n+5) { animation-delay: 160ms; }
 
-/* Section icon: a doodle in a tinted, hand-drawn circle */
 .ico {
   display: inline-grid; place-items: center; flex: none;
   width: 38px; height: 38px; color: var(--ink);

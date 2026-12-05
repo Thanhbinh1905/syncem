@@ -26,6 +26,9 @@ type Site struct {
 }
 
 type serveConfig struct {
+	TCP map[string]struct {
+		HTTPS bool `json:"HTTPS"`
+	} `json:"TCP"`
 	Web         map[string]Site `json:"Web"`
 	AllowFunnel map[string]bool `json:"AllowFunnel"`
 }
@@ -59,7 +62,7 @@ func Detect(ctx context.Context, port string) Serve {
 	return match(sc, dns, port)
 }
 
-// match finds the served name whose root handler proxies to the local port.
+// match finds the HTTPS listener whose root handler proxies to the local port.
 // When several do, a Funnel one wins, then the lowest port, so the result is
 // stable between polls.
 func match(sc serveConfig, dns, port string) Serve {
@@ -67,7 +70,7 @@ func match(sc serveConfig, dns, port string) Serve {
 	bestPort := 0
 	for hostport, site := range sc.Web {
 		host, p, err := net.SplitHostPort(hostport)
-		if err != nil || !strings.EqualFold(host, dns) {
+		if err != nil || !strings.EqualFold(host, dns) || !sc.TCP[p].HTTPS {
 			continue
 		}
 		h, ok := site.Handlers["/"]
