@@ -84,28 +84,29 @@ func NewPages() (*Pages, error) {
 }
 
 // Index writes the file browser page with data embedded as base64 JSON.
-func (p *Pages) Index(w http.ResponseWriter, status int, data any) error {
-	return writeData(w, status, p.index, "__INDEX_DATA__", data)
+func (p *Pages) Index(w http.ResponseWriter, r *http.Request, status int, data any) error {
+	return writeData(w, r, status, p.index, "__INDEX_DATA__", data)
 }
 
 // Manage writes the account and administration page.
-func (p *Pages) Manage(w http.ResponseWriter, status int, data any) error {
-	return writeData(w, status, p.manage, "__MANAGE_DATA__", data)
+func (p *Pages) Manage(w http.ResponseWriter, r *http.Request, status int, data any) error {
+	return writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
 }
 
 // Handoff writes the page that receives a login from another node.
-func (p *Pages) Handoff(w http.ResponseWriter) error {
+func (p *Pages) Handoff(w http.ResponseWriter, r *http.Request) error {
 	writeHTML(w, http.StatusOK)
-	_, err := w.Write(p.handoff)
+	_, err := w.Write(withLanguage(p.handoff, LanguageFromRequest(r)))
 	return err
 }
 
-func writeData(w http.ResponseWriter, status int, page []byte, marker string, data any) error {
+func writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, marker string, data any) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	out := bytes.Replace(page, []byte(marker), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
+	out = withLanguage(out, LanguageFromRequest(r))
 	writeHTML(w, status)
 	_, err = w.Write(out)
 	return err
@@ -113,6 +114,7 @@ func writeData(w http.ResponseWriter, status int, page []byte, marker string, da
 
 // AuthView is what the login, setup, invite and notice pages show.
 type AuthView struct {
+	Lang        string
 	Mode        string // login, remote, setup, invite, notice
 	Error       string
 	User        string
@@ -134,6 +136,18 @@ type AuthView struct {
 
 // PageTitle is the window title for the mode.
 func (v AuthView) PageTitle() string {
+	if v.Lang == "en" {
+		switch v.Mode {
+		case "setup":
+			return "Setup"
+		case "invite":
+			return "Invitation"
+		case "notice":
+			return v.Title
+		default:
+			return "Sign in"
+		}
+	}
 	switch v.Mode {
 	case "setup":
 		return "Thiết lập"
@@ -146,7 +160,13 @@ func (v AuthView) PageTitle() string {
 }
 
 // Auth writes one of the sign-in pages.
-func (p *Pages) Auth(w http.ResponseWriter, status int, v AuthView) error {
+func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthView) error {
+	v.Lang = LanguageFromRequest(r)
+	if v.Lang == "en" {
+		v.Error = Translate(v.Lang, v.Error)
+		v.Title = Translate(v.Lang, v.Title)
+		v.Message = Translate(v.Lang, v.Message)
+	}
 	var buf bytes.Buffer
 	if err := p.auth.Execute(&buf, v); err != nil {
 		return err
@@ -179,6 +199,10 @@ func (p *Pages) Assets() http.Handler {
 		r2.URL.Path = "/" + name
 		files.ServeHTTP(w, r2)
 	})
+}
+
+func withLanguage(page []byte, lang string) []byte {
+	return bytes.Replace(page, []byte(`<html lang="vi">`), []byte(`<html lang="`+lang+`">`), 1)
 }
 
 func writeHTML(w http.ResponseWriter, status int) {

@@ -97,7 +97,7 @@ function fmtAgo(unix) {
   if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
   if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
   if (s < 30 * 86400) return `${Math.floor(s / 86400)} ngày trước`;
-  return new Date(unix * 1000).toLocaleDateString("vi-VN");
+  return new Date(unix * 1000).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 
 function fmtLeft(unix) {

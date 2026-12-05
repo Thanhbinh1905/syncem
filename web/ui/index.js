@@ -66,14 +66,14 @@ function fmtSize(n) {
   do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
   return (n < 10 ? n.toFixed(1) : Math.round(n)) + " " + u[i];
 }
-const rtf = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
+const rtf = new Intl.RelativeTimeFormat(document.documentElement.lang === "en" ? "en" : "vi", { numeric: "auto" });
 function fmtTime(ms) {
   const s = (Date.now() - ms) / 1000;
   if (s < 45) return "vừa xong";
   if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
   if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
   if (s < 7 * 86400) return rtf.format(-Math.round(s / 86400), "day");
-  return new Date(ms).toLocaleDateString("vi-VN");
+  return new Date(ms).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const metaOf = (p) => (isDir(p) ? `${p.size} mục` : fmtSize(p.size)) + " · " + fmtTime(p.mtime);
@@ -104,7 +104,8 @@ async function ok(res) {
 /* ---------- header / breadcrumbs ---------- */
 function renderCrumbs() {
   const nav = $(".crumbs");
-  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">Home</a>` : '<span class="tab current" aria-current="page">Home</span>'];
+  const home = document.documentElement.lang === "en" ? "Home" : "Trang chủ";
+  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">${home}</a>` : `<span class="tab current" aria-current="page">${home}</span>`];
   // Deep folders keep the pinned path short: Home, "…", the parent and the folder.
   const from = SEGS.length > 3 ? SEGS.length - 2 : 0;
   if (from) {
@@ -117,7 +118,7 @@ function renderCrumbs() {
     else parts.push(`<a class="tab" href="${ROOT + enc(SEGS.slice(0, i + 1))}/">${esc(seg)}</a>`);
   });
   nav.innerHTML = parts.join("");
-  document.title = (SEGS.at(-1) || "Home") + " · syncem";
+  document.title = (SEGS.at(-1) || home) + " · syncem";
 }
 
 function setupHeader() {

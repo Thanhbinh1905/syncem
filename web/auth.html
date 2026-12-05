@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,6 +20,7 @@
   <svg class="doodle trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>
 
   <main class="card{{if .Error}} shake{{end}}">
+    <button class="lang-switch auth-lang" type="button" aria-label="Switch language" data-lang-switch>EN</button>
     <div class="brand">
       <svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 6.5c7-1.2 15-1 22 .3.8 6 .6 12-.4 17.6-7 1-14 .9-21-.2-1-6-1.1-12-.6-17.7z" fill="#fbe9a6"/><path class="scribble" d="M8 12.5h12.5l-3.6-3.4M22 18H9.5l3.6 3.3"/></svg>
       <div class="name">
@@ -106,6 +107,7 @@
   </main>
 
   <p class="foot">~ file của bạn, trên máy của bạn ~</p>
+  <script src="{{asset "language.js"}}"></script>
   <script src="{{asset "paths.js"}}"></script>
   <script src="{{asset "auth.js"}}"></script>
 </body>

@@ -42,6 +42,11 @@ func send(t *testing.T, c *http.Client, r req) (*http.Response, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lang := os.Getenv("SYNCEM_E2E_LANGUAGE")
+	if lang == "" {
+		lang = "vi"
+	}
+	hr.Header.Set("Accept-Language", lang)
 	for k, v := range r.hdr {
 		hr.Header.Set(k, v)
 	}
@@ -199,7 +204,7 @@ func TestPasswordChangeSignsEveryoneOut(t *testing.T) {
 	}
 
 	res, body := send(t, c, req{method: "POST", url: n.URL + "/api/me/password", hdr: api, body: `{"old":"wrong-one","new":"password2"}`})
-	if res.StatusCode != 403 || !strings.Contains(body, "Mật khẩu hiện tại") {
+	if res.StatusCode != 403 || !strings.Contains(body, languageText("Mật khẩu hiện tại", "The current password is incorrect.")) {
 		t.Fatalf("wrong old password: %d %s", res.StatusCode, body)
 	}
 	res, body = send(t, c, req{method: "POST", url: n.URL + "/api/me/password", hdr: api, body: `{"old":"password1","new":"password2"}`})
@@ -239,7 +244,7 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	}
 	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 	res, body := send(t, nil, req{method: "POST", url: n.URL + "/setup", hdr: form, body: "action=create&code=wrong&user=boss&password=password1&confirm=password1"})
-	if res.StatusCode != 400 || !strings.Contains(body, "Mã không đúng") {
+	if res.StatusCode != 400 || !strings.Contains(body, languageText("Mã không đúng", "The code is incorrect or has expired.")) {
 		t.Fatalf("wrong setup code: %d", res.StatusCode)
 	}
 	boss := browser(t)
@@ -646,7 +651,7 @@ func TestAccessSettingsAndCheck(t *testing.T) {
 	n := apptest.Start(t, apptest.Options{})
 	tok := token(t, n.URL, apptest.Admin, apptest.Password)
 	res, body := send(t, nil, req{method: "PUT", url: n.URL + "/api/node/access", hdr: api, bearer: tok, body: `{"name":"","domain":""}`})
-	if res.StatusCode != 400 || !strings.Contains(body, "cần có tên") {
+	if res.StatusCode != 400 || !strings.Contains(body, languageText("cần có tên", "The device needs a name.")) {
 		t.Errorf("empty name: %d %s", res.StatusCode, body)
 	}
 	res, body = send(t, nil, req{method: "PUT", url: n.URL + "/api/node/access", hdr: api, bearer: tok, body: `{"name":"Nhà","extra":["http://127.0.0.2:1"]}`})
@@ -697,7 +702,7 @@ func TestLegacyCredentialsThatBreakTheRules(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(n.StateDir, "setup-code")); err != nil {
 		t.Fatalf("no setup code after a refused import: %v", err)
 	}
-	if res, body := send(t, nil, req{method: "GET", url: n.URL + "/setup"}); res.StatusCode != http.StatusOK || !strings.Contains(body, "Tạo tài khoản admin") {
+	if res, body := send(t, nil, req{method: "GET", url: n.URL + "/setup"}); res.StatusCode != http.StatusOK || !strings.Contains(body, `name="user"`) {
 		t.Fatalf("setup page: %d", res.StatusCode)
 	}
 }
@@ -710,8 +715,8 @@ func TestSetupJoinNeedsSetupCode(t *testing.T) {
 	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 	join := url.Values{"action": {"join"}, "join_code": {pc.JoinCode(t)}, "code": {"wrong"}}
 	res, body := send(t, nil, req{method: "POST", url: fresh.URL + "/setup", hdr: form, body: join.Encode()})
-	if res.StatusCode != 400 || !strings.Contains(body, "Mã thiết lập") {
-		t.Fatalf("join with a wrong setup code: %d", res.StatusCode)
+	if res.StatusCode != 400 || !strings.Contains(body, languageText("Mã thiết lập", "This device&#39;s setup code is incorrect.")) {
+		t.Fatalf("join with a wrong setup code: %d %s", res.StatusCode, body)
 	}
 	if _, err := os.Stat(filepath.Join(fresh.StateDir, "node.json")); err == nil {
 		t.Fatal("joined without the setup code")

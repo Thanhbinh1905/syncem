@@ -218,7 +218,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 		if rel == "." && !q.Has("json") {
 			data := h.data(r, rel, "Index")
 			data.Elsewhere, data.Paths = true, []pathItem{}
-			return h.pages.Index(w, http.StatusOK, data)
+			return h.pages.Index(w, r, http.StatusOK, data)
 		}
 		return ErrNotFound
 	}
@@ -266,7 +266,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 		}
 		data := h.data(r, rel, kind)
 		data.Editable = v.CanChange(rel) && h.svc.IsText(r.Context(), rel, editMaxSize)
-		return h.pages.Index(w, http.StatusOK, data)
+		return h.pages.Index(w, r, http.StatusOK, data)
 	}
 	return h.file(w, r, rel)
 }
@@ -306,7 +306,7 @@ func (h *Handler) index(w http.ResponseWriter, r *http.Request, rel string, entr
 		w.Header().Set("Cache-Control", "no-store")
 		return json.NewEncoder(w).Encode(data)
 	}
-	return h.pages.Index(w, http.StatusOK, data)
+	return h.pages.Index(w, r, http.StatusOK, data)
 }
 
 func (h *Handler) data(r *http.Request, rel, kind string) indexData {

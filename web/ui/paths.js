@@ -2,7 +2,9 @@
 // Finding the fastest way to a node, and carrying the login to another origin.
 // Shared by every page.
 window.SyncemPaths = (() => {
-  const KIND = { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: "Tên miền", relay: "Relay", extra: "Trực tiếp" };
+  const KIND = document.documentElement.lang === "en"
+    ? { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: "Domain", relay: "Relay", extra: "Direct" }
+    : { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: "Tên miền", relay: "Relay", extra: "Trực tiếp" };
 
   const origin = (u) => { try { return new URL(u).origin; } catch { return ""; } };
 

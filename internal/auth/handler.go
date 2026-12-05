@@ -78,9 +78,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 			return h.finish(w, r, p.Token, p.Session, to, next)
 		}
 		if h.ctrl() == nil {
-			return h.remoteLogin(w, next)
+			return h.remoteLogin(w, r, next)
 		}
-		return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "login", Next: next, To: to, Remember: true})
+		return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "login", Next: next, To: to, Remember: true})
 	}
 	if h.ctrl() == nil {
 		return ErrNotControl
@@ -95,12 +95,12 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case errors.As(err, &throttled):
 		view.Error = "Sai quá nhiều lần. Thử lại sau " + strconv.Itoa(int(throttled.Wait.Seconds())+1) + " giây."
-		return h.pages.Auth(w, http.StatusTooManyRequests, view)
+		return h.pages.Auth(w, r, http.StatusTooManyRequests, view)
 	case err != nil:
 		h.log.Warn("login failed", "ip", ip, "user", user)
 		time.Sleep(400 * time.Millisecond)
 		view.Error = "Sai tên đăng nhập hoặc mật khẩu."
-		return h.pages.Auth(w, http.StatusUnauthorized, view)
+		return h.pages.Auth(w, r, http.StatusUnauthorized, view)
 	}
 	tok, sess, err := h.startBrowserSession(w, r, u, remember)
 	if err != nil {
@@ -110,9 +110,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 	return h.finish(w, r, tok, sess, to, next)
 }
 
-func (h *Handler) remoteLogin(w http.ResponseWriter, next string) error {
+func (h *Handler) remoteLogin(w http.ResponseWriter, r *http.Request, next string) error {
 	if h.removed() {
-		return h.pages.Auth(w, http.StatusServiceUnavailable, web.AuthView{Mode: "notice",
+		return h.pages.Auth(w, r, http.StatusServiceUnavailable, web.AuthView{Mode: "notice",
 			Title: "Máy này đã bị gỡ", Message: "Quản trị viên đã gỡ máy này khỏi hệ thống. Cài lại và tham gia bằng mã mới để dùng tiếp."})
 	}
 	p := h.a.Policy()
@@ -120,7 +120,7 @@ func (h *Handler) remoteLogin(w http.ResponseWriter, next string) error {
 	if n, ok := p.Node(p.ControlNode); ok {
 		name = n.Name
 	}
-	return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "remote", Next: next, ControlName: name, ControlURLs: h.controlURLs()})
+	return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "remote", Next: next, ControlName: name, ControlURLs: h.controlURLs()})
 }
 
 func (h *Handler) startBrowserSession(w http.ResponseWriter, r *http.Request, u policy.User, remember bool) (string, policy.Session, error) {
@@ -198,7 +198,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: IsHTTPS(r)})
 	if err != nil && !errors.Is(err, control.ErrNotFound) {
 		h.log.Warn("logout: session not ended on the control", "err", err)
-		return h.pages.Auth(w, http.StatusBadGateway, web.AuthView{Mode: "notice",
+		return h.pages.Auth(w, r, http.StatusBadGateway, web.AuthView{Mode: "notice",
 			Title: "Đã đăng xuất ở máy này", Message: "Chưa báo được máy điều khiển, nên phiên này có thể vẫn dùng được ở máy khác. Đăng xuất lại khi máy điều khiển online, hoặc kết thúc phiên ở trang Tài khoản."})
 	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -212,7 +212,7 @@ func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	if r.Method != http.MethodPost {
-		return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "setup", Tab: "create", Code: r.URL.Query().Get("code"), CanJoin: h.join != nil})
+		return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "setup", Tab: "create", Code: r.URL.Query().Get("code"), CanJoin: h.join != nil})
 	}
 	ip := ClientIP(r)
 	if r.PostFormValue("action") == "join" && h.join != nil {
@@ -226,10 +226,10 @@ func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
 		}, control.ErrBadCode)
 		if err != nil {
 			view.Error = joinError(err)
-			return h.pages.Auth(w, http.StatusBadRequest, view)
+			return h.pages.Auth(w, r, http.StatusBadRequest, view)
 		}
 		h.log.Info("joined a cluster", "ip", ip)
-		return h.pages.Auth(w, http.StatusOK, web.AuthView{Mode: "notice", Refresh: "/login",
+		return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "notice", Refresh: "/login",
 			Title: "Đã tham gia ✓", Message: "Máy này giờ thuộc hệ thống của bạn. Đang chuyển sang trang đăng nhập..."})
 	}
 	name, code := r.PostFormValue("user"), r.PostFormValue("code")
@@ -237,13 +237,13 @@ func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
 	view := web.AuthView{Mode: "setup", Tab: "create", User: name, Code: code, CanJoin: h.join != nil}
 	if pw != confirm {
 		view.Error = "Hai mật khẩu chưa khớp nhau."
-		return h.pages.Auth(w, http.StatusBadRequest, view)
+		return h.pages.Auth(w, r, http.StatusBadRequest, view)
 	}
 	var u policy.User
 	err := h.a.Throttle(ip, func() (err error) { u, err = h.ctrl().Setup(code, name, pw); return err }, control.ErrBadCode)
 	if err != nil {
 		view.Error = userError(err)
-		return h.pages.Auth(w, http.StatusBadRequest, view)
+		return h.pages.Auth(w, r, http.StatusBadRequest, view)
 	}
 	if _, _, err := h.startBrowserSession(w, r, u, true); err != nil {
 		return err
@@ -261,23 +261,23 @@ func (h *Handler) Invite(w http.ResponseWriter, r *http.Request) error {
 	tok := r.PathValue("token")
 	inv, err := h.ctrl().Invite(tok)
 	if err != nil {
-		return h.pages.Auth(w, http.StatusNotFound, web.AuthView{Mode: "notice",
+		return h.pages.Auth(w, r, http.StatusNotFound, web.AuthView{Mode: "notice",
 			Title: "Link đã hết hạn", Message: "Link mời này đã được dùng hoặc đã quá 7 ngày. Nhờ người mời gửi link mới nhé."})
 	}
 	view := web.AuthView{Mode: "invite", InviteName: inv.Name, Reset: inv.UserID != ""}
 	if r.Method != http.MethodPost {
-		return h.pages.Auth(w, http.StatusOK, view)
+		return h.pages.Auth(w, r, http.StatusOK, view)
 	}
 	pw, confirm := r.PostFormValue("password"), r.PostFormValue("confirm")
 	if pw != confirm {
 		view.Error = "Hai mật khẩu chưa khớp nhau."
-		return h.pages.Auth(w, http.StatusBadRequest, view)
+		return h.pages.Auth(w, r, http.StatusBadRequest, view)
 	}
 	var u policy.User
 	err = h.a.Throttle(ClientIP(r), func() (err error) { u, err = h.ctrl().AcceptInvite(tok, pw); return err }, control.ErrBadCode)
 	if err != nil {
 		view.Error = userError(err)
-		return h.pages.Auth(w, http.StatusBadRequest, view)
+		return h.pages.Auth(w, r, http.StatusBadRequest, view)
 	}
 	if _, _, err := h.startBrowserSession(w, r, u, true); err != nil {
 		return err

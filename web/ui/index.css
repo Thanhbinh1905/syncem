@@ -93,6 +93,7 @@ a { color: inherit; text-decoration: none; }
   border-radius: 50% 40% 0 0 / 3px 2px 0 0;
 }
 @media (min-width: 940px) { .topbar { padding-right: max(16px, calc(50% - 424px)); } .topbar::after { right: max(10px, calc(50% - 430px)); } }
+.lang-switch { border: 1.5px solid var(--ink); background: var(--yellow); border-radius: 8px 5px 9px 6px; box-shadow: 1px 2px 0 rgba(43,47,58,.18); padding: 3px 8px; font-size: 15px; line-height: 1.2; }
 .brand { display: flex; align-items: center; gap: 8px; flex: none; }
 .brand img { transform: rotate(-4deg); }
 .brand-name { position: relative; font-size: 28px; line-height: 1; }

@@ -38,7 +38,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle(web.AssetsPrefix, assets)
 	mux.Handle("GET /apple-touch-icon.png", assets)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
-	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, _ *http.Request) { _ = d.Pages.Handoff(w) })
+	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })
 	mux.Handle("/login", h(login.Login))
 	mux.Handle("/logout", h(login.Logout))
 	mux.Handle("/setup", h(login.Setup))
@@ -81,7 +81,7 @@ func handle(log *slog.Logger, fn func(http.ResponseWriter, *http.Request) error)
 			if errors.As(err, &throttled) {
 				w.Header().Set("Retry-After", strconv.Itoa(int(throttled.Wait.Seconds())+1))
 			}
-			http.Error(w, message(err, status), status)
+			http.Error(w, web.Translate(web.LanguageFromRequest(r), message(err, status)), status)
 		}
 	})
 }
