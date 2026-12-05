@@ -4,7 +4,8 @@
 (async () => {
   const frag = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, "", location.pathname);
-  const next = (frag.get("n") || "/").startsWith("/") ? frag.get("n") || "/" : "/";
+  const n = frag.get("n") || "/";
+  const next = n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
   const msg = document.getElementById("msg");
   try {
     const r = await fetch("/api/session", {

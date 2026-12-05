@@ -137,8 +137,10 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 			}
 		})
 		if cfg.User != "" && cfg.Password != "" {
+			// v1 accepted any user name and password; ones that break today's rules
+			// leave the setup page to create the admin instead of stopping the server.
 			if seeded, err := ctrl.Seed(cfg.User, cfg.Password); err != nil {
-				return nil, fmt.Errorf("import SYNCEM_USER: %w", err)
+				log.Warn("SYNCEM_USER and SYNCEM_PASSWORD were not imported: create the admin on the setup page", "user", cfg.User, "err", err)
 			} else if seeded {
 				log.Info("imported the first admin from SYNCEM_USER", "user", cfg.User)
 			}

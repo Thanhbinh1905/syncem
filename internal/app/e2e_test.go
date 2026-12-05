@@ -525,3 +525,13 @@ func TestPingIsOpenToOtherOrigins(t *testing.T) {
 		t.Errorf("ping: %d %q %s", res.StatusCode, res.Header.Get("Access-Control-Allow-Origin"), body)
 	}
 }
+
+func TestLegacyCredentialsThatBreakTheRules(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{Legacy: [2]string{"Me", "secret"}})
+	if _, err := os.Stat(filepath.Join(n.StateDir, "setup-code")); err != nil {
+		t.Fatalf("no setup code after a refused import: %v", err)
+	}
+	if res, body := send(t, nil, req{method: "GET", url: n.URL + "/setup"}); res.StatusCode != http.StatusOK || !strings.Contains(body, "Tạo tài khoản admin") {
+		t.Fatalf("setup page: %d", res.StatusCode)
+	}
+}

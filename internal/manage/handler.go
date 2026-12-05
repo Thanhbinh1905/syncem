@@ -410,8 +410,10 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 	}
 	scope := req.Scope
 	if p.Session.Scope != nil {
-		// A scoped token can only make tokens within its own scope.
-		scope = p.Session.Scope
+		// A scoped token can only make tokens within its own scope. Copy it: the
+		// session's grant belongs to the shared policy snapshot.
+		own := *p.Session.Scope
+		scope = &own
 	}
 	if scope != nil {
 		scope.UserID = p.User.ID

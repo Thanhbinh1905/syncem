@@ -36,6 +36,7 @@ type Options struct {
 	Join    string // join code: start as a member of that cluster
 	NoAdmin bool   // leave the control without accounts, to test the setup page
 	Name    string
+	Legacy  [2]string // SYNCEM_USER and SYNCEM_PASSWORD instead of the default admin
 }
 
 // Start runs a node on a loopback port until the test ends.
@@ -50,7 +51,10 @@ func Start(t *testing.T, o Options) *Node {
 		Join:      o.Join,
 		Advertise: []string{n.URL},
 	}
-	if !o.NoAdmin && o.Join == "" {
+	switch {
+	case o.Legacy != [2]string{}:
+		cfg.User, cfg.Password = o.Legacy[0], o.Legacy[1]
+	case !o.NoAdmin && o.Join == "":
 		cfg.User, cfg.Password = Admin, Password
 	}
 	if o.Name != "" {
