@@ -229,9 +229,10 @@ func (m *Member) Beat(ctx context.Context) {
 	}
 }
 
-// EndSession asks the control to end a session, when a user logs out here.
-func (m *Member) EndSession(ctx context.Context, id string) error {
-	body, _ := json.Marshal(map[string]string{"session": id})
+// EndSession asks the control to end the session of a token, when a user logs
+// out here. Passing the token proves the node holds that session.
+func (m *Member) EndSession(ctx context.Context, tok string) error {
+	body, _ := json.Marshal(map[string]string{"token": tok})
 	err := errors.New("no control address")
 	for _, base := range m.ControlURLs() {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -295,7 +296,9 @@ func Join(ctx context.Context, client *http.Client, code, name string, addrs []p
 		resp.Body.Close()
 		cancel()
 		if resp.StatusCode != http.StatusOK {
-			if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest {
+			// Only the control's own JSON answer means the code is wrong; a proxy or
+			// the plain-HTTP guard on this address says nothing about the code.
+			if resp.StatusCode == http.StatusBadRequest && strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 				return Identity{}, "", control.ErrBadCode
 			}
 			errs = append(errs, base+": "+resp.Status)

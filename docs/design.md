@@ -19,7 +19,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - The control keeps users: name, role (`admin` or `member`), argon2id password hash, and a lock flag.
 - The first admin is created on the setup page with a one-time setup code that the server prints at start. A v1 install with `SYNCEM_USER` and `SYNCEM_PASSWORD` imports that account as the first admin.
 - An admin invites people with a link that expires after 7 days. The invitee picks a password. A password reset is an invite for an existing user.
-- Changing a password, locking a user or deleting a user ends their sessions on every node within seconds.
+- Changing a password, locking a user or deleting a user ends their sessions. Connected nodes apply it within seconds; a node cut off from the control keeps its last policy until it reconnects.
 
 ## Permissions
 

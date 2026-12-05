@@ -130,9 +130,6 @@ function setupHeader() {
   }
 }
 
-/* ---------- machines and routes ---------- */
-// The node chip switches machine; the route line says how this one is reached,
-// and the page moves to a clearly faster address when one appears.
 let NODES = [];
 const busyNow = () => active > 0 || !$(".editor").hidden;
 

@@ -27,6 +27,7 @@ type Runtime struct {
 	log    *slog.Logger
 	extra  []string // addresses from the environment, always advertised
 
+	updating  sync.Mutex // held through a whole Update
 	mu        sync.Mutex
 	settings  cluster.Settings
 	tailscale string
@@ -116,6 +117,9 @@ func (r *Runtime) Update(s cluster.Settings) (cluster.Settings, error) {
 	if err != nil {
 		return s, err
 	}
+	// One update at a time, so the saved file, the settings and the listeners agree.
+	r.updating.Lock()
+	defer r.updating.Unlock()
 	if err := cluster.SaveSettings(r.path, s); err != nil {
 		return s, err
 	}

@@ -49,7 +49,7 @@
 
 {{else if eq .Mode "remote"}}
     <p class="sub">Đăng nhập qua máy {{if .ControlName}}<b>{{.ControlName}}</b>{{else}}điều khiển{{end}} ✎</p>
-    <p class="notice-text" id="remote-status" data-next="{{.Next}}" data-urls="{{json .ControlURLs}}"><span class="spinner" aria-hidden="true"></span>Đang tìm đường nhanh nhất...</p>
+    <p class="notice-text" id="remote-status" data-next="{{.Next}}" data-controls="{{json .ControlURLs}}"><span class="spinner" aria-hidden="true"></span>Đang tìm đường nhanh nhất...</p>
     <ul class="routes" id="remote-routes" hidden></ul>
 
 {{else if eq .Mode "setup"}}

@@ -18,6 +18,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/node"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/token"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 
@@ -280,13 +281,19 @@ func (h *Handler) endSessionFromNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Session string `json:"session"`
+		Token string `json:"token"`
 	}
 	if err := decode(r, &req); err != nil {
 		respond(w, nil, err)
 		return
 	}
-	respond(w, nil, h.ctrl().EndSession(req.Session, ""))
+	// The node shows the token it was given, so it can end only a session it holds.
+	claims, err := token.Verify(h.ctrl().Policy().ControlKey, req.Token)
+	if err != nil || claims.Cluster != h.ctrl().ClusterID() {
+		respond(w, nil, fail(http.StatusBadRequest, "token không hợp lệ"))
+		return
+	}
+	respond(w, nil, h.ctrl().EndSession(claims.Session, ""))
 }
 
 // --- signed-in users ---

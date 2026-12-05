@@ -24,7 +24,7 @@ document.querySelectorAll('[role="tab"]').forEach((tab) => {
 // A member node: find the control and log in there.
 const status = document.getElementById("remote-status");
 if (status) {
-  const urls = JSON.parse(status.dataset.urls || "[]");
+  const urls = JSON.parse(status.dataset.controls || "[]") || [];
   const next = status.dataset.next || "/";
   const go = (base) => {
     location.href = base.replace(/\/$/, "") + "/login?to=" + encodeURIComponent(location.origin) + "&next=" + encodeURIComponent(next);

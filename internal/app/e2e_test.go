@@ -551,9 +551,9 @@ func TestCluster(t *testing.T) {
 
 	// Browser login on the control is handed to the laptop through the URL fragment.
 	c := browser(t)
-	res, _ = send(t, c, req{method: "GET", url: laptop.URL + "/login?next=/Drop/"})
-	if res.StatusCode != 200 {
-		t.Fatalf("laptop login page: %d", res.StatusCode)
+	res, body = send(t, c, req{method: "GET", url: laptop.URL + "/login?next=/Drop/"})
+	if res.StatusCode != 200 || !strings.Contains(body, "data-controls=\"[&#34;"+pc.URL) {
+		t.Fatalf("laptop login page: %d, no control addresses in %s", res.StatusCode, body)
 	}
 	res, err = c.PostForm(pc.URL+"/login", url.Values{"user": {"lan"}, "password": {"password9"}, "to": {laptop.URL}, "next": {"/Drop/"}})
 	if err != nil {

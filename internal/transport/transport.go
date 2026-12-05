@@ -38,14 +38,54 @@ func mustCIDR(s string) *net.IPNet {
 }
 
 // EncryptedLink reports whether a plain connection to this local address is
-// already encrypted: loopback (a local proxy) or a Tailscale address.
+// already encrypted: loopback (a local proxy) or an address of the Tailscale
+// interface.
 func EncryptedLink(local net.Addr) bool {
 	host := local.String()
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || tailscaleV4.Contains(ip) || tailscaleV6.Contains(ip))
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	return (tailscaleV4.Contains(ip) || tailscaleV6.Contains(ip)) && tunnelAddrs.has(ip)
+}
+
+// tunnelAddrs are the addresses of Tailscale's interface. The address range
+// alone is not proof: carrier-grade NAT uses 100.64.0.0/10 too.
+var tunnelAddrs = &ifaceAddrs{}
+
+type ifaceAddrs struct {
+	mu  sync.Mutex
+	at  time.Time
+	ips map[string]bool
+}
+
+func (c *ifaceAddrs) has(ip net.IP) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.at) > 30*time.Second {
+		c.ips, c.at = map[string]bool{}, time.Now()
+		ifaces, _ := net.Interfaces()
+		for _, i := range ifaces {
+			// tailscale0 on Linux and BSD, Tailscale on Windows, utunN on macOS.
+			name := strings.ToLower(i.Name)
+			if !strings.HasPrefix(name, "tailscale") && !strings.HasPrefix(name, "utun") {
+				continue
+			}
+			addrs, _ := i.Addrs()
+			for _, a := range addrs {
+				if n, ok := a.(*net.IPNet); ok {
+					c.ips[n.IP.String()] = true
+				}
+			}
+		}
+	}
+	return c.ips[ip.String()]
 }
 
 // PlainGuard refuses plain HTTP that arrives on any other address, unless allow is set.

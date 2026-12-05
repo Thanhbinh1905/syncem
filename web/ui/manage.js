@@ -401,13 +401,13 @@ function quotaParts(q) {
     const v = q / UNITS[u];
     if (v >= 1 && Math.abs(v - Math.round(v * 100) / 100) < 1e-9) return [String(Math.round(v * 100) / 100), u];
   }
-  return [String(Math.round((q / UNITS.MB) * 100) / 100), "MB"];
+  return [String(Math.max(0.01, Math.round((q / UNITS.MB) * 100) / 100)), "MB"];
 }
 
 function grantRow(g, nodes) {
   const [qv, qu] = quotaParts(g.quota);
   return `
-    <div class="grant">
+    <div class="grant" data-quota="${g.quota || 0}" data-qv="${esc(qv)}" data-qu="${qu}">
       <label class="f g-node"><span>máy</span><select name="node">${nodeOptions(nodes, g.node_id)}</select></label>
       <label class="f g-path"><span>thư mục</span><input name="path" value="${esc(g.path && g.path !== "." ? "/" + g.path : "/")}" placeholder="/ (cả ổ)" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <label class="f g-access"><span>quyền</span><select name="access"><option value="read"${g.access === "read" ? " selected" : ""}>Đọc</option><option value="write"${g.access !== "read" ? " selected" : ""}>Ghi</option></select></label>
@@ -431,12 +431,16 @@ function grantsEditor(box, grants, nodes) {
     $(".grant:last-child input[name=path]", list).focus();
   };
   return () => $$(".grant", list).map((row) => {
-    const q = parseFloat($("[name=quota]", row).value);
+    const qv = $("[name=quota]", row).value;
+    const qu = $("[name=unit]", row).value;
+    const q = parseFloat(qv);
+    // An untouched field keeps the exact limit: the shown value may be rounded.
+    const untouched = qv === row.dataset.qv && qu === row.dataset.qu;
     return {
       node_id: $("[name=node]", row).value,
       path: $("[name=path]", row).value.trim() || "/",
       access: $("[name=access]", row).value,
-      quota: q > 0 ? Math.round(q * UNITS[$("[name=unit]", row).value]) : 0,
+      quota: untouched ? +row.dataset.quota : q > 0 ? Math.round(q * UNITS[qu]) : 0,
     };
   });
 }

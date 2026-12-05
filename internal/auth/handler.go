@@ -42,7 +42,7 @@ type HandlerConfig struct {
 	ControlURLs func() []string
 	Join        func(ctx context.Context, code string) error
 	Removed     func() bool
-	EndSession  func(ctx context.Context, id string) error // asks the control to end a session, on member nodes
+	EndSession  func(ctx context.Context, token string) error // asks the control to end a token's session, on member nodes
 }
 
 // NewHandler wires the login endpoints.
@@ -192,7 +192,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 		case h.ctrl() != nil:
 			err = h.ctrl().EndSession(p.Session.ID, "")
 		case h.endSession != nil:
-			err = h.endSession(r.Context(), p.Session.ID)
+			err = h.endSession(r.Context(), p.Token)
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: IsHTTPS(r)})
