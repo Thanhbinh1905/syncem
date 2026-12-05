@@ -13,7 +13,7 @@ Every answer carries `version`, `op` and `outcome`. The operation's result field
 | `outcome` | Meaning | Exit code |
 | --- | --- | --- |
 | `ok` | The operation succeeded. | 0 |
-| `refused` | The request was understood and declined. `code` is `bad_request`, `not_found`, `exists` or `not_logged_in`; `error` explains. | 0 |
+| `refused` | The request was understood and declined. `code` is `bad_request`, `not_found`, `exists`, `forbidden` (no permission), `quota` (size limit reached) or `not_logged_in`; `error` explains. | 0 |
 | `error` | Transport or server failure; `error` explains. Safe to retry. | 1 |
 
 A refused request still exits 0, so scripts check `outcome`. Unknown request fields are refused, which catches typos.
@@ -33,6 +33,11 @@ A refused request still exits 0, so scripts check `outcome`. Unknown request fie
 | `mkdir` | `path` | `state`: `created` or `exists` |
 | `mv` | `from`, `to` (ending in `/` moves into it), `overwrite` | `from`, `to`, `url` |
 | `url` | `path` | `url`, `type` |
+| `nodes` | | `nodes` with `id`, `name`, `self`, `control`, `addrs`, `reachable_at`, `reachable_kind` |
+
+## Machines
+
+Every op runs on the machine you logged in to, unless the request names another one: a remote path may start with a machine name (`"path":"laptop:/Drop/a.txt"`), or set `"node":"laptop"`. All remote paths of one request must be on the same machine. `nodes` lists the names and the address each one is reached at from here.
 
 ## Name conflicts
 

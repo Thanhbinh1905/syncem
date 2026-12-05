@@ -1,8 +1,10 @@
 package files
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 
@@ -20,18 +23,25 @@ const (
 )
 
 // Handler serves the shared folder over HTTP. It speaks the subset of WebDAV the
-// UI and the CLI use: GET/HEAD, PUT, DELETE, MKCOL and MOVE with a Destination header.
+// UI and the CLI use: GET/HEAD, PUT, DELETE, MKCOL and MOVE with a Destination
+// header. Every request is checked against the signed-in user's view.
 type Handler struct {
-	svc       *Service
-	pages     *web.Pages
-	log       *slog.Logger
-	publicURL string
-	authOn    bool
+	svc   *Service
+	pages *web.Pages
+	log   *slog.Logger
+	node  func() NodeInfo
 }
 
-// NewHandler wires the file endpoints. publicURL is where tailnet browsers are sent for HTTPS.
-func NewHandler(svc *Service, pages *web.Pages, log *slog.Logger, publicURL string, authOn bool) *Handler {
-	return &Handler{svc: svc, pages: pages, log: log, publicURL: publicURL, authOn: authOn}
+// NodeInfo tells the UI which node it is on.
+type NodeInfo struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Control bool   `json:"control"`
+}
+
+// NewHandler wires the file endpoints.
+func NewHandler(svc *Service, pages *web.Pages, log *slog.Logger, node func() NodeInfo) *Handler {
+	return &Handler{svc: svc, pages: pages, log: log, node: node}
 }
 
 // pathItem and indexData are the JSON contract with web/ui/index.js and the CLI.
@@ -51,16 +61,28 @@ type indexData struct {
 	AllowSearch  bool       `json:"allow_search"`
 	AllowArchive bool       `json:"allow_archive"`
 	DirExists    bool       `json:"dir_exists"`
-	Auth         bool       `json:"auth"`
 	User         string     `json:"user"`
-	PublicURL    string     `json:"public_url,omitempty"`
+	Admin        bool       `json:"admin"`
+	Node         NodeInfo   `json:"node"`
 	Paths        []pathItem `json:"paths"`
 	Editable     bool       `json:"editable"`
+}
+
+func view(r *http.Request) policy.View {
+	if p := auth.PrincipalFrom(r.Context()); p != nil {
+		return p.View
+	}
+	return policy.View{}
 }
 
 // Serve dispatches on the method.
 func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 	rel := Clean(r.URL.Path)
+	v := view(r)
+	user := ""
+	if p := auth.PrincipalFrom(r.Context()); p != nil {
+		user = p.User.Name
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		return h.get(w, r, rel)
@@ -68,20 +90,33 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 		if strings.HasSuffix(r.URL.Path, "/") {
 			return ErrInvalidPath
 		}
-		noClobber := r.Header.Get("If-None-Match") == "*"
-		n, err := h.svc.Save(r.Context(), rel, r.Body, noClobber)
+		if err := allowChange(v, rel); err != nil {
+			return err
+		}
+		body, err := h.withinQuota(r.Context(), v, rel, r.Body, -1)
 		if err != nil {
 			return err
 		}
-		h.log.Info("upload", "path", rel, "bytes", n)
+		noClobber := r.Header.Get("If-None-Match") == "*"
+		n, err := h.svc.Save(r.Context(), rel, body, noClobber)
+		if err != nil {
+			return err
+		}
+		h.log.Info("upload", "user", user, "path", rel, "bytes", n)
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodDelete:
+		if err := allowChange(v, rel); err != nil {
+			return err
+		}
 		if err := h.svc.Remove(r.Context(), rel); err != nil {
 			return err
 		}
-		h.log.Info("delete", "path", rel)
+		h.log.Info("delete", "user", user, "path", rel)
 		w.WriteHeader(http.StatusNoContent)
 	case "MKCOL":
+		if err := allowChange(v, rel); err != nil {
+			return err
+		}
 		if err := h.svc.Mkdir(r.Context(), rel); err != nil {
 			return err
 		}
@@ -92,10 +127,19 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 			return ErrInvalidPath
 		}
 		dst := Clean(u.Path)
+		if err := allowChange(v, rel); err != nil {
+			return err
+		}
+		if err := allowChange(v, dst); err != nil {
+			return err
+		}
+		if err := h.moveWithinQuota(r.Context(), v, rel, dst); err != nil {
+			return err
+		}
 		if err := h.svc.Move(r.Context(), rel, dst, r.Header.Get("Overwrite") != "F"); err != nil {
 			return err
 		}
-		h.log.Info("move", "from", rel, "to", dst)
+		h.log.Info("move", "user", user, "from", rel, "to", dst)
 		w.WriteHeader(http.StatusCreated)
 	default:
 		return ErrMethod
@@ -103,10 +147,69 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// allowChange hides what the user cannot see and forbids what they can see but not change.
+func allowChange(v policy.View, rel string) error {
+	if v.CanChange(rel) {
+		return nil
+	}
+	if v.Navigable(rel) || v.Navigable(path.Dir(rel)) {
+		return ErrForbidden
+	}
+	return ErrNotFound
+}
+
+// withinQuota limits body to the room left in the quota covering rel. replaced
+// is the size of the file being overwritten, or -1 to look it up.
+func (h *Handler) withinQuota(ctx context.Context, v policy.View, rel string, body io.Reader, replaced int64) (io.Reader, error) {
+	folder, limit, ok := v.Quota(rel)
+	if !ok {
+		return body, nil
+	}
+	used, err := h.svc.Usage(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	if replaced < 0 {
+		replaced = 0
+		if e, err := h.svc.Stat(ctx, rel); err == nil && !e.Dir {
+			replaced = e.Size
+		}
+	}
+	room := limit - used + replaced
+	if room <= 0 {
+		return nil, ErrQuota
+	}
+	return LimitQuota(body, room), nil
+}
+
+// moveWithinQuota refuses a move that brings more data under a full quota.
+func (h *Handler) moveWithinQuota(ctx context.Context, v policy.View, src, dst string) error {
+	folder, limit, ok := v.Quota(dst)
+	if !ok || policy.Within(src, folder) {
+		return nil
+	}
+	size, err := h.svc.Usage(ctx, src)
+	if err != nil {
+		return err
+	}
+	used, err := h.svc.Usage(ctx, folder)
+	if err != nil {
+		return err
+	}
+	if used+size > limit {
+		return ErrQuota
+	}
+	return nil
+}
+
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error {
 	q := r.URL.Query()
+	v := view(r)
+	if !v.Navigable(rel) {
+		return ErrNotFound
+	}
 	e, err := h.svc.Stat(r.Context(), rel)
-	if errors.Is(err, ErrNotFound) && strings.HasSuffix(r.URL.Path, "/") {
+	if errors.Is(err, ErrNotFound) && strings.HasSuffix(r.URL.Path, "/") && v.Can(rel, true) {
 		// A folder that does not exist yet: show it empty, an upload will create it.
 		return h.index(w, r, rel, nil, false)
 	}
@@ -123,6 +226,9 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 			return nil
 		}
 		if q.Has("zip") {
+			if !v.Can(rel, false) {
+				return ErrForbidden
+			}
 			return h.zip(w, r, rel)
 		}
 		var entries []Entry
@@ -134,7 +240,10 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 		if err != nil {
 			return err
 		}
-		return h.index(w, r, rel, entries, true)
+		return h.index(w, r, rel, h.visible(r, v, rel, entries), true)
+	}
+	if !v.Can(rel, false) {
+		return ErrNotFound
 	}
 	if q.Has("edit") || q.Has("view") {
 		kind := "View"
@@ -142,10 +251,35 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 			kind = "Edit"
 		}
 		data := h.data(r, rel, kind)
-		data.Editable = h.svc.IsText(r.Context(), rel, editMaxSize)
+		data.Editable = v.CanChange(rel) && h.svc.IsText(r.Context(), rel, editMaxSize)
 		return h.pages.Index(w, http.StatusOK, data)
 	}
 	return h.file(w, r, rel)
+}
+
+// visible keeps the entries the user may see. A folder they can only pass
+// through counts only the children they may see.
+func (h *Handler) visible(r *http.Request, v policy.View, dir string, entries []Entry) []Entry {
+	if v.Can(dir, false) {
+		return entries
+	}
+	out := entries[:0]
+	for _, e := range entries {
+		full := e.Name
+		if dir != "." {
+			full = dir + "/" + e.Name
+		}
+		switch {
+		case v.Can(full, false):
+			out = append(out, e)
+		case e.Dir && v.Navigable(full):
+			if kids, err := h.svc.List(r.Context(), full); err == nil {
+				e.Size = int64(len(h.visible(r, v, full, kids)))
+			}
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func (h *Handler) index(w http.ResponseWriter, r *http.Request, rel string, entries []Entry, exists bool) error {
@@ -171,11 +305,20 @@ func (h *Handler) data(r *http.Request, rel, kind string) indexData {
 			href += "/"
 		}
 	}
-	return indexData{
-		Href: href, Kind: kind, URIPrefix: "/",
-		AllowUpload: true, AllowDelete: true, AllowSearch: true, AllowArchive: true,
-		Auth: h.authOn, User: auth.UserFrom(r.Context()), PublicURL: h.publicURL,
+	v := view(r)
+	dir := rel
+	if kind != "Index" {
+		dir = path.Dir(rel)
 	}
+	d := indexData{
+		Href: href, Kind: kind, URIPrefix: "/",
+		AllowUpload: v.Can(dir, true), AllowDelete: v.Can(dir, true), AllowSearch: true, AllowArchive: v.Can(dir, false),
+		Node: h.node(),
+	}
+	if p := auth.PrincipalFrom(r.Context()); p != nil {
+		d.User, d.Admin = p.User.Name, p.Admin()
+	}
+	return d
 }
 
 func (h *Handler) file(w http.ResponseWriter, r *http.Request, rel string) error {

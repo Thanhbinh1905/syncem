@@ -1,0 +1,254 @@
+// Package dav serves each node's drive over WebDAV at /dav/, so Finder, Windows
+// Explorer and Linux file managers can mount it. It applies the same
+// permissions and quotas as the web UI.
+package dav
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+
+	"golang.org/x/net/webdav"
+
+	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/files"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
+)
+
+// Prefix is where the drive is mounted.
+const Prefix = "/dav"
+
+// Handler serves WebDAV for the signed-in user.
+type Handler struct {
+	svc   *files.Service
+	locks webdav.LockSystem
+	log   *slog.Logger
+}
+
+// NewHandler wires WebDAV on top of the files service.
+func NewHandler(svc *files.Service, log *slog.Logger) *Handler {
+	return &Handler{svc: svc, locks: webdav.NewMemLS(), log: log}
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p := auth.PrincipalFrom(r.Context())
+	if p == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	fs := fsys{svc: h.svc, v: p.View}
+	// The WebDAV library answers 405 to a failed write; a declared size over the
+	// quota gets the proper 507 before any byte is stored.
+	if r.Method == http.MethodPut && r.ContentLength > 0 {
+		name := strings.TrimPrefix(r.URL.Path, Prefix)
+		if fs.v.CanChange(rel(name)) {
+			room, limited, err := fs.room(r.Context(), rel(name), true)
+			if err == nil && limited && r.ContentLength > room {
+				http.Error(w, "quota exceeded", http.StatusInsufficientStorage)
+				return
+			}
+		}
+	}
+	dav := &webdav.Handler{
+		Prefix:     Prefix,
+		FileSystem: fs,
+		LockSystem: h.locks,
+		Logger: func(r *http.Request, err error) {
+			if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrPermission) {
+				h.log.Debug("webdav", "method", r.Method, "path", r.URL.Path, "err", err)
+			}
+		},
+	}
+	dav.ServeHTTP(w, r)
+}
+
+type fsys struct {
+	svc *files.Service
+	v   policy.View
+}
+
+const tempPrefix = ".syncem-upload-"
+
+func rel(name string) string { return files.Clean(name) }
+
+func (f fsys) Mkdir(_ context.Context, name string, perm os.FileMode) error {
+	p := rel(name)
+	if !f.v.CanChange(p) {
+		return f.denied(p)
+	}
+	defer f.svc.Changed(p)
+	return f.svc.Root().Mkdir(p, 0o755)
+}
+
+func (f fsys) denied(p string) error {
+	if f.v.Navigable(path.Dir(p)) {
+		return os.ErrPermission
+	}
+	return os.ErrNotExist
+}
+
+func (f fsys) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
+	p := rel(name)
+	writing := flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0
+	if writing {
+		if !f.v.CanChange(p) {
+			return nil, f.denied(p)
+		}
+		room, limited, err := f.room(ctx, p, flag&os.O_TRUNC != 0)
+		if err != nil {
+			return nil, err
+		}
+		file, err := f.svc.Root().OpenFile(p, flag, 0o644)
+		if err != nil {
+			return nil, err
+		}
+		return &davFile{File: file, fs: f, rel: p, room: room, limited: limited, wrote: true}, nil
+	}
+	if !f.v.Navigable(p) {
+		return nil, os.ErrNotExist
+	}
+	file, err := f.svc.Root().OpenFile(p, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	if !info.IsDir() && !f.v.Can(p, false) {
+		file.Close()
+		return nil, os.ErrNotExist
+	}
+	return &davFile{File: file, fs: f, rel: p}, nil
+}
+
+// room is how many bytes may still be written to p under its quota.
+func (f fsys) room(ctx context.Context, p string, truncate bool) (int64, bool, error) {
+	folder, limit, ok := f.v.Quota(p)
+	if !ok {
+		return 0, false, nil
+	}
+	used, err := f.svc.Usage(ctx, folder)
+	if err != nil {
+		return 0, false, err
+	}
+	room := limit - used
+	if truncate {
+		if info, err := f.svc.Root().Stat(p); err == nil && !info.IsDir() {
+			room += info.Size()
+		}
+	}
+	return room, true, nil
+}
+
+func (f fsys) RemoveAll(_ context.Context, name string) error {
+	p := rel(name)
+	if !f.v.CanChange(p) {
+		return f.denied(p)
+	}
+	defer f.svc.Changed(p)
+	return f.svc.Root().RemoveAll(p)
+}
+
+func (f fsys) Rename(ctx context.Context, oldName, newName string) error {
+	src, dst := rel(oldName), rel(newName)
+	if !f.v.CanChange(src) || !f.v.CanChange(dst) {
+		return os.ErrPermission
+	}
+	if folder, limit, ok := f.v.Quota(dst); ok && !policy.Within(src, folder) {
+		size, err := f.svc.Usage(ctx, src)
+		if err != nil {
+			return err
+		}
+		used, err := f.svc.Usage(ctx, folder)
+		if err != nil {
+			return err
+		}
+		if used+size > limit {
+			return files.ErrQuota
+		}
+	}
+	defer f.svc.Changed(src)
+	defer f.svc.Changed(dst)
+	return f.svc.Root().Rename(src, dst)
+}
+
+func (f fsys) Stat(_ context.Context, name string) (os.FileInfo, error) {
+	p := rel(name)
+	if !f.v.Navigable(p) {
+		return nil, os.ErrNotExist
+	}
+	info, err := f.svc.Root().Stat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() && !f.v.Can(p, false) {
+		return nil, os.ErrNotExist
+	}
+	return info, nil
+}
+
+// davFile hides what the user may not see from directory listings and keeps
+// writes within the quota.
+type davFile struct {
+	*os.File
+	fs       fsys
+	rel      string
+	room     int64
+	limited  bool
+	wrote    bool
+	exceeded bool
+}
+
+func (d *davFile) Write(b []byte) (int, error) {
+	if d.limited {
+		if int64(len(b)) > d.room {
+			d.exceeded = true
+			return 0, files.ErrQuota
+		}
+		d.room -= int64(len(b))
+	}
+	return d.File.Write(b)
+}
+
+// ReadFrom hides os.File's own, which would write around the quota check.
+func (d *davFile) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{d}, r)
+}
+
+// Close drops a file that went over the quota half way.
+func (d *davFile) Close() error {
+	err := d.File.Close()
+	if d.wrote {
+		if d.exceeded {
+			_ = d.fs.svc.Root().Remove(d.rel)
+		}
+		d.fs.svc.Changed(d.rel)
+	}
+	return err
+}
+
+func (d *davFile) Readdir(count int) ([]fs.FileInfo, error) {
+	infos, err := d.File.Readdir(count)
+	out := infos[:0]
+	for _, info := range infos {
+		if strings.HasPrefix(info.Name(), tempPrefix) {
+			continue
+		}
+		child := path.Join(d.rel, info.Name())
+		if d.rel == "." {
+			child = info.Name()
+		}
+		if d.fs.v.Can(child, false) || (info.IsDir() && d.fs.v.Navigable(child)) {
+			out = append(out, info)
+		}
+	}
+	return out, err
+}

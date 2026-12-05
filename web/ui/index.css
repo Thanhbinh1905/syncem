@@ -114,8 +114,22 @@ a { color: inherit; text-decoration: none; }
   background: transparent; color: var(--ink);
 }
 .icon-btn:hover { background: rgba(255, 225, 77, .6); }
-#logout { margin-left: auto; }
-.search:not([hidden]) + #logout { margin-left: 0; }
+#manage { margin-left: auto; }
+.search:not([hidden]) + #manage { margin-left: 0; }
+
+/* Which machine, and how it is reached */
+.where { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 10px; min-height: 0; }
+.where:not(:has(> :not([hidden]))) { display: none; }
+.node-chip { max-width: 100%; }
+.node-chip .node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-chip .caret { width: 12px; height: 8px; stroke-width: 1.6; }
+.route { color: var(--muted); font-size: 16px; }
+.route b { font-weight: 400; color: var(--green-ink); }
+.node-opt { display: flex; align-items: center; gap: 12px; }
+.node-opt .info > span { display: block; }
+.node-opt .meta { margin: 0; }
+.node-dot { width: 11px; height: 11px; flex: none; border-radius: 50%; border: 2px solid var(--muted); }
+.node-dot.on { background: var(--green); border-color: var(--green-ink); }
 
 /* Page */
 .page {

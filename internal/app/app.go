@@ -1,0 +1,276 @@
+// Package app wires a node together: the composition root shared by
+// cmd/syncem and the end-to-end tests.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/cluster"
+	"github.com/Thanhbinh1905/syncem/internal/config"
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/dav"
+	"github.com/Thanhbinh1905/syncem/internal/files"
+	"github.com/Thanhbinh1905/syncem/internal/manage"
+	"github.com/Thanhbinh1905/syncem/internal/node"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/server"
+	"github.com/Thanhbinh1905/syncem/internal/transport"
+	"github.com/Thanhbinh1905/syncem/web"
+)
+
+// App is a built node.
+type App struct {
+	Router  http.Handler
+	Control *control.Service // nil on a member node
+	Member  *cluster.Member  // nil on the control
+	Runtime *node.Runtime
+	NodeID  string
+	Role    string
+	Restart <-chan struct{} // receives when the node joined another cluster
+
+	closers []func()
+}
+
+// Close releases what New opened.
+func (a *App) Close() {
+	for i := len(a.closers) - 1; i >= 0; i-- {
+		a.closers[i]()
+	}
+}
+
+// ErrJoined means the node joined a cluster at start and must be built again.
+var ErrJoined = errors.New("joined a cluster")
+
+// New builds a node from its configuration. Background work stops with ctx.
+func New(ctx context.Context, cfg config.Server, log *slog.Logger, version string) (*App, error) {
+	a := &App{}
+	ok := false
+	defer func() {
+		if !ok {
+			a.Close()
+		}
+	}()
+	now := time.Now
+	state := func(name string) string { return filepath.Join(cfg.StateDir, name) }
+	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(cfg.Root, 0o755); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(cfg.Root)
+	if err != nil {
+		return nil, err
+	}
+	a.closers = append(a.closers, func() { root.Close() })
+
+	client, err := transport.HTTPClient(cfg.CAFile)
+	if err != nil {
+		return nil, err
+	}
+	hostname, _ := os.Hostname()
+	id, err := cluster.LoadIdentity(state("node.json"))
+	if err != nil {
+		return nil, err
+	}
+	a.Role = id.Role
+	settings, err := cluster.LoadSettings(state("access.json"), hostname)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := web.NewPages()
+	if err != nil {
+		return nil, err
+	}
+	_, port, err := net.SplitHostPort(cfg.Addr)
+	if err != nil {
+		return nil, fmt.Errorf("SYNCEM_ADDR: %w", err)
+	}
+
+	// The TLS listeners serve the same router, which is built below.
+	var router http.Handler
+	sup, err := transport.NewSupervisor(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { router.ServeHTTP(w, r) }),
+		cfg.StateDir, cfg.ACMEDirectory, client, log)
+	if err != nil {
+		return nil, err
+	}
+	a.closers = append(a.closers, sup.Close)
+	rt := node.New(state("access.json"), settings, port, cfg.Advertise, sup, client, log)
+	a.Runtime = rt
+
+	restartc := make(chan struct{}, 1)
+	a.Restart = restartc
+	var (
+		ctrl        *control.Service
+		member      *cluster.Member
+		src         auth.Source
+		controlURLs func() []string
+		join        func(context.Context, string) error
+		removed     func() bool
+	)
+	switch id.Role {
+	case cluster.RoleControl:
+		if ctrl, err = control.Open(state("control.json"), settings.Name, now); err != nil {
+			return nil, err
+		}
+		a.closers = append(a.closers, func() { _ = ctrl.Flush() })
+		src = ctrl
+		controlURLs = func() []string {
+			var out []string
+			for _, ad := range rt.Addresses() {
+				out = append(out, ad.URL)
+			}
+			return out
+		}
+		rt.OnChange(func() {
+			if err := ctrl.SetSelf(rt.Name(), rt.Addresses(), version); err != nil {
+				log.Error("cannot update this node", "err", err)
+			}
+		})
+		if cfg.User != "" && cfg.Password != "" {
+			if seeded, err := ctrl.Seed(cfg.User, cfg.Password); err != nil {
+				return nil, fmt.Errorf("import SYNCEM_USER: %w", err)
+			} else if seeded {
+				log.Info("imported the first admin from SYNCEM_USER", "user", cfg.User)
+			}
+		}
+		join = func(jctx context.Context, code string) error {
+			if !ctrl.NeedsSetup() {
+				return errors.New("this machine already has accounts")
+			}
+			newID, name, err := cluster.Join(jctx, client, code, rt.Name(), rt.Addresses(), version)
+			if err != nil {
+				return err
+			}
+			if name != rt.Name() {
+				s := rt.Settings()
+				s.Name = name
+				if _, err := rt.Update(s); err != nil {
+					return err
+				}
+			}
+			if err := cluster.SaveIdentity(state("node.json"), newID); err != nil {
+				return err
+			}
+			_ = os.Rename(state("control.json"), state("control.json.unused"))
+			log.Info("joined a cluster", "node", newID.NodeID, "cluster", newID.ClusterID)
+			go func() {
+				time.Sleep(500 * time.Millisecond) // let the page answer first
+				restartc <- struct{}{}
+			}()
+			return nil
+		}
+		if ctrl.NeedsSetup() {
+			if cfg.Join != "" {
+				if err := join(ctx, cfg.Join); err != nil {
+					return nil, fmt.Errorf("SYNCEM_JOIN: %w", err)
+				}
+				return nil, ErrJoined
+			}
+			code := ctrl.SetupCode()
+			_ = control.WriteFileAtomic(state("setup-code"), []byte(code+"\n"))
+			log.Info("open /setup in a browser to create the admin", "setup_code", code)
+		} else {
+			_ = os.Remove(state("setup-code"))
+		}
+		go flushEvery(ctx, ctrl, log)
+	case cluster.RoleMember:
+		member = cluster.NewMember(id, state("policy.json"), client, log, func() (string, []policy.Addr) { return rt.Name(), rt.Addresses() }, version)
+		src = member
+		controlURLs = member.ControlURLs
+		removed = member.Removed
+		rt.OnChange(func() { go member.Beat(ctx) })
+		go member.Run(ctx)
+	}
+	a.Control, a.Member, a.NodeID = ctrl, member, src.NodeID()
+
+	authn := auth.NewAuthenticator(src, ctrl, now)
+	login := auth.NewHandler(authn, pages, log, now, auth.HandlerConfig{ControlURLs: controlURLs, Join: join, Removed: removed})
+	fsvc := files.NewService(root)
+	fh := files.NewHandler(fsvc, pages, log, func() files.NodeInfo {
+		return files.NodeInfo{ID: src.NodeID(), Name: rt.Name(), Control: ctrl != nil}
+	})
+	router = server.New(log, server.Deps{
+		Login:  login,
+		Manage: manage.New(authn, rt, pages, log, version, controlURLs),
+		Files:  fh,
+		DAV:    dav.NewHandler(fsvc, log),
+		Pages:  pages,
+	}, cfg.AllowHTTP)
+	a.Router = router
+	rt.Start(ctx)
+	if ctrl != nil {
+		if err := ctrl.SetSelf(rt.Name(), rt.Addresses(), version); err != nil {
+			return nil, err
+		}
+	}
+	ok = true
+	return a, nil
+}
+
+// Run serves until ctx ends, or until the node joins another cluster, which
+// asks for a restart with the new identity.
+func Run(parent context.Context, cfg config.Server, log *slog.Logger, version string) (restart bool, err error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	a, err := New(ctx, cfg, log, version)
+	if errors.Is(err, ErrJoined) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer a.Close()
+
+	srv := &http.Server{
+		Handler:           a.Router,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		return false, err
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	log.Info("syncem serving", "version", version, "addr", cfg.Addr, "root", cfg.Root, "role", a.Role, "node", a.NodeID)
+
+	select {
+	case err := <-errc:
+		return false, err
+	case <-ctx.Done():
+	case <-a.Restart:
+		restart = true
+	}
+	log.Info("shutting down")
+	shutdownCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return false, err
+	}
+	return restart, nil
+}
+
+func flushEvery(ctx context.Context, ctrl *control.Service, log *slog.Logger) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := ctrl.Flush(); err != nil {
+				log.Warn("cannot save session times", "err", err)
+			}
+		}
+	}
+}

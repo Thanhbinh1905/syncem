@@ -1,17 +1,19 @@
-// Package auth handles login: the browser session cookie, CLI bearer tokens and Basic auth.
+// Package auth signs people in and checks every request against the policy:
+// session cookies, bearer tokens and Basic credentials.
 package auth
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/token"
 )
 
 const (
@@ -22,111 +24,170 @@ const (
 
 var (
 	ErrUnauthorized   = errors.New("unauthorized")
-	ErrBadCredentials = errors.New("wrong user name or password")
+	ErrBadCredentials = control.ErrBadCredentials
+	ErrForbidden      = errors.New("forbidden")
 )
 
 // ThrottledError means the client failed too often and must wait.
 type ThrottledError struct{ Wait time.Duration }
 
 func (e *ThrottledError) Error() string {
-	return fmt.Sprintf("too many failed logins, retry in %ds", int(e.Wait.Seconds())+1)
+	return fmt.Sprintf("too many failed attempts, retry in %ds", int(e.Wait.Seconds())+1)
 }
 
-// Service checks credentials and tokens. With an empty user, login is disabled
-// and every request is accepted.
-type Service struct {
-	user, password string
-	signer         *Signer
-	throttle       *throttle
+// Source is the policy a node enforces: the control's own on the control, the
+// cached copy on a member.
+type Source interface {
+	Policy() *policy.Policy
+	NodeID() string
 }
 
-// NewService takes the single account and the server secret. Tokens are signed
-// with a key derived from the secret and the credentials, so changing the user
-// name or password signs out every browser and revokes every CLI token.
-func NewService(user, password string, secret []byte, now func() time.Time) *Service {
-	return &Service{
-		user:     user,
-		password: password,
-		signer:   NewSigner(signingKey(secret, user, password), now),
-		throttle: newThrottle(now),
+// Principal is a signed-in request.
+type Principal struct {
+	User    policy.User
+	Session policy.Session
+	View    policy.View
+	Token   string // the token that authenticated the request, "" for Basic with a password
+	Cookie  bool   // the token came from the session cookie
+}
+
+// Admin reports whether the user is an admin with an unscoped session.
+func (p *Principal) Admin() bool { return p.User.Role == policy.RoleAdmin && p.Session.Scope == nil }
+
+// Authenticator checks credentials. ctrl is nil on a member node, which cannot check passwords.
+type Authenticator struct {
+	src      Source
+	ctrl     *control.Service
+	throttle *throttle
+	now      func() time.Time
+}
+
+// NewAuthenticator wires the policy source and, on the control, the control service.
+func NewAuthenticator(src Source, ctrl *control.Service, now func() time.Time) *Authenticator {
+	return &Authenticator{src: src, ctrl: ctrl, throttle: newThrottle(now), now: now}
+}
+
+// Control is the control service, or nil on a member node.
+func (a *Authenticator) Control() *control.Service { return a.ctrl }
+
+// Policy is the policy in force.
+func (a *Authenticator) Policy() *policy.Policy { return a.src.Policy() }
+
+// NodeID is this node's ID.
+func (a *Authenticator) NodeID() string { return a.src.NodeID() }
+
+// FromToken checks a token against the policy.
+func (a *Authenticator) FromToken(tok string) (*Principal, error) {
+	p := a.src.Policy()
+	c, err := token.Verify(p.ControlKey, tok)
+	if err != nil || c.Cluster != p.ClusterID {
+		return nil, ErrUnauthorized
 	}
-}
-
-func signingKey(secret []byte, user, password string) []byte {
-	m := hmac.New(sha256.New, secret)
-	m.Write([]byte("syncem token key\x00" + user + "\x00" + password))
-	return m.Sum(nil)
-}
-
-// Enabled reports whether login is required.
-func (s *Service) Enabled() bool { return s.user != "" }
-
-// CheckPassword verifies a login attempt from ip, with brute-force throttling.
-func (s *Service) CheckPassword(ip, user, password string) error {
-	if d := s.throttle.blocked(ip); d > 0 {
-		return &ThrottledError{Wait: d}
+	if c.Expires != 0 && a.now().Unix() > c.Expires {
+		return nil, ErrUnauthorized
 	}
-	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(s.user)) == 1
-	passOK := subtle.ConstantTimeCompare([]byte(password), []byte(s.password)) == 1
-	if !userOK || !passOK {
-		s.throttle.fail(ip)
-		return ErrBadCredentials
+	sess, ok := p.Session(c.Session)
+	if !ok || sess.UserID != c.User || (sess.Expires != 0 && a.now().Unix() > sess.Expires) {
+		return nil, ErrUnauthorized
 	}
-	s.throttle.reset(ip)
-	return nil
-}
-
-// Issue signs a token for the account.
-func (s *Service) Issue(kind Kind) (string, time.Time) {
-	ttl := time.Duration(0)
-	switch kind {
-	case KindSession:
-		ttl = SessionTTL
-	case KindRemember:
-		ttl = RememberTTL
+	u, ok := p.User(c.User)
+	if !ok || u.Locked {
+		return nil, ErrUnauthorized
 	}
-	return s.signer.Issue(s.user, kind, ttl)
+	return &Principal{User: u, Session: sess, View: p.View(u, a.src.NodeID(), sess.Scope), Token: tok}, nil
 }
 
 // Authenticate accepts the session cookie, a bearer token or Basic credentials.
-func (s *Service) Authenticate(r *http.Request) (Token, error) {
-	if !s.Enabled() {
-		return Token{Kind: KindAPI}, nil
-	}
+// With Basic, the password is an API token or, on the control, the account password.
+func (a *Authenticator) Authenticate(r *http.Request) (*Principal, error) {
+	ip := ClientIP(r)
 	if h := r.Header.Get("Authorization"); h != "" {
 		scheme, value, _ := strings.Cut(h, " ")
 		switch strings.ToLower(scheme) {
 		case "bearer":
-			return s.verify(value)
+			return a.touch(a.FromToken(strings.TrimSpace(value)))(ip)
 		case "basic":
 			user, pass, ok := r.BasicAuth()
 			if !ok {
-				return Token{}, ErrUnauthorized
+				return nil, ErrUnauthorized
 			}
-			if err := s.CheckPassword(ClientIP(r), user, pass); err != nil {
-				return Token{}, err
-			}
-			return Token{User: user, Kind: KindAPI}, nil
+			return a.basic(ip, user, pass)
 		}
-		return Token{}, ErrUnauthorized
+		return nil, ErrUnauthorized
 	}
 	if ck, err := r.Cookie(CookieName); err == nil {
-		return s.verify(ck.Value)
+		p, err := a.FromToken(ck.Value)
+		if err == nil {
+			p.Cookie = true
+		}
+		return a.touch(p, err)(ip)
 	}
-	return Token{}, ErrUnauthorized
+	return nil, ErrUnauthorized
 }
 
-func (s *Service) verify(raw string) (Token, error) {
-	t, err := s.signer.Verify(raw)
-	if err != nil || t.User != s.user {
-		return Token{}, ErrUnauthorized
+func (a *Authenticator) touch(p *Principal, err error) func(ip string) (*Principal, error) {
+	return func(ip string) (*Principal, error) {
+		if err == nil && a.ctrl != nil {
+			a.ctrl.Touch(p.Session.ID, ip)
+		}
+		return p, err
 	}
-	return t, nil
 }
 
-// NeedsRenewal reports whether a remembered cookie is past half its lifetime.
-func (s *Service) NeedsRenewal(t Token, now time.Time) bool {
-	return t.Kind == KindRemember && t.Expires.Sub(now) < RememberTTL/2
+func (a *Authenticator) basic(ip, user, pass string) (*Principal, error) {
+	if d := a.throttle.blocked(ip); d > 0 {
+		return nil, &ThrottledError{Wait: d}
+	}
+	if strings.HasPrefix(pass, "v2.") {
+		p, err := a.FromToken(pass)
+		if err == nil && strings.EqualFold(p.User.Name, strings.TrimSpace(user)) {
+			a.throttle.reset(ip)
+			return a.touch(p, nil)(ip)
+		}
+	} else if a.ctrl != nil {
+		u, err := a.ctrl.Login(user, pass)
+		if err == nil {
+			a.throttle.reset(ip)
+			pol := a.src.Policy()
+			return &Principal{User: u, Session: policy.Session{ID: "basic", UserID: u.ID, Kind: policy.KindAPI},
+				View: pol.View(u, a.src.NodeID(), nil)}, nil
+		}
+	}
+	a.throttle.fail(ip)
+	return nil, ErrUnauthorized
+}
+
+// CheckPassword verifies a login on the control, with brute-force throttling.
+func (a *Authenticator) CheckPassword(ip, user, password string) (policy.User, error) {
+	if d := a.throttle.blocked(ip); d > 0 {
+		return policy.User{}, &ThrottledError{Wait: d}
+	}
+	u, err := a.ctrl.Login(user, password)
+	if err != nil {
+		a.throttle.fail(ip)
+		return policy.User{}, err
+	}
+	a.throttle.reset(ip)
+	return u, nil
+}
+
+// Throttle runs fn unless ip is locked out, and counts a failure when fn fails
+// with one of the errors in counted.
+func (a *Authenticator) Throttle(ip string, fn func() error, counted ...error) error {
+	if d := a.throttle.blocked(ip); d > 0 {
+		return &ThrottledError{Wait: d}
+	}
+	err := fn()
+	for _, c := range counted {
+		if errors.Is(err, c) {
+			a.throttle.fail(ip)
+			return err
+		}
+	}
+	if err == nil {
+		a.throttle.reset(ip)
+	}
+	return err
 }
 
 // ClientIP is the caller's address. X-Forwarded-For is trusted only from loopback,
@@ -147,18 +208,46 @@ func ClientIP(r *http.Request) string {
 
 // IsHTTPS reports whether the browser reached us over HTTPS, directly or through a local proxy.
 func IsHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if r.TLS != nil {
+		return true
+	}
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback() && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-type userKey struct{}
-
-// WithUser stores the signed-in user in the context.
-func WithUser(ctx context.Context, user string) context.Context {
-	return context.WithValue(ctx, userKey{}, user)
+// Origin is the scheme and host the browser used for this request.
+func Origin(r *http.Request) string {
+	scheme := "http"
+	if IsHTTPS(r) {
+		scheme = "https"
+	}
+	host := r.Host
+	if h := r.Header.Get("X-Forwarded-Host"); h != "" && r.TLS == nil {
+		if ip := net.ParseIP(hostOnly(r.RemoteAddr)); ip != nil && ip.IsLoopback() {
+			host = h
+		}
+	}
+	return scheme + "://" + host
 }
 
-// UserFrom returns the signed-in user, or "" when login is disabled.
-func UserFrom(ctx context.Context) string {
-	u, _ := ctx.Value(userKey{}).(string)
-	return u
+func hostOnly(hostport string) string {
+	h, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return hostport
+	}
+	return h
+}
+
+type principalKey struct{}
+
+// WithPrincipal stores the signed-in principal in the context.
+func WithPrincipal(ctx context.Context, p *Principal) context.Context {
+	return context.WithValue(ctx, principalKey{}, p)
+}
+
+// PrincipalFrom returns the signed-in principal, or nil.
+func PrincipalFrom(ctx context.Context) *Principal {
+	p, _ := ctx.Value(principalKey{}).(*Principal)
+	return p
 }

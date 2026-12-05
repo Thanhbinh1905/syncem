@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -479,4 +480,58 @@ func kindName(dir bool) string {
 		return "folder"
 	}
 	return "file"
+}
+
+type nodeResult struct {
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Self     bool          `json:"self"`
+	Control  bool          `json:"control"`
+	Addrs    []client.Addr `json:"addrs"`
+	Best     string        `json:"reachable_at,omitempty"` // the fastest address that answered, "" when offline
+	BestKind string        `json:"reachable_kind,omitempty"`
+	Ms       int64         `json:"ms,omitempty"`
+}
+
+type nodesResult struct {
+	Nodes []nodeResult `json:"nodes"`
+}
+
+// opNodes lists the machines and probes each address from here.
+func opNodes(ctx context.Context, c *client.Client) (nodesResult, error) {
+	nodes, err := c.Nodes(ctx)
+	if err != nil {
+		return nodesResult{}, err
+	}
+	out := nodesResult{Nodes: make([]nodeResult, len(nodes))}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for i, n := range nodes {
+		out.Nodes[i] = nodeResult{ID: n.ID, Name: n.Name, Self: n.Self, Control: n.Control, Addrs: n.Addrs}
+		if out.Nodes[i].Addrs == nil {
+			out.Nodes[i].Addrs = []client.Addr{}
+		}
+		if n.Self {
+			out.Nodes[i].Best, out.Nodes[i].BestKind = c.Server(), "current"
+			continue
+		}
+		for _, a := range n.Addrs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				id, d, err := c.Probe(ctx, a.URL)
+				if err != nil || id != n.ID {
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				r := &out.Nodes[i]
+				if r.Best == "" || d.Milliseconds() < r.Ms {
+					r.Best, r.BestKind, r.Ms = a.URL, a.Kind, d.Milliseconds()
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	return out, nil
 }

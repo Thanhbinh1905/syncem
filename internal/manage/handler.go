@@ -1,0 +1,569 @@
+// Package manage serves the account, administration and cluster APIs and the
+// management page. Everything the web UI can configure goes through here.
+package manage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/cluster"
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/node"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/web"
+)
+
+// Handler serves /api/me, /api/admin, /api/node, /api/nodes, /api/cluster and the
+// management page.
+type Handler struct {
+	a       *auth.Authenticator
+	rt      *node.Runtime
+	pages   *web.Pages
+	log     *slog.Logger
+	version string
+	urls    func() []string // control URLs, for member nodes
+}
+
+// New wires the handler. controlURLs lists where the control is reached from a member node.
+func New(a *auth.Authenticator, rt *node.Runtime, pages *web.Pages, log *slog.Logger, version string, controlURLs func() []string) *Handler {
+	return &Handler{a: a, rt: rt, pages: pages, log: log, version: version, urls: controlURLs}
+}
+
+func (h *Handler) ctrl() *control.Service { return h.a.Control() }
+
+// Register adds the routes. guard wraps routes that need a signed-in user.
+func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
+	g := func(fn http.HandlerFunc) http.Handler { return guard(fn) }
+	mux.HandleFunc("GET /__syncem/ping", h.ping)
+	mux.HandleFunc("OPTIONS /__syncem/ping", h.ping)
+
+	mux.HandleFunc("POST /api/cluster/join", h.join)
+	mux.HandleFunc("GET /api/cluster/policy", h.policy)
+	mux.HandleFunc("POST /api/cluster/heartbeat", h.heartbeat)
+
+	mux.Handle("GET /__syncem/manage", g(h.page))
+	mux.Handle("GET /api/nodes", g(h.nodes))
+	mux.Handle("GET /api/me", g(h.me))
+	mux.Handle("POST /api/me/password", g(h.password))
+	mux.Handle("GET /api/me/sessions", g(h.mySessions))
+	mux.Handle("DELETE /api/me/sessions/{id}", g(h.endMySession))
+	mux.Handle("POST /api/me/tokens", g(h.newToken))
+
+	mux.Handle("GET /api/admin/users", g(h.admin(h.users)))
+	mux.Handle("PATCH /api/admin/users/{id}", g(h.admin(h.updateUser)))
+	mux.Handle("DELETE /api/admin/users/{id}", g(h.admin(h.deleteUser)))
+	mux.Handle("PUT /api/admin/users/{id}/grants", g(h.admin(h.setGrants)))
+	mux.Handle("GET /api/admin/invites", g(h.admin(h.invites)))
+	mux.Handle("POST /api/admin/invites", g(h.admin(h.createInvite)))
+	mux.Handle("DELETE /api/admin/invites/{id}", g(h.admin(h.deleteInvite)))
+	mux.Handle("GET /api/admin/sessions", g(h.admin(h.sessions)))
+	mux.Handle("DELETE /api/admin/sessions/{id}", g(h.admin(h.endSession)))
+	mux.Handle("GET /api/admin/nodes", g(h.admin(h.adminNodes)))
+	mux.Handle("POST /api/admin/join-codes", g(h.admin(h.joinCode)))
+	mux.Handle("DELETE /api/admin/nodes/{id}", g(h.admin(h.removeNode)))
+
+	mux.Handle("GET /api/node/access", g(h.nodeAdmin(h.access)))
+	mux.Handle("PUT /api/node/access", g(h.nodeAdmin(h.setAccess)))
+	mux.Handle("POST /api/node/check", g(h.nodeAdmin(h.check)))
+}
+
+// --- helpers ---
+
+type apiError struct {
+	status int
+	msg    string
+}
+
+func (e *apiError) Error() string { return e.msg }
+
+func fail(status int, msg string) error { return &apiError{status: status, msg: msg} }
+
+var errNotControl = fail(http.StatusConflict, "Việc này làm trên máy điều khiển.")
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// respond writes v, or the error with a message the UI can show as is.
+func respond(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		status, msg := errorOf(err)
+		writeJSON(w, status, map[string]string{"error": msg})
+		return
+	}
+	if v == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func errorOf(err error) (int, string) {
+	var ae *apiError
+	switch {
+	case errors.As(err, &ae):
+		return ae.status, ae.msg
+	case errors.Is(err, control.ErrNotFound):
+		return http.StatusNotFound, "Không tìm thấy."
+	case errors.Is(err, control.ErrExists):
+		return http.StatusConflict, "Tên này đã có người dùng."
+	case errors.Is(err, control.ErrLastAdmin):
+		return http.StatusConflict, "Phải còn ít nhất một admin không bị khoá."
+	case errors.Is(err, control.ErrBadCredentials):
+		return http.StatusForbidden, "Mật khẩu hiện tại chưa đúng."
+	case errors.Is(err, control.ErrBadCode):
+		return http.StatusBadRequest, "Mã không đúng hoặc đã hết hạn."
+	case errors.Is(err, control.ErrInvalid):
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "password"):
+			return http.StatusBadRequest, "Mật khẩu cần ít nhất 8 ký tự."
+		case strings.Contains(msg, "user name"):
+			return http.StatusBadRequest, "Tên đăng nhập gồm 1-32 chữ thường không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới."
+		case strings.Contains(msg, "unknown machine"):
+			return http.StatusBadRequest, "Máy được chọn không còn trong hệ thống."
+		case strings.Contains(msg, "no address"):
+			return http.StatusBadRequest, "Máy điều khiển chưa có địa chỉ nào để máy khác kết nối tới."
+		case strings.Contains(msg, "cannot remove itself"):
+			return http.StatusBadRequest, "Không gỡ được chính máy điều khiển."
+		}
+		return http.StatusBadRequest, "Thông tin chưa hợp lệ."
+	}
+	return http.StatusInternalServerError, "Có lỗi xảy ra, thử lại nhé."
+}
+
+func decode(r *http.Request, v any) error {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
+		return fail(http.StatusBadRequest, "Dữ liệu gửi lên không đọc được.")
+	}
+	return nil
+}
+
+func principal(r *http.Request) *auth.Principal { return auth.PrincipalFrom(r.Context()) }
+
+// admin allows admins with an unscoped session, on the control only.
+func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := principal(r)
+		switch {
+		case p == nil || !p.Admin():
+			respond(w, nil, fail(http.StatusForbidden, "Chỉ admin mới làm được việc này."))
+		case h.ctrl() == nil:
+			respond(w, nil, errNotControl)
+		default:
+			v, err := fn(w, r)
+			respond(w, v, err)
+		}
+	}
+}
+
+// nodeAdmin allows admins on any node.
+func (h *Handler) nodeAdmin(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if p := principal(r); p == nil || !p.Admin() {
+			respond(w, nil, fail(http.StatusForbidden, "Chỉ admin mới làm được việc này."))
+			return
+		}
+		v, err := fn(w, r)
+		respond(w, v, err)
+	}
+}
+
+// --- public and cluster ---
+
+func (h *Handler) ping(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	p := h.a.Policy()
+	writeJSON(w, http.StatusOK, map[string]string{"node": h.a.NodeID(), "cluster": p.ClusterID})
+}
+
+func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
+	if h.ctrl() == nil {
+		respond(w, nil, errNotControl)
+		return
+	}
+	var req cluster.JoinRequest
+	if err := decode(r, &req); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	ip := auth.ClientIP(r)
+	var j control.Joined
+	err := h.a.Throttle(ip, func() (err error) {
+		j, err = h.ctrl().Join(req.Secret, req.Name, req.Addrs, req.Version)
+		return err
+	}, control.ErrBadCode)
+	if err != nil {
+		h.log.Warn("join refused", "ip", ip, "err", err)
+		respond(w, nil, err)
+		return
+	}
+	h.log.Info("machine joined", "name", req.Name, "node", j.NodeID, "ip", ip)
+	respond(w, j, nil)
+}
+
+// nodeAuth checks the "Authorization: Node <id>:<secret>" header.
+func (h *Handler) nodeAuth(r *http.Request) (string, bool) {
+	scheme, value, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	id, secret, ok := strings.Cut(value, ":")
+	if !strings.EqualFold(scheme, "node") || !ok || h.ctrl() == nil {
+		return "", false
+	}
+	return id, h.ctrl().NodeAuth(id, secret)
+}
+
+func (h *Handler) policy(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.nodeAuth(r)
+	if !ok {
+		http.Error(w, "unknown node", http.StatusUnauthorized)
+		return
+	}
+	var after int64
+	if v := r.URL.Query().Get("v"); v != "" {
+		if err := json.Unmarshal([]byte(v), &after); err != nil {
+			http.Error(w, "bad version", http.StatusBadRequest)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	writeJSON(w, http.StatusOK, h.ctrl().WaitPolicy(ctx, id, after))
+}
+
+func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.nodeAuth(r)
+	if !ok {
+		http.Error(w, "unknown node", http.StatusUnauthorized)
+		return
+	}
+	var hb cluster.Heartbeat
+	if err := decode(r, &hb); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	respond(w, nil, h.ctrl().Heartbeat(id, hb.Name, hb.Addrs, hb.Version))
+}
+
+// --- signed-in users ---
+
+type pageData struct {
+	User        string        `json:"user"`
+	UserID      string        `json:"user_id"`
+	Admin       bool          `json:"admin"`
+	Scoped      bool          `json:"scoped"`
+	Node        string        `json:"node"`
+	NodeName    string        `json:"node_name"`
+	Control     bool          `json:"control"`
+	ControlNode string        `json:"control_node"`
+	ControlURLs []string      `json:"control_urls"`
+	Version     string        `json:"version"`
+	Origin      string        `json:"origin"`
+	Addrs       []policy.Addr `json:"addrs"`
+}
+
+func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	pol := h.a.Policy()
+	d := pageData{User: p.User.Name, UserID: p.User.ID, Admin: p.Admin(), Scoped: p.Session.Scope != nil,
+		Node: h.a.NodeID(), NodeName: h.rt.Name(), Control: h.ctrl() != nil, ControlNode: pol.ControlNode,
+		ControlURLs: h.urls(), Version: h.version, Origin: auth.Origin(r), Addrs: h.rt.Addresses()}
+	if err := h.pages.Manage(w, http.StatusOK, d); err != nil {
+		h.log.Error("manage page", "err", err)
+	}
+}
+
+type nodeView struct {
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Addrs   []policy.Addr `json:"addrs"`
+	Self    bool          `json:"self"`
+	Control bool          `json:"control"`
+	Online  *bool         `json:"online,omitempty"` // known on the control only
+}
+
+// nodes lists the nodes the user may see, with their addresses.
+func (h *Handler) nodes(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	pol := h.a.Policy()
+	out := []nodeView{}
+	for _, n := range pol.Nodes {
+		if !pol.Visible(p.User, n.ID, p.Session.Scope) {
+			continue
+		}
+		v := nodeView{ID: n.ID, Name: n.Name, Addrs: n.Addrs, Self: n.ID == h.a.NodeID(), Control: n.ID == pol.ControlNode}
+		if v.Self {
+			v.Name, v.Addrs = h.rt.Name(), h.rt.Addresses()
+		}
+		if c := h.ctrl(); c != nil {
+			on := c.Online(n.ID)
+			v.Online = &on
+		}
+		out = append(out, v)
+	}
+	respond(w, map[string]any{"nodes": out, "self": h.a.NodeID(), "control": pol.ControlNode}, nil)
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	respond(w, map[string]any{"id": p.User.ID, "name": p.User.Name, "role": p.User.Role, "session": p.Session.ID,
+		"scope": p.Session.Scope, "node": h.a.NodeID()}, nil)
+}
+
+func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	if h.ctrl() == nil {
+		respond(w, nil, errNotControl)
+		return
+	}
+	var req struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if err := decode(r, &req); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	ip := auth.ClientIP(r)
+	err := h.a.Throttle(ip, func() error { return h.ctrl().ChangePassword(p.User.ID, req.Old, req.New) }, control.ErrBadCredentials)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	h.log.Info("password changed", "user", p.User.Name, "ip", ip)
+	// Every session ended; keep this browser signed in with a fresh one.
+	if p.Cookie {
+		ttl := auth.SessionTTL
+		if p.Session.Expires != 0 && time.Until(time.Unix(p.Session.Expires, 0)) > auth.SessionTTL+time.Hour {
+			ttl = auth.RememberTTL
+		}
+		tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindBrowser, auth.DeviceName(r.UserAgent()), ttl, nil, ip)
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		ck := &http.Cookie{Name: auth.CookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(r)}
+		if ttl == auth.RememberTTL {
+			ck.Expires = time.Unix(sess.Expires, 0)
+			ck.MaxAge = int(time.Until(ck.Expires).Seconds())
+		}
+		http.SetCookie(w, ck)
+	}
+	respond(w, nil, nil)
+}
+
+func (h *Handler) mySessions(w http.ResponseWriter, r *http.Request) {
+	if h.ctrl() == nil {
+		respond(w, nil, errNotControl)
+		return
+	}
+	p := principal(r)
+	respond(w, map[string]any{"sessions": h.ctrl().Sessions(p.User.ID), "current": p.Session.ID}, nil)
+}
+
+func (h *Handler) endMySession(w http.ResponseWriter, r *http.Request) {
+	if h.ctrl() == nil {
+		respond(w, nil, errNotControl)
+		return
+	}
+	respond(w, nil, h.ctrl().EndSession(r.PathValue("id"), principal(r).User.ID))
+}
+
+type tokenRequest struct {
+	Name   string        `json:"name"`
+	Scope  *policy.Grant `json:"scope"`
+	Expect string        `json:"kind"` // agent or mount, for the default name
+}
+
+func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
+	if h.ctrl() == nil {
+		respond(w, nil, errNotControl)
+		return
+	}
+	p := principal(r)
+	var req tokenRequest
+	if err := decode(r, &req); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = "Agent"
+		if req.Expect == "mount" {
+			name = "Ổ đĩa"
+		}
+	}
+	scope := req.Scope
+	if p.Session.Scope != nil {
+		// A scoped token can only make tokens within its own scope.
+		scope = p.Session.Scope
+	}
+	if scope != nil {
+		scope.UserID = p.User.ID
+		if scope.Access == "" {
+			scope.Access = policy.Write
+		}
+	}
+	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, 0, scope, auth.ClientIP(r))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	h.log.Info("token created", "user", p.User.Name, "name", name, "scoped", scope != nil)
+	respond(w, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name}, nil)
+}
+
+// --- admin ---
+
+func (h *Handler) users(http.ResponseWriter, *http.Request) (any, error) {
+	return map[string]any{"users": h.ctrl().Users()}, nil
+}
+
+func (h *Handler) updateUser(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var upd control.UserUpdate
+	if err := decode(r, &upd); err != nil {
+		return nil, err
+	}
+	return nil, h.ctrl().UpdateUser(r.PathValue("id"), upd)
+}
+
+func (h *Handler) deleteUser(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if r.PathValue("id") == principal(r).User.ID {
+		return nil, fail(http.StatusBadRequest, "Không tự xoá chính mình được.")
+	}
+	return nil, h.ctrl().DeleteUser(r.PathValue("id"))
+}
+
+func (h *Handler) setGrants(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var req struct {
+		Grants []policy.Grant `json:"grants"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	return nil, h.ctrl().SetGrants(r.PathValue("id"), req.Grants)
+}
+
+func (h *Handler) invites(http.ResponseWriter, *http.Request) (any, error) {
+	return map[string]any{"invites": h.ctrl().Invites()}, nil
+}
+
+func (h *Handler) createInvite(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var spec control.InviteSpec
+	if err := decode(r, &spec); err != nil {
+		return nil, err
+	}
+	tok, inv, err := h.ctrl().CreateInvite(spec)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"token": tok, "invite": inv}, nil
+}
+
+func (h *Handler) deleteInvite(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return nil, h.ctrl().DeleteInvite(r.PathValue("id"))
+}
+
+func (h *Handler) sessions(http.ResponseWriter, *http.Request) (any, error) {
+	return map[string]any{"sessions": h.ctrl().Sessions("")}, nil
+}
+
+func (h *Handler) endSession(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return nil, h.ctrl().EndSession(r.PathValue("id"), "")
+}
+
+func (h *Handler) adminNodes(http.ResponseWriter, *http.Request) (any, error) {
+	nodes := h.ctrl().Nodes()
+	for i := range nodes {
+		if nodes[i].Self {
+			nodes[i].Name, nodes[i].Addrs = h.rt.Name(), h.rt.Addresses()
+		}
+	}
+	return map[string]any{"nodes": nodes}, nil
+}
+
+func (h *Handler) joinCode(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var req struct {
+		URLs []string `json:"urls"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	var urls []string
+	for _, u := range req.URLs {
+		u = strings.TrimRight(strings.TrimSpace(u), "/")
+		if (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && !slices.Contains(urls, u) {
+			urls = append(urls, u)
+		}
+	}
+	code, exp, err := h.ctrl().CreateJoinCode(urls)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"code": code, "expires": exp}, nil
+}
+
+func (h *Handler) removeNode(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return nil, h.ctrl().RemoveNode(r.PathValue("id"))
+}
+
+// --- this node's access ---
+
+func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
+	return map[string]any{
+		"settings":  h.rt.Settings(),
+		"status":    h.rt.Status(),
+		"addrs":     h.rt.Addresses(),
+		"tailscale": h.rt.Tailscale(),
+		"port":      h.rt.Port(),
+		"node":      h.a.NodeID(),
+		"control":   h.ctrl() != nil,
+	}, nil
+}
+
+func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var s cluster.Settings
+	if err := decode(r, &s); err != nil {
+		return nil, err
+	}
+	saved, err := h.rt.Update(s)
+	if err != nil {
+		return nil, fail(http.StatusBadRequest, accessError(err))
+	}
+	h.log.Info("access settings changed", "name", saved.Name, "domain", saved.Domain, "relay", saved.RelayHost)
+	return h.access(nil, r)
+}
+
+func accessError(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "needs a name"):
+		return "Máy cần có tên."
+	case strings.Contains(msg, "go together"):
+		return "Tên miền và cổng TLS phải đi cùng nhau."
+	case strings.Contains(msg, "relay needs"):
+		return "Điểm hẹn cần cả mã ghép và tên miền."
+	case strings.Contains(msg, "not a URL"):
+		return "Địa chỉ khác phải bắt đầu bằng https:// hoặc http://."
+	}
+	return msg
+}
+
+func (h *Handler) check(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return map[string]any{"results": h.rt.Check(r.Context(), h.a.NodeID())}, nil
+}

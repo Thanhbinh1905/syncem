@@ -17,6 +17,8 @@ var (
 	ErrNotFound     = errors.New("not found")
 	ErrExists       = errors.New("already exists")
 	ErrUnauthorized = errors.New("not logged in or token rejected")
+	ErrForbidden    = errors.New("not allowed for this user")
+	ErrQuota        = errors.New("folder is over its size limit")
 )
 
 // StatusError is any other non-2xx answer.
@@ -73,9 +75,14 @@ func (c *Client) URL(p string, dir bool) string {
 	return u.String() + escape(p, dir)
 }
 
-// Login exchanges a password for a bearer token.
+// Login exchanges a password for a bearer token. A member node answers with
+// the control's addresses, and the login goes there; the token works on every node.
 func (c *Client) Login(ctx context.Context, user, password string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL("api/token", false), nil)
+	return c.login(ctx, c.Server(), user, password, true)
+}
+
+func (c *Client) login(ctx context.Context, server, user, password string, follow bool) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(server, "/")+"/api/token?name=CLI", nil)
 	if err != nil {
 		return "", err
 	}
@@ -85,8 +92,28 @@ func (c *Client) Login(ctx context.Context, user, password string) (string, erro
 		return "", err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusUnauthorized {
+	switch res.StatusCode {
+	case http.StatusUnauthorized:
 		return "", errors.New("wrong user name or password")
+	case http.StatusConflict:
+		var body struct {
+			ControlURLs []string `json:"control_urls"`
+		}
+		if !follow || json.NewDecoder(res.Body).Decode(&body) != nil || len(body.ControlURLs) == 0 {
+			return "", errors.New("this machine cannot log you in and did not say where its control is")
+		}
+		var errs []string
+		for _, u := range body.ControlURLs {
+			tok, err := c.login(ctx, u, user, password, false)
+			if err == nil {
+				return tok, nil
+			}
+			if err.Error() == "wrong user name or password" {
+				return "", err
+			}
+			errs = append(errs, u+": "+err.Error())
+		}
+		return "", fmt.Errorf("cannot reach the control: %s", strings.Join(errs, "; "))
 	}
 	if err := check(res); err != nil {
 		return "", err
@@ -100,17 +127,109 @@ func (c *Client) Login(ctx context.Context, user, password string) (string, erro
 	return body.Token, nil
 }
 
-// Whoami returns the user the token belongs to ("" when the server has no login).
+// Whoami returns the user the token belongs to.
 func (c *Client) Whoami(ctx context.Context) (string, error) {
-	res, err := c.do(ctx, http.MethodGet, "api/whoami", false, nil, nil)
+	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/me", nil, 0, nil)
 	if err != nil {
 		return "", err
 	}
 	defer res.Body.Close()
 	var body struct {
-		User string `json:"user"`
+		Name string `json:"name"`
 	}
-	return body.User, json.NewDecoder(res.Body).Decode(&body)
+	return body.Name, json.NewDecoder(res.Body).Decode(&body)
+}
+
+// Addr is one way to reach a node.
+type Addr struct {
+	URL  string `json:"url"`
+	Kind string `json:"kind"`
+}
+
+// Node is a machine of the cluster the user may see.
+type Node struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Addrs   []Addr `json:"addrs"`
+	Self    bool   `json:"self"`
+	Control bool   `json:"control"`
+}
+
+// Nodes lists the machines the user may see, as the server knows them.
+func (c *Client) Nodes(ctx context.Context) ([]Node, error) {
+	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/nodes", nil, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var body struct {
+		Nodes []Node `json:"nodes"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("decode nodes: %w", err)
+	}
+	return body.Nodes, nil
+}
+
+// ErrNoNode means no machine has that name.
+var ErrNoNode = errors.New("no machine with that name")
+
+// Probe asks an address which node answers and how long it took.
+func (c *Client) Probe(ctx context.Context, addr string) (string, time.Duration, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	start := time.Now()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(addr, "/")+"/__syncem/ping", nil)
+	if err != nil {
+		return "", 0, err
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer res.Body.Close()
+	var body struct {
+		Node string `json:"node"`
+	}
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&body) != nil {
+		return "", 0, fmt.Errorf("unexpected answer %s", res.Status)
+	}
+	return body.Node, time.Since(start), nil
+}
+
+// ForNode returns a client for the named machine (by name or ID, any case),
+// using its first address that answers.
+func (c *Client) ForNode(ctx context.Context, name string) (*Client, Node, error) {
+	nodes, err := c.Nodes(ctx)
+	if err != nil {
+		return nil, Node{}, err
+	}
+	var n *Node
+	for i := range nodes {
+		if strings.EqualFold(nodes[i].Name, name) || nodes[i].ID == name {
+			n = &nodes[i]
+			break
+		}
+	}
+	if n == nil {
+		return nil, Node{}, fmt.Errorf("%w: %s", ErrNoNode, name)
+	}
+	if n.Self {
+		return c, *n, nil
+	}
+	var errs []string
+	for _, a := range n.Addrs {
+		id, _, err := c.Probe(ctx, a.URL)
+		if err == nil && id == n.ID {
+			nc, err := New(a.URL, c.token, c.hc)
+			return nc, *n, err
+		}
+		if err == nil {
+			err = errors.New("reaches another machine")
+		}
+		errs = append(errs, a.URL+": "+err.Error())
+	}
+	return nil, *n, fmt.Errorf("machine %s is offline or unreachable (%s)", n.Name, strings.Join(errs, "; "))
 }
 
 // Stat says whether a remote path is a file, a folder or missing.
@@ -272,6 +391,10 @@ func check(res *http.Response) error {
 		return ErrExists
 	case http.StatusUnauthorized:
 		return ErrUnauthorized
+	case http.StatusForbidden:
+		return ErrForbidden
+	case http.StatusInsufficientStorage:
+		return ErrQuota
 	}
 	return &StatusError{Code: res.StatusCode, Msg: strings.TrimSpace(string(msg))}
 }

@@ -1,0 +1,527 @@
+package app_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/policy"
+)
+
+type req struct {
+	method, url string
+	body        string
+	hdr         map[string]string
+	basic       [2]string
+	bearer      string
+}
+
+func send(t *testing.T, c *http.Client, r req) (*http.Response, string) {
+	t.Helper()
+	hr, err := http.NewRequest(r.method, r.url, strings.NewReader(r.body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range r.hdr {
+		hr.Header.Set(k, v)
+	}
+	if r.basic[0] != "" {
+		hr.SetBasicAuth(r.basic[0], r.basic[1])
+	}
+	if r.bearer != "" {
+		hr.Header.Set("Authorization", "Bearer "+r.bearer)
+	}
+	if c == nil {
+		c = apptest.NoRedirect
+	}
+	res, err := c.Do(hr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	return res, string(b)
+}
+
+var admin = [2]string{apptest.Admin, apptest.Password}
+
+var api = map[string]string{"X-Syncem": "1", "Content-Type": "application/json"}
+
+func token(t *testing.T, base, user, pass string) string {
+	t.Helper()
+	res, body := send(t, nil, req{method: "POST", url: base + "/api/token", basic: [2]string{user, pass}})
+	if res.StatusCode != 200 {
+		t.Fatalf("token: %d %s", res.StatusCode, body)
+	}
+	var v struct{ Token string }
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.Token
+}
+
+func browser(t *testing.T) *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar, CheckRedirect: apptest.NoRedirect.CheckRedirect}
+}
+
+func TestFileLifecycle(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	steps := []struct {
+		method, path string
+		body         string
+		hdr          map[string]string
+		want         int
+	}{
+		{"PUT", "/a/b.txt", "hi", nil, 201},
+		{"PUT", "/a/b.txt", "again", map[string]string{"If-None-Match": "*"}, 409},
+		{"GET", "/a/b.txt", "", nil, 200},
+		{"HEAD", "/a", "", nil, 301},
+		{"GET", "/a/?json", "", nil, 200},
+		{"GET", "/a/?zip", "", nil, 200},
+		{"MKCOL", "/c/d", "", nil, 201},
+		{"MKCOL", "/c/d", "", nil, 409},
+		{"MOVE", "/a/b.txt", "", map[string]string{"Destination": n.URL + "/c/d/b.txt", "Overwrite": "F"}, 201},
+		{"GET", "/a/b.txt", "", nil, 404},
+		{"GET", "/c/d/b.txt", "", nil, 200},
+		{"GET", "/../../etc/passwd", "", nil, 307}, // ServeMux cleans the path first
+		{"GET", "/a/..%2f..%2fetc%2fpasswd", "", nil, 404},
+		{"DELETE", "/", "", nil, 403},
+		{"DELETE", "/c", "", nil, 204},
+		{"DELETE", "/c", "", nil, 404},
+		{"PATCH", "/x", "", nil, 405},
+	}
+	for _, s := range steps {
+		res, _ := send(t, nil, req{method: s.method, url: n.URL + s.path, body: s.body, hdr: s.hdr, basic: admin})
+		if res.StatusCode != s.want {
+			t.Errorf("%s %s = %d, want %d", s.method, s.path, res.StatusCode, s.want)
+		}
+	}
+	if entries, _ := os.ReadDir(n.Root); len(entries) != 1 { // only "a" remains
+		t.Errorf("root has %d entries, want 1", len(entries))
+	}
+}
+
+func TestHTMLUploadIsSandboxed(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	send(t, nil, req{method: "PUT", url: n.URL + "/x.html", body: "<script>alert(1)</script>", basic: admin})
+	res, _ := send(t, nil, req{method: "GET", url: n.URL + "/x.html", basic: admin})
+	if got := res.Header.Get("Content-Security-Policy"); got != "sandbox" {
+		t.Errorf("CSP = %q, want sandbox", got)
+	}
+	send(t, nil, req{method: "PUT", url: n.URL + "/noext", body: "<html><script>1</script>", basic: admin})
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/noext", basic: admin}); res.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Errorf("unknown file served as %q", res.Header.Get("Content-Type"))
+	}
+}
+
+func TestBrowserLogin(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+
+	// Browsers are sent to the login page; API clients get 401 without a Basic challenge.
+	res, _ := send(t, nil, req{method: "GET", url: n.URL + "/", hdr: map[string]string{"Accept": "text/html"}})
+	if res.StatusCode != 303 || !strings.HasPrefix(res.Header.Get("Location"), "/login") {
+		t.Errorf("browser: %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	res, _ = send(t, nil, req{method: "GET", url: n.URL + "/"})
+	if res.StatusCode != 401 || strings.Contains(res.Header.Get("WWW-Authenticate"), "Basic") {
+		t.Errorf("api: %d %q", res.StatusCode, res.Header.Get("WWW-Authenticate"))
+	}
+
+	c := browser(t)
+	res, err := c.PostForm(n.URL+"/login", url.Values{"user": {"U"}, "password": {apptest.Password}, "remember": {"1"}, "next": {"/a/"}})
+	if err != nil || res.StatusCode != 303 || res.Header.Get("Location") != "/a/" {
+		t.Fatalf("login: %v %d %s", err, res.StatusCode, res.Header.Get("Location"))
+	}
+	if res, _ := send(t, c, req{method: "GET", url: n.URL + "/?json"}); res.StatusCode != 200 {
+		t.Errorf("with cookie: %d", res.StatusCode)
+	}
+	hr, _ := http.NewRequest("GET", n.URL+"/?json", nil)
+	hr.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "v2.e30.forged"})
+	if res, _ := apptest.NoRedirect.Do(hr); res.StatusCode != 401 {
+		t.Errorf("forged cookie: %d", res.StatusCode)
+	}
+
+	// An open redirect through next or to is refused.
+	res, _ = c.PostForm(n.URL+"/login", url.Values{"user": {"u"}, "password": {apptest.Password}, "next": {"//evil.example"}, "to": {"https://evil.example"}})
+	if res.Header.Get("Location") != "/" {
+		t.Errorf("redirect not sanitized: %s", res.Header.Get("Location"))
+	}
+
+	// Logging out ends the session on the server, not just in the browser.
+	var sessions struct{ Sessions []control.SessionInfo }
+	_, body := send(t, c, req{method: "GET", url: n.URL + "/api/me/sessions"})
+	_ = json.Unmarshal([]byte(body), &sessions)
+	before := len(sessions.Sessions)
+	send(t, c, req{method: "GET", url: n.URL + "/logout"})
+	if got := len(n.App.Control.Sessions("")); got != before-1 {
+		t.Errorf("sessions after logout = %d, want %d", got, before-1)
+	}
+
+	// Five wrong passwords lock the client out.
+	for range 5 {
+		send(t, nil, req{method: "POST", url: n.URL + "/login", body: "user=u&password=nope", hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}})
+	}
+	res, _ = send(t, nil, req{method: "POST", url: n.URL + "/login", body: "user=u&password=" + apptest.Password, hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}})
+	if res.StatusCode != 429 {
+		t.Errorf("after 5 failures: %d, want 429", res.StatusCode)
+	}
+}
+
+func TestPasswordChangeSignsEveryoneOut(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	cli := token(t, n.URL, apptest.Admin, apptest.Password)
+	c := browser(t)
+	if res, err := c.PostForm(n.URL+"/login", url.Values{"user": {"u"}, "password": {apptest.Password}}); err != nil {
+		t.Fatal(err)
+	} else {
+		res.Body.Close()
+	}
+
+	res, body := send(t, c, req{method: "POST", url: n.URL + "/api/me/password", hdr: api, body: `{"old":"wrong-one","new":"password2"}`})
+	if res.StatusCode != 403 || !strings.Contains(body, "Mật khẩu hiện tại") {
+		t.Fatalf("wrong old password: %d %s", res.StatusCode, body)
+	}
+	res, body = send(t, c, req{method: "POST", url: n.URL + "/api/me/password", hdr: api, body: `{"old":"password1","new":"password2"}`})
+	if res.StatusCode != 204 {
+		t.Fatalf("change: %d %s", res.StatusCode, body)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/?json", bearer: cli}); res.StatusCode != 401 {
+		t.Errorf("CLI token after a password change: %d, want 401", res.StatusCode)
+	}
+	if res, _ := send(t, c, req{method: "GET", url: n.URL + "/?json"}); res.StatusCode != 200 {
+		t.Errorf("the browser that changed it stays signed in: %d", res.StatusCode)
+	}
+}
+
+func TestCSRFHeader(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	tok := token(t, n.URL, apptest.Admin, apptest.Password)
+	res, _ := send(t, nil, req{method: "POST", url: n.URL + "/api/me/tokens", body: `{}`, bearer: tok})
+	if res.StatusCode != 403 {
+		t.Errorf("without X-Syncem: %d, want 403", res.StatusCode)
+	}
+	res, _ = send(t, nil, req{method: "POST", url: n.URL + "/api/me/tokens", body: `{}`, bearer: tok, hdr: api})
+	if res.StatusCode != 200 {
+		t.Errorf("with X-Syncem: %d", res.StatusCode)
+	}
+}
+
+func TestSetupInviteAndPermissions(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{NoAdmin: true})
+	res, _ := send(t, nil, req{method: "GET", url: n.URL + "/", hdr: map[string]string{"Accept": "text/html"}})
+	if res.Header.Get("Location") != "/setup" {
+		t.Fatalf("first visit goes to %q", res.Header.Get("Location"))
+	}
+	code, err := os.ReadFile(filepath.Join(n.StateDir, "setup-code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	res, body := send(t, nil, req{method: "POST", url: n.URL + "/setup", hdr: form, body: "action=create&code=wrong&user=boss&password=password1&confirm=password1"})
+	if res.StatusCode != 400 || !strings.Contains(body, "Mã không đúng") {
+		t.Fatalf("wrong setup code: %d", res.StatusCode)
+	}
+	boss := browser(t)
+	res, _ = send(t, boss, req{method: "POST", url: n.URL + "/setup", hdr: form, body: "action=create&code=" + strings.TrimSpace(string(code)) + "&user=boss&password=password1&confirm=password1"})
+	if res.StatusCode != 303 {
+		t.Fatalf("setup: %d", res.StatusCode)
+	}
+	for _, c := range res.Cookies() {
+		u, _ := url.Parse(n.URL)
+		boss.Jar.SetCookies(u, []*http.Cookie{c})
+	}
+
+	// The admin fills the drive and invites lan with write on Photos (1 KB quota) and read on Movies.
+	for _, p := range []string{"/Photos/a.jpg", "/Movies/m.mp4", "/Secret/s.txt"} {
+		send(t, boss, req{method: "PUT", url: n.URL + p, body: "12345"})
+	}
+	spec := control.InviteSpec{Name: "lan", Grants: []policy.Grant{
+		{NodeID: n.App.NodeID, Path: "Photos", Access: policy.Write, Quota: 1024},
+		{NodeID: n.App.NodeID, Path: "Movies", Access: policy.Read},
+	}}
+	b, _ := json.Marshal(spec)
+	res, body = send(t, boss, req{method: "POST", url: n.URL + "/api/admin/invites", hdr: api, body: string(b)})
+	if res.StatusCode != 200 {
+		t.Fatalf("invite: %d %s", res.StatusCode, body)
+	}
+	var inv struct{ Token string }
+	_ = json.Unmarshal([]byte(body), &inv)
+
+	lan := browser(t)
+	res, _ = send(t, lan, req{method: "POST", url: n.URL + "/invite/" + inv.Token, hdr: form, body: "password=password9&confirm=password8"})
+	if res.StatusCode != 400 {
+		t.Fatalf("mismatched passwords: %d", res.StatusCode)
+	}
+	res, _ = send(t, lan, req{method: "POST", url: n.URL + "/invite/" + inv.Token, hdr: form, body: "password=password9&confirm=password9"})
+	if res.StatusCode != 303 {
+		t.Fatalf("accept: %d", res.StatusCode)
+	}
+	for _, c := range res.Cookies() {
+		u, _ := url.Parse(n.URL)
+		lan.Jar.SetCookies(u, []*http.Cookie{c})
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/invite/" + inv.Token}); res.StatusCode != 404 {
+		t.Errorf("used invite: %d", res.StatusCode)
+	}
+
+	// lan sees only the granted folders.
+	_, body = send(t, lan, req{method: "GET", url: n.URL + "/?json"})
+	if !strings.Contains(body, `"Photos"`) || !strings.Contains(body, `"Movies"`) || strings.Contains(body, "Secret") {
+		t.Errorf("root listing: %s", body)
+	}
+	_, body = send(t, lan, req{method: "GET", url: n.URL + "/?json&q=s"})
+	if strings.Contains(body, "Secret") || strings.Contains(body, "s.txt") {
+		t.Errorf("search leaks: %s", body)
+	}
+	checks := []struct {
+		method, path, body string
+		hdr                map[string]string
+		want               int
+	}{
+		{"GET", "/Secret/s.txt", "", nil, 404},
+		{"GET", "/Secret/?json", "", nil, 404},
+		{"GET", "/?zip", "", nil, 403},
+		{"GET", "/Movies/m.mp4", "", nil, 200},
+		{"PUT", "/Movies/new.txt", "x", nil, 403},
+		{"DELETE", "/Movies/m.mp4", "", nil, 403},
+		{"PUT", "/Secret/x", "x", nil, 404},
+		{"PUT", "/Photos/b.jpg", "hello", nil, 201},
+		{"PUT", "/Photos/big.bin", strings.Repeat("x", 2000), nil, 507},
+		{"DELETE", "/Photos", "", nil, 403},
+		{"MOVE", "/Photos/b.jpg", "", map[string]string{"Destination": n.URL + "/Secret/b.jpg"}, 404},
+		{"MOVE", "/Photos/b.jpg", "", map[string]string{"Destination": n.URL + "/Photos/c.jpg"}, 201},
+		{"GET", "/api/admin/users", "", nil, 403},
+	}
+	for _, c := range checks {
+		res, _ := send(t, lan, req{method: c.method, url: n.URL + c.path, body: c.body, hdr: c.hdr})
+		if res.StatusCode != c.want {
+			t.Errorf("lan %s %s = %d, want %d", c.method, c.path, res.StatusCode, c.want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(n.Root, "Photos", "big.bin")); err == nil {
+		t.Error("an upload over quota was kept")
+	}
+
+	// A scoped agent token reaches only its folder, read-only.
+	res, body = send(t, lan, req{method: "POST", url: n.URL + "/api/me/tokens", hdr: api,
+		body: `{"name":"bot","scope":{"node_id":"` + n.App.NodeID + `","path":"Photos","access":"read"}}`})
+	var tok struct{ Token string }
+	_ = json.Unmarshal([]byte(body), &tok)
+	if res.StatusCode != 200 || tok.Token == "" {
+		t.Fatalf("agent token: %d %s", res.StatusCode, body)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/Photos/c.jpg", bearer: tok.Token}); res.StatusCode != 200 {
+		t.Errorf("scoped read: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "PUT", url: n.URL + "/Photos/z.jpg", body: "x", bearer: tok.Token}); res.StatusCode != 403 {
+		t.Errorf("scoped write: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/Movies/m.mp4", bearer: tok.Token}); res.StatusCode != 404 {
+		t.Errorf("scoped outside: %d", res.StatusCode)
+	}
+
+	// WebDAV: the user name and a token as the password; the listing is filtered.
+	res, body = send(t, nil, req{method: "PROPFIND", url: n.URL + "/dav/", hdr: map[string]string{"Depth": "1"}, basic: [2]string{"lan", tok.Token}})
+	if res.StatusCode != 207 || !strings.Contains(body, "Photos") || strings.Contains(body, "Secret") || strings.Contains(body, "Movies") {
+		t.Errorf("dav propfind: %d %s", res.StatusCode, body)
+	}
+	if res, _ := send(t, nil, req{method: "PROPFIND", url: n.URL + "/dav/", basic: [2]string{"lan", "wrong"}}); res.StatusCode != 401 || !strings.HasPrefix(res.Header.Get("WWW-Authenticate"), "Basic") {
+		t.Errorf("dav without credentials: %d %q", res.StatusCode, res.Header.Get("WWW-Authenticate"))
+	}
+	if res, body = send(t, lan, req{method: "POST", url: n.URL + "/api/me/tokens", hdr: api, body: `{"kind":"mount"}`}); res.StatusCode != 200 {
+		t.Fatalf("mount token: %d %s", res.StatusCode, body)
+	}
+	_ = json.Unmarshal([]byte(body), &tok)
+	if res, _ := send(t, nil, req{method: "PUT", url: n.URL + "/dav/Photos/d.txt", body: "dav", basic: [2]string{"lan", tok.Token}}); res.StatusCode != 201 {
+		t.Errorf("dav put: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "PUT", url: n.URL + "/dav/Photos/big", body: strings.Repeat("x", 2000), basic: [2]string{"lan", tok.Token}}); res.StatusCode != 507 {
+		t.Errorf("dav put over quota: %d", res.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(n.Root, "Photos", "big")); err == nil {
+		t.Error("a WebDAV upload over quota was kept")
+	}
+	if res, _ := send(t, nil, req{method: "MKCOL", url: n.URL + "/dav/Secret/x", basic: [2]string{"lan", tok.Token}}); res.StatusCode < 400 {
+		t.Errorf("dav mkcol outside: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/dav/Secret/s.txt", basic: [2]string{"lan", tok.Token}}); res.StatusCode != 404 {
+		t.Errorf("dav read outside: %d", res.StatusCode)
+	}
+
+	// Locking lan ends every session at once.
+	var users struct{ Users []control.UserInfo }
+	_, body = send(t, boss, req{method: "GET", url: n.URL + "/api/admin/users"})
+	_ = json.Unmarshal([]byte(body), &users)
+	lanID := ""
+	for _, u := range users.Users {
+		if u.Name == "lan" {
+			lanID = u.ID
+		}
+	}
+	if res, body := send(t, boss, req{method: "PATCH", url: n.URL + "/api/admin/users/" + lanID, hdr: api, body: `{"locked":true}`}); res.StatusCode != 204 {
+		t.Fatalf("lock: %d %s", res.StatusCode, body)
+	}
+	if res, _ := send(t, lan, req{method: "GET", url: n.URL + "/?json"}); res.StatusCode != 401 {
+		t.Errorf("locked user still in: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/Photos/c.jpg", bearer: tok.Token}); res.StatusCode != 401 {
+		t.Errorf("locked user's token still works: %d", res.StatusCode)
+	}
+}
+
+func TestCluster(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	lapID := laptop.App.NodeID
+	if laptop.App.Member == nil || lapID == pc.App.NodeID {
+		t.Fatal("the laptop did not join as a member")
+	}
+	// The control learns the laptop's address from its heartbeat.
+	apptest.WaitFor(t, "laptop address", func() bool {
+		n, ok := pc.App.Control.Policy().Node(lapID)
+		return ok && len(n.Addrs) > 0 && n.Addrs[0].URL == laptop.URL && n.Name == "Laptop"
+	})
+
+	// Grant lan read-write on the laptop's Drop folder.
+	ctrl := pc.App.Control
+	tok, _, err := ctrl.CreateInvite(control.InviteSpec{Name: "lan", Grants: []policy.Grant{{NodeID: lapID, Path: "Drop", Access: policy.Write}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lanUser, err := ctrl.AcceptInvite(tok, "password9")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The CLI logs in through the laptop: it points at the control.
+	res, body := send(t, nil, req{method: "POST", url: laptop.URL + "/api/token", basic: [2]string{"lan", "password9"}})
+	if res.StatusCode != 409 || !strings.Contains(body, pc.URL) {
+		t.Fatalf("token on a member: %d %s", res.StatusCode, body)
+	}
+	lanTok := token(t, pc.URL, "lan", "password9")
+	apptest.WaitFor(t, "session on the laptop", func() bool {
+		res, _ := send(t, nil, req{method: "PUT", url: laptop.URL + "/Drop/x.txt", body: "hi", bearer: lanTok})
+		return res.StatusCode == 201
+	})
+	if b, _ := os.ReadFile(filepath.Join(laptop.Root, "Drop", "x.txt")); string(b) != "hi" {
+		t.Fatalf("file on the laptop = %q", b)
+	}
+	// lan sees the laptop, not the PC.
+	_, body = send(t, nil, req{method: "GET", url: pc.URL + "/api/nodes", bearer: lanTok})
+	if !strings.Contains(body, lapID) || strings.Contains(body, `"id":"`+pc.App.NodeID+`"`) {
+		t.Errorf("nodes for lan: %s", body)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: pc.URL + "/?json", bearer: lanTok}); res.StatusCode != 404 {
+		t.Errorf("lan on the PC: %d", res.StatusCode)
+	}
+
+	// Browser login on the control is handed to the laptop through the URL fragment.
+	c := browser(t)
+	res, _ = send(t, c, req{method: "GET", url: laptop.URL + "/login?next=/Drop/"})
+	if res.StatusCode != 200 {
+		t.Fatalf("laptop login page: %d", res.StatusCode)
+	}
+	res, err = c.PostForm(pc.URL+"/login", url.Values{"user": {"lan"}, "password": {"password9"}, "to": {laptop.URL}, "next": {"/Drop/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc := res.Header.Get("Location")
+	if res.StatusCode != 303 || !strings.HasPrefix(loc, laptop.URL+"/__syncem/handoff#") {
+		t.Fatalf("handoff redirect: %d %s", res.StatusCode, loc)
+	}
+	u, _ := url.Parse(loc)
+	frag, _ := url.ParseQuery(u.Fragment)
+	if frag.Get("n") != "/Drop/" {
+		t.Errorf("next = %q", frag.Get("n"))
+	}
+	hb, _ := json.Marshal(map[string]string{"token": frag.Get("t")})
+	res, _ = send(t, c, req{method: "POST", url: laptop.URL + "/api/session", hdr: api, body: string(hb)})
+	if res.StatusCode != 204 {
+		t.Fatalf("session on the laptop: %d", res.StatusCode)
+	}
+	if res, body := send(t, c, req{method: "GET", url: laptop.URL + "/Drop/?json"}); res.StatusCode != 200 || !strings.Contains(body, "x.txt") {
+		t.Errorf("browser on the laptop: %d %s", res.StatusCode, body)
+	}
+	// The page can carry its own login onward, but a forged token is refused.
+	if res, body := send(t, c, req{method: "GET", url: laptop.URL + "/api/handoff", hdr: api}); res.StatusCode != 200 || !strings.Contains(body, frag.Get("t")) {
+		t.Errorf("handoff token: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "POST", url: laptop.URL + "/api/session", hdr: api, body: `{"token":"v2.e30.bad"}`}); res.StatusCode != 401 {
+		t.Errorf("forged handoff: %d", res.StatusCode)
+	}
+
+	// Revoking on the control reaches the laptop within seconds.
+	yes := true
+	if err := ctrl.UpdateUser(lanUser.ID, control.UserUpdate{Locked: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	apptest.WaitFor(t, "revocation on the laptop", func() bool {
+		res, _ := send(t, nil, req{method: "GET", url: laptop.URL + "/Drop/?json", bearer: lanTok})
+		return res.StatusCode == 401
+	})
+
+	// The laptop keeps serving from its cached policy while the control is away,
+	// and a removed laptop lets nobody in.
+	adminTok := token(t, pc.URL, apptest.Admin, apptest.Password)
+	apptest.WaitFor(t, "admin session on the laptop", func() bool {
+		res, _ := send(t, nil, req{method: "GET", url: laptop.URL + "/?json", bearer: adminTok})
+		return res.StatusCode == 200
+	})
+	if err := ctrl.RemoveNode(lapID); err != nil {
+		t.Fatal(err)
+	}
+	apptest.WaitFor(t, "removal on the laptop", func() bool { return laptop.App.Member.Removed() })
+	if res, _ := send(t, nil, req{method: "GET", url: laptop.URL + "/?json", bearer: adminTok}); res.StatusCode != 401 {
+		t.Errorf("removed laptop still serves: %d", res.StatusCode)
+	}
+}
+
+func TestAccessSettingsAndCheck(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	tok := token(t, n.URL, apptest.Admin, apptest.Password)
+	res, body := send(t, nil, req{method: "PUT", url: n.URL + "/api/node/access", hdr: api, bearer: tok, body: `{"name":"","domain":""}`})
+	if res.StatusCode != 400 || !strings.Contains(body, "cần có tên") {
+		t.Errorf("empty name: %d %s", res.StatusCode, body)
+	}
+	res, body = send(t, nil, req{method: "PUT", url: n.URL + "/api/node/access", hdr: api, bearer: tok, body: `{"name":"Nhà","extra":["http://127.0.0.2:1"]}`})
+	if res.StatusCode != 200 {
+		t.Fatalf("save: %d %s", res.StatusCode, body)
+	}
+	if got, _ := n.App.Control.Policy().Node(n.App.NodeID); got.Name != "Nhà" || len(got.Addrs) != 2 {
+		t.Errorf("own node after save: %+v", got)
+	}
+	res, body = send(t, nil, req{method: "POST", url: n.URL + "/api/node/check", hdr: api, bearer: tok})
+	var check struct {
+		Results []struct {
+			URL string
+			OK  bool
+		}
+	}
+	_ = json.Unmarshal([]byte(body), &check)
+	ok := map[string]bool{}
+	for _, r := range check.Results {
+		ok[r.URL] = r.OK
+	}
+	if res.StatusCode != 200 || len(check.Results) != 2 || !ok[n.URL] || ok["http://127.0.0.2:1"] {
+		t.Errorf("check: %d %s", res.StatusCode, body)
+	}
+}
+
+func TestPingIsOpenToOtherOrigins(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	res, body := send(t, nil, req{method: "GET", url: n.URL + "/__syncem/ping"})
+	if res.StatusCode != 200 || res.Header.Get("Access-Control-Allow-Origin") != "*" || !bytes.Contains([]byte(body), []byte(n.App.NodeID)) {
+		t.Errorf("ping: %d %q %s", res.StatusCode, res.Header.Get("Access-Control-Allow-Origin"), body)
+	}
+}

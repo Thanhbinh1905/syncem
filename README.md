@@ -2,7 +2,7 @@
 
 # syncem
 
-Share one folder from your computer and open it in the browser on your phone or any other device. Nothing to install on those devices.
+Keep your files on your own machines and open them from any device: the browser on a phone, a mounted drive on a laptop, or the CLI for scripts and AI agents. Each machine serves its own drive; one of them holds the accounts, so you can invite family and friends to the folders you choose.
 
 ## Install
 
@@ -10,54 +10,71 @@ Share one folder from your computer and open it in the browser on your phone or 
 curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user
 ```
 
-At the end it prints the address to open and where the password is.
+It ends with a setup link. Open it on that machine to create the admin account. Everything else is done in the web page, under the gear icon.
 
 | Option | Default |
 | --- | --- |
 | `--root DIR` folder to share | `~/syncem` |
-| `--port N` | `5000` |
+| `--port N` plain HTTP port for this machine and Tailscale | `5000` |
+| `--join CODE` join an existing system (code from Machines → Add machine) | |
 | `--system` system service instead of a user service (needs sudo) | |
 
-Run the same command again to update, or to change `--root` and `--port`.
+Run the same command again to update. Docker: `docker compose -f deployments/compose.yaml up -d`, then take the setup code from `docker logs syncem`.
 
-Docker: `SYNCEM_USER=me SYNCEM_PASSWORD=secret docker compose -f deployments/compose.yaml up -d`
+## In the web page
 
-## Change settings
-
-Edit the config file, then restart:
-
-```sh
-nano ~/.config/syncem/server.env
-systemctl --user restart syncem
-```
-
-With `--system` the file is `/etc/syncem/syncem.env` and the restart is `sudo systemctl restart syncem`.
-
-| Setting | What it does |
+| Page | What you do there |
 | --- | --- |
-| `SYNCEM_USER`, `SYNCEM_PASSWORD` | Login |
-| `SYNCEM_ROOT` | Folder to share |
-| `SYNCEM_ADDR` | Listen address, e.g. `:5000` |
-| `SYNCEM_PUBLIC_URL` | HTTPS address phones are sent to (see below) |
+| Account | Change your password, sign devices out, make a token for an agent or for mounting a drive |
+| Users | Invite people by link, choose which folders on which machine they see, read or write, with a size limit |
+| Machines | Add a machine with a join code, see which ones are online, remove one |
+| Access | Name this machine and choose how it is reached: Tailscale, your own domain, a relay |
 
-Changing the password signs out every device, including the CLI (run `syncem login` again).
+## Reaching a machine
 
-## HTTPS with Tailscale
+A device tries every address a machine has and uses the fastest one that answers, switching by itself when a faster one appears. Every way in is encrypted:
 
-iPhone only offers "Save to Photos" on HTTPS pages. On a tailnet, run `tailscale serve --bg 5000`, then set `SYNCEM_PUBLIC_URL=https://<host>.<tailnet>.ts.net` and restart.
+- **Tailscale**: run `tailscale serve --bg 5000`; syncem notices within a minute.
+- **Your own domain**: point its DNS at the machine, forward the port, and enter it on the Access page. syncem gets a Let's Encrypt certificate.
+- **Relay**: when the machine cannot open a port, run a relay on any VPS and paste its pairing code on the Access page. The relay passes TLS through and cannot read it.
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sudo sh -s -- --relay vps.example.com
+  ```
+
+Plain HTTP is only answered on the machine itself and over Tailscale. Behind your own TLS proxy, set `SYNCEM_ALLOW_HTTP=1`.
+
+## Mount a drive
+
+Account → Mount a drive gives a WebDAV address, user name and token for Finder (⌘K), Windows "Map network drive", iOS Files or a Linux file manager. Permissions and size limits apply as in the browser.
 
 ## CLI
 
 ```sh
+syncem login https://pc.tailnet.ts.net --user me
 syncem push report.pdf --to inbox
-syncem ls
+syncem ls laptop:/Photos
 syncem pull inbox/IMG_0042.HEIC -o ~/Downloads
-syncem --help
+syncem nodes
 ```
 
-On another machine, log in first: `syncem login https://<host>.<tailnet>.ts.net --user <name>`.
+A path may start with a machine name (`laptop:/Photos`), or pass `--node laptop`. Without one, the command runs on the machine you logged in to.
 
-For AI agents: a JSON interface ([docs/axi.md](docs/axi.md)) and a Claude Code skill (`ln -s "$PWD/skills/syncem" ~/.claude/skills/syncem`).
+For AI agents: a JSON interface ([docs/axi.md](docs/axi.md)) and a Claude Code skill (`ln -s "$PWD/skills/syncem" ~/.claude/skills/syncem`). Make the agent its own token on the Account page and pass it as `SYNCEM_SERVER` and `SYNCEM_TOKEN`.
+
+## Settings
+
+The config file is `~/.config/syncem/server.env` (`/etc/syncem/syncem.env` with `--system`). Restart after editing: `systemctl --user restart syncem`.
+
+| Setting | What it does |
+| --- | --- |
+| `SYNCEM_ROOT` | Folder to share |
+| `SYNCEM_ADDR` | Plain HTTP listen address, default `127.0.0.1:5000` |
+| `SYNCEM_ADVERTISE` | Extra addresses of this machine, comma separated |
+| `SYNCEM_ALLOW_HTTP` | `1` to answer plain HTTP from anywhere, behind your own TLS proxy |
+| `SYNCEM_USER`, `SYNCEM_PASSWORD` | Create the first admin without the setup page (used once) |
+
+How it works: [docs/design.md](docs/design.md).
 
 ## License
 

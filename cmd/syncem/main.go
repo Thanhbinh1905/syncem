@@ -1,31 +1,27 @@
-// Command syncem is a self-hosted file drop: `syncem serve` shares a folder over
-// HTTP with a web UI, and the other subcommands are its client for scripts and agents.
+// Command syncem shares folders between people and machines: `syncem serve` runs
+// a node with its web UI, `syncem relay` forwards encrypted connections to nodes
+// behind NAT, and the other subcommands are the client for scripts and agents.
 package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/term"
 
-	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/app"
 	"github.com/Thanhbinh1905/syncem/internal/cli"
 	"github.com/Thanhbinh1905/syncem/internal/config"
-	"github.com/Thanhbinh1905/syncem/internal/files"
-	"github.com/Thanhbinh1905/syncem/internal/server"
-	"github.com/Thanhbinh1905/syncem/web"
+	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/relay"
 )
 
 // version is set at release time with -ldflags "-X main.version=v1.2.3".
@@ -36,9 +32,13 @@ func main() {
 	defer stop()
 
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "serve" {
-		if err := serve(ctx, args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "syncem serve:", err)
+	if len(args) > 0 && (args[0] == "serve" || args[0] == "relay") {
+		run := serve
+		if args[0] == "relay" {
+			run = relayMain
+		}
+		if err := run(ctx, args[1:]); err != nil {
+			fmt.Fprintf(os.Stderr, "syncem %s: %v\n", args[0], err)
 			os.Exit(1)
 		}
 		return
@@ -86,83 +86,37 @@ func serve(ctx context.Context, args []string) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-
-	if err := os.MkdirAll(cfg.Root, 0o755); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(cfg.Root)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-
-	secret := []byte(cfg.Secret)
-	if len(secret) == 0 {
-		if secret, err = loadOrCreateSecret(filepath.Join(cfg.StateDir, "secret")); err != nil {
-			return fmt.Errorf("signing secret: %w", err)
+	for {
+		restart, err := app.Run(ctx, cfg, log, buildVersion())
+		if err != nil || !restart || ctx.Err() != nil {
+			return err
 		}
+		log.Info("restarting with the new role")
 	}
-	pages, err := web.NewPages()
-	if err != nil {
-		return err
-	}
-
-	user, password := cfg.User, cfg.Password
-	if cfg.NoAuth {
-		user, password = "", ""
-		log.Warn("login is disabled: anyone who can reach the port can read and write files")
-	}
-	now := time.Now
-	authSvc := auth.NewService(user, password, secret, now)
-	login := auth.NewHandler(authSvc, pages, log, now)
-	fh := files.NewHandler(files.NewService(root), pages, log, cfg.PublicURL, authSvc.Enabled())
-
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           server.New(log, login, fh, pages),
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("syncem serving", "version", buildVersion(), "addr", cfg.Addr, "root", cfg.Root, "auth", authSvc.Enabled())
-
-	select {
-	case err := <-errc:
-		return err
-	case <-ctx.Done():
-	}
-	log.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
 }
 
-// loadOrCreateSecret keeps the token signing secret across restarts. Deleting
-// the file, like changing the password, signs everyone out and revokes every CLI token.
-func loadOrCreateSecret(path string) ([]byte, error) {
-	b, err := os.ReadFile(path)
-	if err == nil && len(strings.TrimSpace(string(b))) >= 32 {
-		return []byte(strings.TrimSpace(string(b))), nil
+// relayMain runs `syncem relay`.
+func relayMain(ctx context.Context, args []string) error {
+	cfg, err := config.LoadRelay(args, os.Getenv, os.Stderr)
+	if err != nil {
+		return err
 	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	srv, err := relay.NewServer(cfg.StateDir, cfg.Host, log)
+	if err != nil {
+		return err
 	}
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return nil, err
+	code := srv.Pairing().Encode()
+	if err := control.WriteFileAtomic(filepath.Join(cfg.StateDir, "pairing-code"), []byte(code+"\n")); err != nil {
+		return err
 	}
-	secret := hex.EncodeToString(raw)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
+	l, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		return err
 	}
-	if err := os.WriteFile(path, []byte(secret+"\n"), 0o600); err != nil {
-		return nil, err
-	}
-	return []byte(secret), nil
+	log.Info("syncem relay listening", "addr", cfg.Addr, "public", cfg.Host)
+	fmt.Fprintln(os.Stderr, "pairing code (paste it on a machine's Access page):\n"+code)
+	return srv.Serve(ctx, l)
 }
 
 func buildVersion() string {

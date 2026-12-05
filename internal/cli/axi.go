@@ -38,6 +38,7 @@ type axiRequest struct {
 	From      string   `json:"from"`
 	Overwrite bool     `json:"overwrite"`
 	Inline    bool     `json:"inline"`
+	Node      string   `json:"node"`
 }
 
 type axiOp struct {
@@ -57,6 +58,7 @@ var axiOps = []axiOp{
 	{"mkdir", true, []string{"path"}, "create a folder and its parents; an existing folder is ok"},
 	{"mv", true, []string{"from", "to", "overwrite"}, "rename or move; a `to` ending in / moves into that folder"},
 	{"url", false, []string{"path"}, "browser link for a path"},
+	{"nodes", false, []string{}, "machines you can reach, with the fastest address of each"},
 }
 
 func (a *App) axi(ctx context.Context, stdin io.Reader) int {
@@ -87,7 +89,29 @@ func (a *App) axiRun(ctx context.Context, req axiRequest) (any, error) {
 	if !known {
 		return nil, usageError{fmt.Sprintf("unknown op %q; send {\"version\":1,\"op\":\"ops\"} to list them", req.Op)}
 	}
-	c, err := a.client()
+	if req.Op == "nodes" {
+		c, err := a.client()
+		if err != nil {
+			return nil, err
+		}
+		return opNodes(ctx, c)
+	}
+	// Every remote path field may start with "machine:"; `node` names the machine too.
+	a.Node = req.Node
+	remote := []*string{&req.Path, &req.From}
+	for i := range req.Paths {
+		remote = append(remote, &req.Paths[i])
+	}
+	if req.Op == "push" || req.Op == "mv" {
+		remote = append(remote, &req.To) // for pull, `to` is a local folder
+	}
+	var nonEmpty []*string
+	for _, p := range remote {
+		if *p != "" {
+			nonEmpty = append(nonEmpty, p)
+		}
+	}
+	c, err := a.target(ctx, nonEmpty...)
 	if err != nil {
 		return nil, err
 	}
@@ -192,6 +216,10 @@ func refusal(err error) string {
 		return "not_found"
 	case errors.Is(err, client.ErrExists):
 		return "exists"
+	case errors.Is(err, client.ErrForbidden):
+		return "forbidden"
+	case errors.Is(err, client.ErrQuota):
+		return "quota"
 	}
 	return ""
 }

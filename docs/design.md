@@ -1,0 +1,114 @@
+# syncem 2 design
+
+syncem 2 lets several people reach the folders of several machines, over any network path, with every connection encrypted. The web UI does all administration; the CLI covers what agents need.
+
+## Roles
+
+| Role | What it is | Runs |
+| --- | --- | --- |
+| **Node** | a machine that shares one folder (its *drive*) | `syncem serve` |
+| **Control** | the node that keeps accounts and permissions and signs login tokens | the first node; any node can be it |
+| **Relay** | a public machine that forwards encrypted connections to nodes behind NAT and cannot read them | `syncem relay` |
+
+A new install is a control with one node, itself. Other nodes join it with a join code. A cluster has one control.
+
+Each node is the only owner of its drive. Nothing is replicated: users reach files where they live.
+
+## Accounts
+
+- The control keeps users: name, role (`admin` or `member`), argon2id password hash, and a lock flag.
+- The first admin is created on the setup page with a one-time setup code that the server prints at start. A v1 install with `SYNCEM_USER` and `SYNCEM_PASSWORD` imports that account as the first admin.
+- An admin invites people with a link that expires after 7 days. The invitee picks a password. A password reset is an invite for an existing user.
+- Changing a password, locking a user or deleting a user ends their sessions on every node within seconds.
+
+## Permissions
+
+- A **grant** gives one user `read` or `write` on one folder of one node, with an optional quota in bytes for that folder.
+- Admins can read and write everything.
+- A user sees a node only when it grants them a folder, and sees a folder only when it is granted or leads to a grant. Search and zip skip everything else.
+- A quota is checked on every write under the granted folder: the folder's size plus the new file may not exceed it. The most specific grant decides.
+
+## Sessions and tokens
+
+- A session is a login: a browser, the CLI, an agent token or a drive mount. Users see and end their own sessions; admins see and end anyone's.
+- A token is `v2.<payload>.<signature>`. The payload holds the cluster ID, session ID, user ID, kind and expiry. The control signs with Ed25519; every node verifies with the control's public key.
+- A token is valid only while its session is active, so ending a session revokes the token everywhere.
+- Browser sessions last 12 hours, or 30 days with "remember me". API tokens (CLI, agents, drive mounts) do not expire, carry a name, and may be limited to one folder of one node with read or write.
+
+## Nodes and the policy feed
+
+- An admin creates a join code on the control's Machines page. On the new machine, the setup page takes the code (or `install.sh --join CODE`).
+- Joining gives the node an ID and a secret, and gives it the control's public key and addresses. A name already used by another node gets a number added.
+- The node long-polls the control for its **policy**: users, active sessions, its own grants, which users may see each other node (without their folders) and the list of nodes. It keeps the last policy on disk, so it serves users with valid tokens while the control is off.
+- Every 30 seconds the node reports its addresses to the control.
+
+## Connections and encryption
+
+Plain HTTP is accepted only on loopback and on Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), where the link is already encrypted. Any other plain connection gets a page that says to use HTTPS. `SYNCEM_ALLOW_HTTP=1` lifts this for a node behind its own TLS proxy.
+
+A node can be reached through these paths, configured on its Access page:
+
+| Path | How | Certificate |
+| --- | --- | --- |
+| Tailscale | detected from `tailscale serve` pointing at the node | Tailscale's |
+| Own domain | a TLS port the router forwards to | Let's Encrypt, TLS-ALPN-01 |
+| Relay | the node dials out to a relay and keeps the tunnel open | Let's Encrypt, through the relay |
+
+### Relay
+
+- The relay listens on port 443 and reads only the server name (SNI) of each new TLS connection. It pipes the raw bytes to the node that claimed that name. TLS ends on the node, so the relay never sees passwords, tokens or files.
+- A node dials the relay on port 443 with the ALPN protocol `syncem-tunnel/1`, verifies the relay's pinned certificate, presents the relay's join secret and claims its host names. Connections are multiplexed over that tunnel with yamux. The first line of each stream carries the client's IP.
+- The relay prints one pairing code: its address, certificate fingerprint and secret. A node pastes it on its Access page with the host name it wants, for example `files.example.com` or `laptop.files.example.com`. DNS for those names points at the relay.
+- A name belongs to the first node that claims it; the relay remembers that node's key.
+
+### Choosing a path
+
+- `GET /__syncem/ping` answers with the node and cluster IDs, open to any origin.
+- The UI asks the node it is on for every node's addresses, measures each address of the current node with ping, and moves to a clearly faster one. It measures again when the network changes and every 5 minutes. A badge shows the path in use and its latency.
+- Moving to another address or another node keeps the login: the UI fetches its own token from `/api/handoff` and passes it in the URL fragment to the other origin's `/__syncem/handoff`, which sets the cookie there. Fragments never reach server logs.
+- A request already running stays on its path.
+
+## Web UI
+
+| Page | Who | What |
+| --- | --- | --- |
+| Setup | first visit | create the admin, or join an existing cluster |
+| Files | everyone | browse, upload, move, delete; a node switcher and the path badge |
+| Account | everyone | change password, sessions, agent tokens, drive mount address |
+| Users | admin | invite, edit grants and quotas, reset passwords, lock, delete, sessions |
+| Machines | admin | nodes with status, join codes, remove a node |
+| Access | admin | this node's name, domain, TLS port, relay pairing and a reachability check |
+
+On a node that is not the control, admin pages open on the control.
+
+## Drive mount
+
+`/dav/` on every node is full WebDAV (class 1 and 2). Finder, Windows Explorer and Linux file managers mount it with the user name and a mount token as the password; the Account page creates the token and shows the address. The control also accepts the account password. Permissions and quotas apply as in the UI.
+
+## CLI
+
+The CLI is for agents: `login`, `ls`, `push`, `pull`, `rm`, `mkdir`, `mv`, `url`, `nodes` and `axi`. A remote path may start with a node name, as in `laptop:/Drop`; the CLI looks up that node's addresses and uses the first that answers. Administration has no CLI.
+
+## Settings
+
+Server environment variables, all optional:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SYNCEM_ADDR` | `127.0.0.1:5000` | plain HTTP listener (loopback and Tailscale only) |
+| `SYNCEM_ROOT` | `~/syncem` | the drive |
+| `SYNCEM_STATE_DIR` | `~/.local/state/syncem` | accounts, keys, certificates |
+| `SYNCEM_ALLOW_HTTP` | | `1` accepts plain HTTP from any address |
+| `SYNCEM_ACME_DIRECTORY` | Let's Encrypt | ACME server, for testing |
+| `SYNCEM_JOIN` | | join code used on first start |
+
+Node name, domain, TLS port and relay pairing are set on the Access page and kept in the state directory.
+
+Relay environment variables: `SYNCEM_RELAY_ADDR` (default `:443`), `SYNCEM_RELAY_HOST` (its public address, used in the pairing code) and `SYNCEM_STATE_DIR`.
+
+## Not in syncem 2
+
+- Two-way replication with offline copies.
+- A direct LAN path with a public certificate: on a LAN, use Tailscale, which already goes direct.
+- Built-in Cloudflare Tunnel: run `cloudflared` in front of the node with `SYNCEM_ALLOW_HTTP=1`.
+- SFTP, passkeys and single sign-on.

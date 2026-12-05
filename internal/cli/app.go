@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/Thanhbinh1905/syncem/internal/client"
 	"github.com/Thanhbinh1905/syncem/internal/config"
@@ -34,6 +35,8 @@ type App struct {
 	Stderr     io.Writer
 	// ReadPassword prompts without echo; nil when stdin is not a terminal.
 	ReadPassword func(prompt string) (string, error)
+	// Node is the machine named with --node; remote paths may also start with "name:".
+	Node string
 }
 
 type command struct {
@@ -52,6 +55,7 @@ func (a *App) commands() []command {
 		{"mkdir", "mkdir <folder>", "create a folder and its parents", (*App).mkdir},
 		{"mv", "mv <from> <to> [--overwrite]", "rename or move; a <to> ending in / moves into that folder", (*App).mv},
 		{"url", "url <path>", "print the browser link", (*App).url},
+		{"nodes", "nodes", "list the machines you can reach and how", (*App).nodes},
 	}
 }
 
@@ -63,13 +67,20 @@ func (e usageError) Error() string { return e.msg }
 // Run executes args (without the program name) and returns the exit code.
 func (a *App) Run(ctx context.Context, args []string) int {
 	jsonOut := false
+	a.Node = ""
 	rest := args[:0:0]
-	for _, arg := range args {
-		if arg == "--json" {
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--json":
 			jsonOut = true
-			continue
+		case arg == "--node" && i+1 < len(args):
+			a.Node = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--node="):
+			a.Node = strings.TrimPrefix(arg, "--node=")
+		default:
+			rest = append(rest, arg)
 		}
-		rest = append(rest, arg)
 	}
 	if len(rest) == 0 {
 		return a.report(a.home(ctx, jsonOut), jsonOut, "")
@@ -99,14 +110,18 @@ func (a *App) Run(ctx context.Context, args []string) int {
 
 func (a *App) usage(w io.Writer) {
 	p := printer{w}
-	fmt.Fprintln(w, "syncem: drop files between your devices through one self-hosted folder")
-	rows := [][]string{{"serve [flags]", "run the server (see `syncem serve --help`)"}}
+	fmt.Fprintln(w, "syncem: your files on your own machines, reachable from every device")
+	rows := [][]string{
+		{"serve [flags]", "run the server (see `syncem serve --help`)"},
+		{"relay [flags]", "run a relay on a VPS for machines that cannot open a port"},
+	}
 	for _, c := range a.commands() {
 		rows = append(rows, []string{c.usage, c.summary})
 	}
 	p.table("commands", []string{"usage", "does"}, rows)
 	p.kv("axi", "`syncem axi` reads one JSON request on stdin, e.g. {\"version\":1,\"op\":\"ops\"}, and writes one JSON envelope")
-	p.kv("flags", "--json on any command prints JSON")
+	p.kv("flags", "--json on any command prints JSON; --node <machine> runs it on another machine")
+	p.kv("machines", "a remote path may start with a machine name, e.g. laptop:/Drop")
 	p.kv("exit", "0 ok, 1 error, 2 usage, 3 not logged in, 4 not found")
 	p.kv("env", "SYNCEM_SERVER, SYNCEM_TOKEN override "+a.ConfigPath)
 }
@@ -132,6 +147,8 @@ func (a *App) report(err error, jsonOut bool, usage string) int {
 	case errors.Is(err, client.ErrNotFound):
 		code = ExitNotFound
 		hints = append(hints, "Run `syncem ls` to see what exists")
+	case errors.Is(err, client.ErrForbidden), errors.Is(err, client.ErrQuota):
+		hints = append(hints, "Ask an admin to change your folders or size limit on the Users page")
 	}
 	if jsonOut {
 		writeJSON(a.Stdout, map[string]any{"error": err.Error(), "exit": code, "help": hints})
@@ -150,6 +167,40 @@ func (a *App) client() (*client.Client, error) {
 		return nil, errNotLoggedIn
 	}
 	return client.New(a.Config.Server, a.Config.Token, a.HTTP)
+}
+
+// target returns a client for the machine the remote paths name ("laptop:/Drop")
+// or --node names, and strips the machine prefix from the paths in place.
+func (a *App) target(ctx context.Context, paths ...*string) (*client.Client, error) {
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	name := a.Node
+	for _, p := range paths {
+		n, rest, ok := splitNode(*p)
+		if !ok {
+			continue
+		}
+		if name != "" && !strings.EqualFold(name, n) {
+			return nil, usageError{"all remote paths of one command must be on the same machine"}
+		}
+		name, *p = n, rest
+	}
+	if name == "" {
+		return c, nil
+	}
+	nc, _, err := c.ForNode(ctx, name)
+	return nc, err
+}
+
+// splitNode splits "machine:path". A colon after a slash, or in a URL, is part of the path.
+func splitNode(p string) (string, string, bool) {
+	i := strings.IndexByte(p, ':')
+	if i < 1 || strings.ContainsAny(p[:i], "/\\") || strings.HasPrefix(p[i:], "://") {
+		return "", "", false
+	}
+	return p[:i], p[i+1:], true
 }
 
 type homeView struct {
