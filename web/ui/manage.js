@@ -145,7 +145,8 @@ const head = (icon, title, extra = "", tint = "") =>
 
 const folds = (() => {
   try {
-    return JSON.parse(localStorage.getItem("syncem.folds") || "{}");
+    const v = JSON.parse(localStorage.getItem("syncem.folds") || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
   } catch {
     return {};
   }
@@ -978,7 +979,7 @@ function tailscaleBody(a, name) {
     <h3>Mở ra Internet bằng Funnel</h3>
     <p class="hint">Người không dùng Tailscale cũng vào được. Máy chủ Funnel chỉ chuyển tiếp dữ liệu đã mã hoá, Tailscale trên ${esc(name)} giải mã rồi chuyển cho syncem.</p>
     ${!a.funnel_port ? `<div class="warn-note">Funnel chỉ dùng cổng 443, 8443 hoặc 10000, và cả ba đều đang có dịch vụ khác. Giải phóng một cổng để mở riêng syncem, vì Funnel công khai mọi đường dẫn trên cổng đó.</div>`
-      : `<p class="hint">Funnel công khai mọi đường dẫn trên một cổng và chỉ dùng cổng 443, 8443 hoặc 10000. ${a.funnel_port === httpsPort(a.tailscale) ? `Cổng ${esc(a.funnel_port)} hiện chỉ phục vụ syncem, kiểm tra lại bằng <code>tailscale serve status</code> trước khi chạy.` : `Lệnh mở cổng ${esc(a.funnel_port)} riêng cho syncem.`}</p>
+      : `<p class="hint">Funnel công khai mọi đường dẫn trên một cổng và chỉ dùng cổng 443, 8443 hoặc 10000. Ngay trước khi chạy, kiểm tra bằng <code>tailscale serve status</code> rằng cổng ${esc(a.funnel_port)} chưa dùng hoặc chỉ phục vụ syncem.</p>
     ${copyBox(onCmd(a.funnel_port, port), "lệnh bật Funnel")}`}
     <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang tự cập nhật khi syncem nhận ra thay đổi.</p>`;
 }
@@ -1055,15 +1056,18 @@ async function pageAccess(view) {
           <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="Địa chỉ khác" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
         </div>` })}
 
-      <div class="savebar" hidden><button type="submit" class="btn primary">Lưu thay đổi</button></div>
+      <div class="savebar" hidden><p class="warn-note" id="stale" hidden>Cài đặt vừa được đổi ở nơi khác. Tải lại để xem bản mới trước khi lưu. <button type="button" class="link-btn" id="reload">Tải lại</button></p><button type="submit" class="btn primary">Lưu thay đổi</button></div>
     </form>`;
 
   const f = $("#access", view);
   const saved = new FormData(f);
   const dirty = () => [...new FormData(f)].some(([k, v]) => saved.get(k) !== v);
   f.oninput = () => ($(".savebar", f).hidden = !dirty());
+  let stale = false;
+  $("#reload", f).onclick = () => pageAccess(view);
   f.onsubmit = (e) => {
     e.preventDefault();
+    if (stale) return;
     busy($("button[type=submit]", f), async () => {
       await call("PUT", "/api/node/access", {
         name: f.name.value, domain: f.domain.value, tls_addr: f.tls_addr.value,
@@ -1085,7 +1089,15 @@ async function pageAccess(view) {
   view.poll = setInterval(async () => {
     const mine = ++seq;
     const b = await call("GET", "/api/node/access").catch(() => null);
-    if (!b || mine !== seq || gen !== view.gen || !view.isConnected || key(b) === last) return;
+    if (!b || mine !== seq || gen !== view.gen || !view.isConnected) return;
+    if (JSON.stringify(b.settings) !== JSON.stringify(s)) {
+      if (!dirty()) return pageAccess(view);
+      stale = true;
+      $("#stale", f).hidden = false;
+      $("button[type=submit]", f).hidden = true;
+      return;
+    }
+    if (key(b) === last) return;
     last = key(b);
     D.addrs = b.addrs;
     for (const [id, html] of Object.entries(live(b.status))) $(`#${id}`, view).innerHTML = html;

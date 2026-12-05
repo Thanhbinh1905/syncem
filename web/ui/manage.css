@@ -216,12 +216,13 @@
 
 .savebar { animation: up .22s ease-out; position: sticky; z-index: 5; bottom: calc(12px + var(--safe-b)); display: flex; justify-content: flex-end; margin: -6px 0 24px; pointer-events: none; }
 .savebar .btn { pointer-events: auto; min-width: 0; animation: none; }
+.savebar { flex-wrap: wrap; gap: 8px; }
+.savebar .warn-note { flex-basis: 100%; margin: 0; pointer-events: auto; }
 
 .foot-note { margin: 8px 0 0; text-align: center; color: var(--muted); font-size: 15px; }
 .spin { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -2px; border: 2.5px solid var(--ink-2); border-right-color: transparent; border-radius: 50%; animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Copyable fields in dialogs */
 .crow { display: flex; align-items: center; gap: 8px; padding: 6px 0 6px 2px; }
 .crow + .crow { border-top: 2px dashed var(--dash); }
 .crow-main { flex: 1; min-width: 0; display: grid; }
