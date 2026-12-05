@@ -542,7 +542,7 @@ function showLink(title, desc, token) {
     $("[data-reach]", sheet).textContent = "Dùng được một lần, hết hạn sau 7 ngày. " + (
       kind === "tailscale" ? "Người nhận phải cùng tailnet với bạn mới mở được."
         : kind === "extra" || kind === "current" ? "Người nhận phải tới được địa chỉ này."
-          : "Ai có link cũng mở được, không cần cài gì, miễn địa chỉ này đang chạy. Kiểm tra ở tab Truy cập.");
+          : "Người nhận không cần cài Tailscale, nhưng phải tới được địa chỉ này. Kiểm tra ở tab Truy cập.");
   };
   reach(bases[0].url);
   if (sel) sel.onchange = () => {
@@ -707,7 +707,6 @@ const ROUTE_ICON = { tailscale: "tailscale", funnel: "funnel", domain: "link", r
 const hostPort = (u) => { try { return new URL(u).host; } catch { return u; } };
 const shortVia = (v) => v.replace(/:443$/, "");
 
-// relaysOf groups the nodes that reach the Internet through the same relay server.
 function relaysOf(nodes) {
   const m = new Map();
   for (const n of nodes) {
@@ -745,7 +744,6 @@ function relayBox(r, i) {
     </button>`;
 }
 
-// wires draws the links between the boxes: control to members, nodes to relays.
 function wires(dg, nodes, relays, animate) {
   const svgEl = $(".wires", dg);
   const box = dg.getBoundingClientRect();
@@ -944,8 +942,9 @@ function joinSheet() {
 /* ---------- access ---------- */
 
 const httpsPort = (url) => { try { return new URL(url).port || "443"; } catch { return "443"; } };
+const FUNNEL_PORTS = ["443", "8443", "10000"];
 const onCmd = (url, port) => {
-  const p = httpsPort(url);
+  const p = FUNNEL_PORTS.includes(httpsPort(url)) ? httpsPort(url) : "8443";
   return `tailscale funnel --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
 };
 const offCmd = (url, port) => {
@@ -966,19 +965,31 @@ function tailscaleBody(a, name) {
     return `
       <p class="lead">Ai có địa chỉ <code>${esc(a.tailscale)}</code> cũng mở được, không cần cài Tailscale.</p>
       <div class="warn-note">Trang đăng nhập đang mở ra cả Internet. Dùng mật khẩu mạnh cho mọi tài khoản.</div>
-      <h3>Tắt Funnel, chỉ giữ trong tailnet</h3>
+      <h3>Tắt Funnel ở địa chỉ này</h3>
       ${copyBox(offCmd(a.tailscale, port), "lệnh tắt Funnel")}`;
   }
   return `
     <p class="lead">Thiết bị cùng tailnet vào được qua <code>${esc(a.tailscale)}</code>.</p>
     <h3>Mở ra Internet bằng Funnel</h3>
-    <p class="hint">Người không dùng Tailscale cũng vào được. Tailscale chỉ chuyển tiếp TLS, không giải mã.</p>
+    <p class="hint">Người không dùng Tailscale cũng vào được. Tailscale chỉ chuyển tiếp TLS, không giải mã.${FUNNEL_PORTS.includes(httpsPort(a.tailscale)) ? "" : ` Funnel chỉ dùng cổng 443, 8443 hoặc 10000, nên lệnh mở thêm cổng 8443 thay cho cổng ${httpsPort(a.tailscale)}.`}</p>
     ${copyBox(onCmd(a.tailscale, port), "lệnh bật Funnel")}
     <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang này tự cập nhật trong vòng một phút.</p>`;
 }
 
+const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
+  <li class="item">
+    <span class="ico small">${svg(ROUTE_ICON[x.kind] || "pin")}</span>
+    <div class="item-main">
+      <div class="item-sub">${esc(P.label(x.kind))} <span class="res" data-res="${esc(x.url)}"></span></div>
+      <div class="item-title url">${esc(x.url)}</div>
+    </div>
+    <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="Sao chép ${esc(x.url)}" title="Sao chép">${svg("copy")}</button>
+  </li>`).join("") : '<li class="empty-line">Chưa có địa chỉ nào ngoài loopback.</li>';
+
 async function pageAccess(view) {
+  clearInterval(view.poll);
   const a = await call("GET", "/api/node/access");
+  if (!view.isConnected) return;
   const s = a.settings;
   const st = a.status;
   const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
@@ -994,17 +1005,9 @@ async function pageAccess(view) {
         <label class="f"><span>tên máy</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
       </section>
 
-      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `Địa chỉ của ${s.name}`, meta: count(a.addrs.length), open: true, body: `
+      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `Địa chỉ của ${s.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
         <p class="hint">Kiểm tra gọi thử từng địa chỉ qua mạng thật, đi qua cả relay.</p>
-        <ul class="items" id="addrs">${a.addrs.length ? a.addrs.map((x) => `
-          <li class="item">
-            <span class="ico small">${svg(ROUTE_ICON[x.kind] || "pin")}</span>
-            <div class="item-main">
-              <div class="item-sub">${esc(P.label(x.kind))} <span class="res" data-res="${esc(x.url)}"></span></div>
-              <div class="item-title url">${esc(x.url)}</div>
-            </div>
-            <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="Sao chép ${esc(x.url)}" title="Sao chép">${svg("copy")}</button>
-          </li>`).join("") : '<li class="empty-line">Chưa có địa chỉ nào ngoài loopback.</li>'}</ul>
+        <ul class="items" id="addrs">${addrRows(a.addrs)}</ul>
         <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}Kiểm tra</button></div>` })}
 
       ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, s.name)}</div>` })}
@@ -1055,16 +1058,20 @@ async function pageAccess(view) {
     });
   };
   bindCopy(view);
-  let ts = `${a.tailscale}|${a.funnel}`;
-  const t = setInterval(async () => {
+  const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.addrs]);
+  let last = key(a);
+  view.poll = setInterval(async () => {
     const b = await call("GET", "/api/node/access").catch(() => null);
-    if (!b || !view.isConnected || `${b.tailscale}|${b.funnel}` === ts) return;
-    ts = `${b.tailscale}|${b.funnel}`;
+    if (!b || !view.isConnected || key(b) === last) return;
+    last = key(b);
     $("#ts-badge", view).innerHTML = tsBadge(b);
     $("#ts-body", view).innerHTML = tailscaleBody(b, s.name);
+    $("#addr-count", view).innerHTML = count(b.addrs.length);
+    $("#addrs", view).innerHTML = addrRows(b.addrs);
     bindCopy($("#ts-body", view));
+    bindCopy($("#addrs", view));
   }, 15000);
-  stopTimers.push(() => clearInterval(t));
+  stopTimers.push(() => clearInterval(view.poll));
   $("#check", view).onclick = (e) => busy(e.currentTarget, async () => {
     $$("[data-res]", view).forEach((el) => {
       el.className = "res";
