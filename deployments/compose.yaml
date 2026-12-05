@@ -1,0 +1,21 @@
+# docker compose -f deployments/compose.yaml up -d
+# Needs SYNCEM_USER and SYNCEM_PASSWORD in the environment or in deployments/.env.
+services:
+  syncem:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile
+    container_name: syncem
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      SYNCEM_USER: ${SYNCEM_USER:?set SYNCEM_USER}
+      SYNCEM_PASSWORD: ${SYNCEM_PASSWORD:?set SYNCEM_PASSWORD}
+      SYNCEM_PUBLIC_URL: ${SYNCEM_PUBLIC_URL:-}
+    volumes:
+      - ../share:/data
+      - syncem-state:/state
+
+volumes:
+  syncem-state:

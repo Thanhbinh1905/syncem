@@ -1,0 +1,21 @@
+# System service. scripts/install.sh fills in User and installs it; to do it by hand,
+# replace @USER@, copy to /etc/systemd/system/ and write /etc/syncem/syncem.env.
+[Unit]
+Description=syncem file drop
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=@USER@
+EnvironmentFile=/etc/syncem/syncem.env
+ExecStart=/usr/local/bin/syncem serve
+StateDirectory=syncem
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@ROOT@
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

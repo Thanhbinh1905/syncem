@@ -1,0 +1,37 @@
+version: "2"
+linters:
+  enable:
+    - depguard
+  settings:
+    errcheck:
+      # Closing a reader or writing best-effort output has no useful error to act on.
+      exclude-functions:
+        - (*os.File).Close
+        - (*os.Root).Close
+        - (io.ReadCloser).Close
+        - (io.Closer).Close
+        - (io/fs.File).Close
+        - (net/http.ResponseWriter).Write
+        - (*os.Root).Remove
+        - os.Remove
+        - io.WriteString
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    depguard:
+      rules:
+        # A feature package never imports cmd; a system client imports no feature.
+        no-cmd:
+          files: ["$all"]
+          deny:
+            - pkg: github.com/Thanhbinh1905/syncem/cmd
+              desc: nothing imports the composition root
+        client-is-standalone:
+          files: ["**/internal/client/**"]
+          deny:
+            - pkg: github.com/Thanhbinh1905/syncem/internal/files
+              desc: the HTTP client must not depend on server features
+            - pkg: github.com/Thanhbinh1905/syncem/internal/auth
+              desc: the HTTP client must not depend on server features
+            - pkg: github.com/Thanhbinh1905/syncem/internal/server
+              desc: the HTTP client must not depend on server features

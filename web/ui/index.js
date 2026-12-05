@@ -1,0 +1,686 @@
+"use strict";
+
+const DATA = JSON.parse(decodeBase64(document.getElementById("index-data").innerHTML.trim()));
+
+// Over plain HTTP, iOS hides the share sheet (Save to Photos/Files). When the page is reached
+// through the tailnet (MagicDNS short name, *.ts.net or a 100.x address), switch to the
+// server's HTTPS URL (Tailscale Serve), if one is configured.
+if (DATA.public_url && location.protocol === "http:") {
+  const h = location.hostname;
+  if (/^100\./.test(h) || h.endsWith(".ts.net") || (!h.includes(".") && h !== "localhost")) {
+    location.replace(DATA.public_url + location.pathname + location.search);
+  }
+}
+
+const $ = (s, el = document) => el.querySelector(s);
+const ROOT = DATA.uri_prefix;
+const SEGS = DATA.href.split("/").filter(Boolean);
+const Q = new URLSearchParams(location.search).get("q") || "";
+const IS_TOUCH = matchMedia("(hover: none)").matches;
+const CAN_SHARE = window.isSecureContext && !!navigator.canShare;
+
+// Resolve against the origin so a page opened as http://user:pass@host still works:
+// browsers refuse fetch() on URLs that carry credentials.
+const abs = (u) => location.origin + u;
+const api = (u, opts) => fetch(abs(u), opts);
+const enc = (segs) => segs.map(encodeURIComponent).join("/");
+const DIR_SEGS = DATA.kind === "Index" ? SEGS : SEGS.slice(0, -1);
+const DIR_URL = ROOT + (DIR_SEGS.length ? enc(DIR_SEGS) + "/" : "");
+const urlOf = (p) => DIR_URL + enc(p.name.split("/")) + (isDir(p) ? "/" : "");
+const isDir = (p) => p.path_type.endsWith("Dir");
+
+// Hand-drawn strokes: slightly uneven lines to match the notebook look.
+const ICON = {
+  dir: '<path d="M3.2 7.4c0-1.3.6-2.2 1.9-2.3l4-.1 2 2.1 7.6-.2c1.3 0 2 .8 2.1 2l-.2 8.3c0 1.3-.8 2.1-2.1 2.1H5.2c-1.2 0-2-.8-2-2.1z"/>',
+  img: '<path d="M3.4 5.2c5.8-.5 11.5-.4 17.3.1.4 4.6.3 9.2-.1 13.7-5.7.5-11.4.4-17-.1-.5-4.6-.5-9.2-.2-13.7z"/><path d="M8.6 8.4c1.1 0 1.8.8 1.8 1.7 0 1-.8 1.8-1.8 1.7-.9 0-1.7-.8-1.6-1.8 0-.9.7-1.6 1.6-1.6zM20.4 15.2l-4.6-4.4-8.6 8.1"/>',
+  vid: '<path d="M3.3 6.1c4.2-.4 8.5-.4 12.7 0 .4 4 .3 8-.1 11.9-4.2.4-8.4.4-12.6 0-.4-4-.4-8-0-11.9zM16.3 10.2l4.4-2.3.1 8.3-4.4-2.2"/>',
+  aud: '<path d="M9.2 17.8c-.2-3.9-.1-7.8.1-11.7l10.8-2c.3 3.9.2 7.8-.1 11.7"/><path d="M6.1 15.2c1.6 0 2.9 1.2 2.9 2.7 0 1.6-1.3 2.8-2.9 2.8-1.6 0-2.8-1.2-2.8-2.8 0-1.5 1.2-2.7 2.8-2.7zM17.1 13.1c1.6 0 2.9 1.2 2.9 2.7 0 1.6-1.3 2.8-2.9 2.8-1.6 0-2.8-1.2-2.8-2.8 0-1.5 1.2-2.7 2.8-2.7z"/>',
+  zip: '<path d="M6.2 3.2c3-.2 6-.2 9 0l3.9 4c.2 4.6.2 9.2 0 13.7-4.3.2-8.6.2-12.9 0-.3-5.9-.3-11.8 0-17.7z"/><path d="M11 3.3v2.1m.1 1.8v2.2m-.1 1.9v2.1m-1.1 1.4h2.3l.1 3.1h-2.4z"/>',
+  doc: '<path d="M6.2 3.2c3-.2 6-.2 9 0l3.9 4c.2 4.6.2 9.2 0 13.7-4.3.2-8.6.2-12.9 0-.3-5.9-.3-11.8 0-17.7z"/><path d="M9.1 12.1c2.3-.1 4.6-.1 6.9.1M9 16c2.4-.1 4.7-.1 7 0M9.1 8.2c1-.1 2-.1 3 0"/>',
+  file: '<path d="M6.2 3.2c3-.2 6-.2 9 0l3.9 4c.2 4.6.2 9.2 0 13.7-4.3.2-8.6.2-12.9 0-.3-5.9-.3-11.8 0-17.7z"/><path d="M15.1 3.4c-.1 1.3-.1 2.5.1 3.8 1.3.1 2.6.1 3.8 0"/>',
+  more: '<path d="M12 4.3c.6 0 1 .4 1 1s-.5 1-1 1-1-.5-1-1 .4-1 1-1zM12 11c.6 0 1 .4 1 1s-.5 1-1 1-1-.5-1-1 .4-1 1-1zM12 17.7c.6 0 1 .4 1 1s-.5 1-1 1-1-.5-1-1 .4-1 1-1z"/>',
+  download: '<path d="M12.2 3.8c-.2 3.6-.1 7.3.1 10.9M7.6 10.6l4.6 4.6 4.4-4.7M4.6 19.6c4.9.4 9.8.4 14.7-.1"/>',
+  share: '<path d="M12.1 15c-.2-3.9-.1-7.8.1-11.7M8 7.2l4.1-4 4.1 4.1M5.2 11.8c-.2 2.5-.2 5 .1 7.5 1 1.5 2.4 1.6 4 1.7 2.5.1 5 .1 7.4-.2 1.3-.2 2-1 2.1-2.4.2-2.2.1-4.4-.1-6.6"/>',
+  eye: '<path d="M2.4 12.2C5 7.6 8.3 5.5 12 5.4s7.2 2.2 9.6 6.6c-2.5 4.6-5.8 6.7-9.6 6.7S5 16.6 2.4 12.2z"/><path d="M12.1 9.2c1.6 0 2.9 1.3 2.8 2.9 0 1.6-1.4 2.8-3 2.8-1.5-.1-2.7-1.3-2.7-2.9.1-1.5 1.3-2.8 2.9-2.8z"/>',
+  rename: '<path d="M4.1 19.9c1.3.1 2.6 0 3.9-.1L19.2 8.9l-4.1-4.2L4.2 15.9c-.2 1.3-.2 2.7-.1 4z"/><path d="M13.4 6.5l4.1 4.1"/>',
+  trash: '<path d="M4.2 7.1c5.2-.3 10.4-.3 15.6.1M10.1 11.1c-.1 2-.1 4 .1 6M14 11c.1 2 .1 4 0 6.1M6.1 7.3c.2 4.3.6 8.6 1.1 12.8 3.2.3 6.4.3 9.6 0 .5-4.2.9-8.5 1.1-12.8M9.1 7c-.1-1-.1-1.9 0-2.9 1.9-.2 3.9-.2 5.8.1.1.9.1 1.9 0 2.8"/>',
+  open: '<path d="M9.2 5.8c2.1 2 4.1 4.1 6 6.3-2 2-4 4-6.1 5.9"/>',
+  close: '<path d="M6.2 6.1c4 3.8 7.8 7.8 11.7 11.8M17.9 6.2C13.9 10 10 14 6.1 17.9"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+
+const EXT = {
+  img: "jpg jpeg png gif webp avif bmp svg heic heif ico",
+  vid: "mp4 mov m4v webm mkv avi",
+  aud: "mp3 m4a aac wav flac ogg opus",
+  zip: "zip rar 7z tar gz tgz bz2 xz zst",
+  doc: "pdf doc docx xls xlsx ppt pptx txt md csv json odt rtf epub",
+};
+function kindOf(p) {
+  if (isDir(p)) return "dir";
+  const ext = p.name.split(".").pop().toLowerCase();
+  for (const k in EXT) if (EXT[k].split(" ").includes(ext)) return k;
+  return "file";
+}
+const PREVIEW_IMG_MAX = 25 * 1024 * 1024;
+const isPreviewable = (p) => {
+  const k = kindOf(p);
+  return k === "img" || (k === "vid" && /\.(mp4|mov|m4v|webm)$/i.test(p.name));
+};
+
+/* ---------- formatting ---------- */
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  const u = ["KB", "MB", "GB", "TB"];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return (n < 10 ? n.toFixed(1) : Math.round(n)) + " " + u[i];
+}
+const rtf = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
+function fmtTime(ms) {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 45) return "vừa xong";
+  if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
+  if (s < 7 * 86400) return rtf.format(-Math.round(s / 86400), "day");
+  return new Date(ms).toLocaleDateString("vi-VN");
+}
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const metaOf = (p) => (isDir(p) ? `${p.size} mục` : fmtSize(p.size)) + " · " + fmtTime(p.mtime);
+
+/* ---------- toast ---------- */
+let toastTimer;
+function toast(msg, error = false) {
+  const t = $(".toast");
+  t.textContent = msg;
+  t.classList.toggle("error", error);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), error ? 4500 : 2500);
+}
+
+async function ok(res) {
+  if (res.status === 401) {
+    location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
+    throw new Error("phiên đăng nhập đã hết hạn");
+  }
+  if (res.status >= 400) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${text || res.statusText}`.trim());
+  }
+  return res;
+}
+
+/* ---------- header / breadcrumbs ---------- */
+function renderCrumbs() {
+  const nav = $(".crumbs");
+  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">Home</a>` : '<span class="tab current" aria-current="page">Home</span>'];
+  SEGS.forEach((seg, i) => {
+    if (i === SEGS.length - 1) parts.push(`<span class="tab current" aria-current="page">${esc(seg)}</span>`);
+    else parts.push(`<a class="tab" href="${ROOT + enc(SEGS.slice(0, i + 1))}/">${esc(seg)}</a>`);
+  });
+  nav.innerHTML = parts.join("");
+  document.title = (SEGS.at(-1) || "Home") + " · syncem";
+}
+
+function setupHeader() {
+  const form = $(".search");
+  if (!DATA.allow_search || DATA.kind !== "Index") form.hidden = true;
+  form.q.value = Q;
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = form.q.value.trim();
+    location.href = DIR_URL + (q ? "?q=" + encodeURIComponent(q) : "");
+  });
+  if (DATA.auth && DATA.user) {
+    const btn = $("#logout");
+    btn.hidden = false;
+    btn.title = `Đăng xuất (${DATA.user})`;
+    btn.onclick = () => (location.href = abs("/logout"));
+  }
+}
+
+/* ---------- file list ---------- */
+let sortKey = localStorage.getItem("syncem.sort") || "mtime";
+const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
+
+function sorted(paths) {
+  return [...paths].sort((a, b) => {
+    const d = isDir(b) - isDir(a);
+    if (d) return d;
+    if (sortKey === "name") return collator.compare(a.name, b.name);
+    if (sortKey === "size") return b.size - a.size;
+    return b.mtime - a.mtime;
+  });
+}
+
+function thumbHtml(p, url) {
+  const k = kindOf(p);
+  if (k === "img" && p.size <= PREVIEW_IMG_MAX) {
+    return `<span class="thumb img"><img loading="lazy" decoding="async" src="${url}" alt=""></span>`;
+  }
+  return `<span class="thumb ${k}">${svg(k)}</span>`;
+}
+
+let VIEW = [];
+function renderList() {
+  const list = $(".files");
+  VIEW = sorted(DATA.paths || []);
+  list.innerHTML = VIEW.map((p, i) => {
+    const url = urlOf(p);
+    const dir = isDir(p);
+    const attrs = dir ? "" : isPreviewable(p) ? 'data-preview' : "download";
+    return `<li class="row" data-i="${i}">
+      <a class="row-main" href="${url}" ${attrs}>
+        ${thumbHtml(p, url)}
+        <span class="info"><div class="name"><span class="hl">${esc(p.name)}</span></div><div class="meta">${metaOf(p)}</div></span>
+      </a>
+      <span class="row-actions">
+        ${dir ? "" : `<a class="icon-btn dl" href="${url}" download title="Tải về">${svg("download")}</a>`}
+        <button class="icon-btn more" title="Thêm">${svg("more")}</button>
+      </span>
+    </li>`;
+  }).join("");
+
+  const files = VIEW.filter((p) => !isDir(p));
+  const total = files.reduce((s, p) => s + p.size, 0);
+  const summary = $(".summary");
+  if (Q) summary.innerHTML = `<b>${VIEW.length}</b> kết quả cho <span style="text-transform:none">“${esc(Q)}”</span>`;
+  else summary.innerHTML = VIEW.length ? `<b>${VIEW.length}</b> mục${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
+
+  const empty = $(".empty");
+  empty.hidden = VIEW.length > 0;
+  if (!VIEW.length) {
+    if (Q) {
+      $(".empty-title").textContent = "Không tìm thấy";
+      $(".empty-sub").textContent = `Không có file nào khớp “${Q}”`;
+    } else {
+      $(".empty-title").textContent = DATA.dir_exists ? "Thư mục trống" : "Thư mục chưa tồn tại";
+      $(".empty-sub").textContent = !DATA.allow_upload ? "" : IS_TOUCH
+        ? "Bấm Tải lên để chọn ảnh hoặc file"
+        : "Kéo thả file/thư mục vào đây, dán (Ctrl+V) hoặc bấm Tải lên";
+    }
+  }
+}
+
+async function refresh() {
+  const qs = "?json" + (Q ? "&q=" + encodeURIComponent(Q) : "");
+  try {
+    const res = await ok(await api(DIR_URL + qs, { cache: "no-store" }));
+    const data = await res.json();
+    DATA.paths = data.paths;
+    DATA.dir_exists = data.dir_exists;
+    renderList();
+  } catch (err) {
+    toast("Không tải được danh sách: " + err.message, true);
+  }
+}
+
+function setupList() {
+  const sel = $("#sort");
+  sel.value = sortKey;
+  sel.onchange = () => {
+    sortKey = sel.value;
+    localStorage.setItem("syncem.sort", sortKey);
+    renderList();
+  };
+  if (DATA.allow_archive && !Q) {
+    const zip = $("#zip");
+    zip.hidden = false;
+    zip.href = DIR_URL + "?zip";
+  }
+  $(".files").addEventListener("click", (e) => {
+    const row = e.target.closest(".row");
+    if (!row) return;
+    const p = VIEW[+row.dataset.i];
+    if (e.target.closest(".more")) {
+      e.preventDefault();
+      openActions(p);
+    } else if (e.target.closest("[data-preview]")) {
+      e.preventDefault();
+      openViewer(p);
+    }
+  });
+  renderList();
+}
+
+/* ---------- sheet (action menu + dialogs) ---------- */
+let sheetClose = null;
+function openSheet(html, onClose) {
+  const sheet = $(".sheet");
+  const back = $(".sheet-backdrop");
+  sheet.innerHTML = html;
+  sheet.hidden = back.hidden = false;
+  sheetClose = () => {
+    sheet.hidden = back.hidden = true;
+    sheet.innerHTML = "";
+    sheetClose = null;
+    onClose?.();
+  };
+  back.onclick = () => sheetClose?.();
+  return sheet;
+}
+const closeSheet = () => sheetClose?.();
+
+function dialog({ title, desc = "", input = null, confirm = "OK", danger = false }) {
+  return new Promise((resolve) => {
+    let result = null;
+    const sheet = openSheet(`
+      <h3>${esc(title)}</h3>
+      ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
+      <form>
+        ${input !== null ? `<input class="field" name="v" value="${esc(input)}" autocomplete="off" autocapitalize="off" spellcheck="false">` : ""}
+        <div class="sheet-buttons">
+          <button type="button" class="btn ghost" data-cancel>Hủy</button>
+          <button type="submit" class="btn ${danger ? "danger" : "primary"}">${esc(confirm)}</button>
+        </div>
+      </form>`, () => resolve(result));
+    const form = $("form", sheet);
+    $("[data-cancel]", sheet).onclick = closeSheet;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      result = input !== null ? form.v.value.trim() : true;
+      if (input !== null && !result) return;
+      closeSheet();
+    };
+    const field = form.v;
+    if (field) {
+      field.focus();
+      const dot = field.value.lastIndexOf(".");
+      field.setSelectionRange(0, dot > 0 ? dot : field.value.length);
+    }
+  });
+}
+
+function openActions(p) {
+  const url = urlOf(p);
+  const dir = isDir(p);
+  const canMove = DATA.allow_upload && DATA.allow_delete && !Q;
+  const items = [];
+  if (dir) {
+    items.push(`<a class="sheet-item" href="${url}">${svg("open")}<span class="hl">Mở</span></a>`);
+    if (DATA.allow_archive) items.push(`<a class="sheet-item" href="${url}?zip" download>${svg("download")}<span class="hl">Tải về (.zip)</span></a>`);
+  } else {
+    items.push(`<a class="sheet-item" href="${url}" download>${svg("download")}<span class="hl">Tải về</span></a>`);
+    if (CAN_SHARE) items.push(`<button class="sheet-item" data-act="share">${svg("share")}<span class="hl">Chia sẻ / Lưu vào Ảnh, Files</span></button>`);
+    if (isPreviewable(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">Xem</span></button>`);
+    else items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">Xem</span></a>`);
+  }
+  if (canMove) items.push(`<button class="sheet-item" data-act="rename">${svg("rename")}<span class="hl">Đổi tên / Di chuyển</span></button>`);
+  if (DATA.allow_delete) items.push(`<button class="sheet-item danger" data-act="delete">${svg("trash")}<span class="hl">Xóa</span></button>`);
+
+  const sheet = openSheet(`
+    <div class="sheet-head">${thumbHtml(p, url)}<div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${metaOf(p)}</div></div></div>
+    ${items.join("")}`);
+  sheet.addEventListener("click", async (e) => {
+    const a = e.target.closest(".sheet-item");
+    if (!a) return;
+    const act = a.dataset.act;
+    if (!act) return setTimeout(closeSheet, 50);
+    if (act === "share") return shareFile(p);
+    closeSheet();
+    if (act === "view") openViewer(p);
+    else if (act === "rename") renamePath(p);
+    else if (act === "delete") deletePath(p);
+  });
+}
+
+const shareCache = new Map();
+async function shareFile(p) {
+  const url = urlOf(p);
+  try {
+    let file = shareCache.get(url);
+    if (!file) {
+      toast("Đang chuẩn bị file...");
+      const blob = await (await ok(await api(url))).blob();
+      file = new File([blob], p.name.split("/").pop(), { type: blob.type });
+      shareCache.set(url, file);
+    }
+    if (!navigator.canShare({ files: [file] })) throw new Error("Trình duyệt không hỗ trợ chia sẻ file này");
+    await navigator.share({ files: [file] });
+    closeSheet();
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    // iOS drops the tap gesture while the file downloads; the second tap shares from cache.
+    if (err.name === "NotAllowedError") toast("File đã sẵn sàng, bấm Chia sẻ lần nữa");
+    else toast("Chia sẻ lỗi: " + err.message, true);
+  }
+}
+
+async function renamePath(p) {
+  const name = await dialog({ title: "Đổi tên / Di chuyển", desc: "Dùng dấu / để chuyển vào thư mục khác, ví dụ: anh/2026/" + p.name, input: p.name, confirm: "Lưu" });
+  if (!name || name === p.name) return;
+  const segs = (DIR_SEGS.join("/") + "/" + name).split("/").filter(Boolean);
+  if (segs.some((s) => s === "." || s === "..")) return toast("Tên không hợp lệ", true);
+  const dest = ROOT + enc(segs) + (isDir(p) ? "/" : "");
+  try {
+    const head = await api(dest, { method: "HEAD" });
+    if (head.status !== 404) throw new Error(`“${name}” đã tồn tại`);
+    await ok(await api(urlOf(p), { method: "MOVE", headers: { Destination: location.origin + dest } }));
+    toast("Đã đổi tên");
+    refresh();
+  } catch (err) {
+    toast("Không đổi tên được: " + err.message, true);
+  }
+}
+
+async function deletePath(p) {
+  const yes = await dialog({
+    title: "Xóa?",
+    desc: isDir(p) ? `Xóa thư mục “${p.name}” và toàn bộ nội dung bên trong.` : `Xóa “${p.name}”.`,
+    confirm: "Xóa",
+    danger: true,
+  });
+  if (!yes) return;
+  try {
+    await ok(await api(urlOf(p), { method: "DELETE" }));
+    toast("Đã xóa");
+    refresh();
+  } catch (err) {
+    toast("Không xóa được: " + err.message, true);
+  }
+}
+
+async function newFolder() {
+  const name = await dialog({ title: "Thư mục mới", input: "", confirm: "Tạo" });
+  if (!name) return;
+  if (/(^|\/)\.\.?(\/|$)/.test(name)) return toast("Tên không hợp lệ", true);
+  try {
+    await ok(await api(DIR_URL + enc(name.split("/").filter(Boolean)), { method: "MKCOL" }));
+    toast("Đã tạo thư mục");
+    refresh();
+  } catch (err) {
+    toast("Không tạo được: " + err.message, true);
+  }
+}
+
+/* ---------- media viewer ---------- */
+let viewerIndex = -1;
+function openViewer(p) {
+  const media = VIEW.filter(isPreviewable);
+  viewerIndex = media.indexOf(p);
+  showViewer(media);
+}
+function showViewer(media) {
+  const p = media[viewerIndex];
+  const url = urlOf(p);
+  const v = $(".viewer");
+  const media_ = kindOf(p) === "img"
+    ? `<img src="${url}" alt="${esc(p.name)}">`
+    : `<video src="${url}" controls playsinline autoplay></video>`;
+  const body = `<figure class="polaroid">${media_}<figcaption>${esc(p.name.split("/").pop())}</figcaption></figure>`;
+  v.innerHTML = `
+    <div class="viewer-bar">
+      <button class="icon-btn" data-close title="Đóng">${svg("close")}</button>
+      <div class="title">${esc(p.name)} <span style="opacity:.6">· ${viewerIndex + 1}/${media.length}</span></div>
+      ${CAN_SHARE ? `<button class="icon-btn" data-share title="Chia sẻ">${svg("share")}</button>` : ""}
+      <a class="icon-btn" href="${url}" download title="Tải về">${svg("download")}</a>
+    </div>
+    <div class="viewer-body">${body}</div>
+    ${IS_TOUCH && kindOf(p) === "img" ? `<div class="viewer-hint">${CAN_SHARE ? "Bấm nút chia sẻ ↑ hoặc nhấn giữ ảnh để lưu vào Ảnh" : "Nhấn giữ ảnh để lưu vào Ảnh"}</div>` : ""}`;
+  v.hidden = false;
+  $("[data-close]", v).onclick = closeViewer;
+  const share = $("[data-share]", v);
+  if (share) share.onclick = () => shareFile(p);
+  $(".viewer-body", v).onclick = (e) => { if (e.target.classList.contains("viewer-body")) closeViewer(); };
+  v._media = media;
+}
+function closeViewer() {
+  const v = $(".viewer");
+  v.hidden = true;
+  v.innerHTML = "";
+}
+function stepViewer(d) {
+  const v = $(".viewer");
+  if (v.hidden || !v._media) return;
+  const n = v._media.length;
+  if (n < 2) return;
+  viewerIndex = (viewerIndex + d + n) % n;
+  showViewer(v._media);
+}
+(() => {
+  let x0 = null;
+  const v = $(".viewer");
+  v.addEventListener("touchstart", (e) => (x0 = e.touches.length === 1 ? e.touches[0].clientX : null), { passive: true });
+  v.addEventListener("touchend", (e) => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 60) stepViewer(dx < 0 ? 1 : -1);
+    x0 = null;
+  });
+})();
+
+/* ---------- uploads ---------- */
+const queue = [];
+let active = 0;
+const CONCURRENCY = 3;
+
+// Names claimed by uploads in this page, so parallel uploads of the same name don't collide.
+const claimed = new Set();
+async function freeName(rel) {
+  const segs = rel.split("/");
+  const last = segs.pop();
+  const dot = last.lastIndexOf(".");
+  const stem = dot > 0 ? last.slice(0, dot) : last;
+  const ext = dot > 0 ? last.slice(dot) : "";
+  for (let n = 0; n < 100; n++) {
+    const name = n ? `${stem} (${n})${ext}` : last;
+    const candidate = [...segs, name].join("/");
+    if (claimed.has(candidate)) continue;
+    claimed.add(candidate);
+    const res = await api(DIR_URL + enc(candidate.split("/")), { method: "HEAD" });
+    if (res.status === 404) return candidate;
+  }
+  throw new Error("không tìm được tên trống");
+}
+
+function enqueue(items) {
+  if (!items.length) return;
+  const panel = $(".uploads");
+  panel.hidden = false;
+  if (!$(".uploads-head", panel)) {
+    panel.innerHTML = `<div class="uploads-head"><span class="up-title"></span><button hidden>Ẩn</button></div>`;
+    $(".uploads-head button", panel).onclick = () => {
+      queue.splice(0, queue.length);
+      panel.hidden = true;
+      panel.innerHTML = "";
+    };
+  }
+  for (const it of items) {
+    const el = document.createElement("div");
+    el.className = "up";
+    el.innerHTML = `<div class="up-name"></div><div class="up-stat">Đang chờ</div><div class="bar"><i></i></div>`;
+    $(".up-name", el).textContent = it.rel;
+    panel.appendChild(el);
+    queue.push({ ...it, el, state: "wait" });
+  }
+  updateUploadHead();
+  pump();
+}
+
+function updateUploadHead() {
+  const panel = $(".uploads");
+  const done = queue.filter((u) => u.state === "done").length;
+  const failed = queue.filter((u) => u.state === "fail").length;
+  const finished = done + failed === queue.length;
+  $(".up-title", panel).textContent = finished
+    ? `Đã tải lên ${done}/${queue.length}${failed ? ` · ${failed} lỗi` : ""}`
+    : `Đang tải lên ${done + failed}/${queue.length}`;
+  $(".uploads-head button", panel).hidden = !finished;
+}
+
+function pump() {
+  while (active < CONCURRENCY) {
+    const u = queue.find((x) => x.state === "wait");
+    if (!u) break;
+    u.state = "run";
+    active++;
+    upload(u).finally(() => {
+      active--;
+      updateUploadHead();
+      if (!queue.some((x) => x.state === "wait" || x.state === "run")) refresh();
+      pump();
+    });
+  }
+}
+
+async function upload(u) {
+  const stat = $(".up-stat", u.el);
+  const bar = $(".bar > i", u.el);
+  try {
+    const rel = await freeName(u.rel);
+    if (rel !== u.rel) $(".up-name", u.el).textContent = rel;
+    await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let t0 = performance.now();
+      xhr.open("PUT", abs(DIR_URL + enc(rel.split("/"))));
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        const pct = (e.loaded / e.total) * 100;
+        const speed = e.loaded / Math.max((performance.now() - t0) / 1000, 0.001);
+        bar.style.width = pct + "%";
+        stat.textContent = `${Math.floor(pct)}% · ${fmtSize(speed)}/s`;
+      };
+      xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`${xhr.status} ${xhr.responseText || xhr.statusText}`)));
+      xhr.onerror = () => reject(new Error("mất kết nối"));
+      xhr.send(u.file);
+    });
+    u.state = "done";
+    u.el.classList.add("done");
+    bar.style.width = "100%";
+    stat.textContent = fmtSize(u.file.size) + " ✓";
+  } catch (err) {
+    u.state = "fail";
+    u.el.classList.add("fail");
+    stat.textContent = "Lỗi: " + err.message;
+  }
+}
+
+async function walkEntry(entry, prefix, out) {
+  if (entry.isFile) {
+    const file = await new Promise((res, rej) => entry.file(res, rej));
+    out.push({ file, rel: prefix + file.name });
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    let batch;
+    do {
+      batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      for (const e of batch) await walkEntry(e, prefix + entry.name + "/", out);
+    } while (batch.length);
+  }
+}
+
+function setupUpload() {
+  if (!DATA.allow_upload || DATA.kind !== "Index" || Q) return;
+  const label = $("#upload");
+  const input = $("input", label);
+  label.hidden = false;
+  $("#new-folder").hidden = false;
+  $("#new-folder").onclick = newFolder;
+  input.onchange = () => {
+    enqueue([...input.files].map((file) => ({ file, rel: file.name })));
+    input.value = "";
+  };
+
+  const zone = $(".dropzone");
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    zone.hidden = false;
+  });
+  document.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.hidden = true; } });
+  document.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    zone.hidden = true;
+    const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    const files = [...e.dataTransfer.files];
+    let items = [];
+    if (entries.length) await Promise.all(entries.map((en) => walkEntry(en, "", items)));
+    else items = files.map((file) => ({ file, rel: file.name }));
+    enqueue(items);
+  });
+  document.addEventListener("paste", (e) => {
+    if (e.target.closest("input, textarea")) return;
+    const files = [...(e.clipboardData?.files || [])];
+    if (!files.length) return;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    enqueue(files.map((file) => ({
+      file,
+      rel: file.name === "image.png" ? `paste-${stamp}.png` : file.name,
+    })));
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (queue.some((u) => u.state === "wait" || u.state === "run")) e.preventDefault();
+  });
+}
+
+/* ---------- edit / view a text file ---------- */
+async function setupEditor() {
+  $(".toolbar").hidden = true;
+  $(".files").hidden = true;
+  const url = ROOT + enc(SEGS);
+  if (!DATA.editable) {
+    const empty = $(".empty");
+    empty.hidden = false;
+    $(".empty-title").textContent = "Không xem trước được file này";
+    $(".empty-sub").innerHTML = `<a class="chip" href="${url}" download style="margin-top:14px">${svg("download")}Tải về</a>`;
+    return;
+  }
+  const ed = $(".editor");
+  const ta = $("textarea", ed);
+  ed.hidden = false;
+  try {
+    ta.value = await (await ok(await api(url, { cache: "no-store" }))).text();
+  } catch (err) {
+    toast("Không đọc được file: " + err.message, true);
+  }
+  const writable = DATA.kind === "Edit" && DATA.allow_upload;
+  ta.readOnly = !writable;
+  if (!writable) return;
+  const save = $("#save");
+  save.hidden = false;
+  save.onclick = async () => {
+    try {
+      await ok(await api(url, { method: "PUT", body: ta.value }));
+      toast("Đã lưu");
+    } catch (err) {
+      toast("Lưu lỗi: " + err.message, true);
+    }
+  };
+}
+
+/* ---------- boot ---------- */
+// Formats the browser cannot decode (e.g. HEIC on desktop) fall back to the generic icon.
+document.addEventListener("error", (e) => {
+  if (e.target.tagName === "IMG" && e.target.parentElement?.classList.contains("thumb")) {
+    e.target.parentElement.innerHTML = svg("img");
+  }
+}, true);
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeSheet(); closeViewer(); }
+  if (e.key === "ArrowRight") stepViewer(1);
+  if (e.key === "ArrowLeft") stepViewer(-1);
+  if ((e.metaKey || e.ctrlKey) && e.key === "s" && !$("#save").hidden) { e.preventDefault(); $("#save").click(); }
+});
+
+renderCrumbs();
+setupHeader();
+if (DATA.kind === "Index") {
+  setupList();
+  setupUpload();
+} else {
+  setupEditor();
+}
+
+function decodeBase64(b64) {
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}

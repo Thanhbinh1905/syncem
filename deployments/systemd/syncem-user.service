@@ -1,0 +1,15 @@
+# User service, no root needed. scripts/install.sh --user installs it to
+# ~/.config/systemd/user/syncem.service; `loginctl enable-linger` keeps it running after logout.
+[Unit]
+Description=syncem file drop
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/syncem/server.env
+ExecStart=%h/.local/bin/syncem serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

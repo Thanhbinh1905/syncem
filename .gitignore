@@ -1,0 +1,7 @@
+# secrets and local data
+.env
+*.env
+share/
+# build output
+/syncem
+/dist/
