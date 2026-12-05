@@ -100,7 +100,7 @@ func PlainGuard(allow bool, next http.Handler) http.Handler {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte("syncem: kết nối HTTP thường không được mã hoá nên bị chặn.\n" +
-					"Hãy mở bằng địa chỉ HTTPS (tên miền, điểm hẹn) hoặc qua Tailscale.\n\n" +
+					"Hãy mở bằng địa chỉ HTTPS (tên miền, relay) hoặc qua Tailscale.\n\n" +
 					"syncem: plain HTTP is refused here because it is not encrypted. Use an HTTPS address or Tailscale.\n"))
 				return
 			}

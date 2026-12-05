@@ -105,7 +105,14 @@ async function ok(res) {
 function renderCrumbs() {
   const nav = $(".crumbs");
   const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">Home</a>` : '<span class="tab current" aria-current="page">Home</span>'];
+  // Deep folders keep the pinned path short: Home, "…", the parent and the folder.
+  const from = SEGS.length > 3 ? SEGS.length - 2 : 0;
+  if (from) {
+    const hidden = SEGS.slice(0, from);
+    parts.push(`<a class="tab" href="${ROOT + enc(hidden)}/" title="${esc(hidden.join(" / "))}" aria-label="${esc(hidden.join(" / "))}">…</a>`);
+  }
   SEGS.forEach((seg, i) => {
+    if (i < from) return;
     if (i === SEGS.length - 1) parts.push(`<span class="tab current" aria-current="page">${esc(seg)}</span>`);
     else parts.push(`<a class="tab" href="${ROOT + enc(SEGS.slice(0, i + 1))}/">${esc(seg)}</a>`);
   });

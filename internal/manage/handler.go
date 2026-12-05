@@ -562,23 +562,33 @@ func (h *Handler) removeNode(_ http.ResponseWriter, r *http.Request) (any, error
 // --- this node's access ---
 
 func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
+	ts := h.rt.Tailscale()
 	return map[string]any{
-		"settings":  h.rt.Settings(),
-		"status":    h.rt.Status(),
-		"addrs":     h.rt.Addresses(),
-		"tailscale": h.rt.Tailscale(),
-		"port":      h.rt.Port(),
-		"node":      h.a.NodeID(),
-		"control":   h.ctrl() != nil,
+		"settings":    h.rt.Settings(),
+		"status":      h.rt.Status(),
+		"addrs":       h.rt.Addresses(),
+		"tailscale":   ts.URL,
+		"funnel":      ts.Funnel,
+		"funnel_port": ts.FunnelPort,
+		"foreground":  ts.Foreground,
+		"port":        h.rt.Port(),
+		"node":        h.a.NodeID(),
+		"control":     h.ctrl() != nil,
 	}, nil
 }
 
 func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error) {
-	var s cluster.Settings
-	if err := decode(r, &s); err != nil {
+	var req struct {
+		cluster.Settings
+		Base *cluster.Settings `json:"base"` // the settings the form was built from
+	}
+	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	saved, err := h.rt.Update(s)
+	saved, err := h.rt.UpdateFrom(req.Base, req.Settings)
+	if errors.Is(err, node.ErrStale) {
+		return nil, fail(http.StatusConflict, "Cài đặt vừa được đổi ở nơi khác. Tải lại để xem bản mới trước khi lưu.")
+	}
 	if err != nil {
 		return nil, fail(http.StatusBadRequest, accessError(err))
 	}
@@ -594,7 +604,7 @@ func accessError(err error) string {
 	case strings.Contains(msg, "go together"):
 		return "Tên miền và cổng TLS phải đi cùng nhau."
 	case strings.Contains(msg, "relay needs"):
-		return "Điểm hẹn cần cả mã ghép và tên miền."
+		return "Relay cần cả pairing code và tên miền."
 	case strings.Contains(msg, "not a URL"):
 		return "Địa chỉ khác phải bắt đầu bằng https:// hoặc http://."
 	}

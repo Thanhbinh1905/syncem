@@ -9,7 +9,7 @@
 # --relay HOST  install the relay instead (root, on a VPS); HOST is its public name or IP
 # --binary F    install file F instead of downloading the latest release
 # --root DIR    folder to share (default ~/syncem); also changes an existing install
-# --port N      plain HTTP port for this machine and Tailscale (default 5000); also changes an existing install
+# --port N      plain HTTP port for this machine and Tailscale (default 7460); also changes an existing install
 # --no-service  install the binary only
 set -eu
 
@@ -140,7 +140,7 @@ if [ ! -f "$ENV_FILE" ]; then
 SYNCEM_ROOT=${SHARE:-$RUN_HOME/syncem}
 
 # Plain HTTP address, answered on this machine and over Tailscale only
-SYNCEM_ADDR=:${PORT:-5000}
+SYNCEM_ADDR=:${PORT:-7460}
 CONF
   umask 022
   say "config: $ENV_FILE"

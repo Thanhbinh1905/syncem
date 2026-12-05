@@ -15,6 +15,7 @@ import (
 
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/tailnet"
 )
 
 // Roles a node can have.
@@ -61,6 +62,13 @@ type Settings struct {
 	RelayCode string   `json:"relay_code,omitempty"` // pairing code printed by `syncem relay`
 	RelayHost string   `json:"relay_host,omitempty"` // the name this node claims on the relay
 	Extra     []string `json:"extra,omitempty"`      // other URLs this node is reachable at
+}
+
+// Equal reports whether two settings are the same, treating no extra
+// addresses and an empty list alike.
+func (s Settings) Equal(o Settings) bool {
+	return s.Name == o.Name && s.Domain == o.Domain && s.TLSAddr == o.TLSAddr &&
+		s.RelayCode == o.RelayCode && s.RelayHost == o.RelayHost && slices.Equal(s.Extra, o.Extra)
 }
 
 // LoadSettings reads access.json, defaulting the name to the host name.
@@ -126,17 +134,26 @@ func (s Settings) Hosts() []string {
 	return out
 }
 
-// Addresses lists the ways to reach this node, in the order clients should prefer.
-func Addresses(s Settings, tailscaleURL string) []policy.Addr {
+// Addresses lists the ways to reach this node, in the order clients should
+// prefer. funnel marks the Tailscale URL as open to the Internet; relayVia is
+// the relay server the pairing code points at.
+func Addresses(s Settings, ts tailnet.Serve, relayVia string) []policy.Addr {
 	out := []policy.Addr{}
-	if tailscaleURL != "" {
-		out = append(out, policy.Addr{URL: tailscaleURL, Kind: "tailscale"})
+	if ts.URL != "" {
+		kind := "tailscale"
+		if ts.Funnel {
+			kind = "funnel"
+		}
+		out = append(out, policy.Addr{URL: ts.URL, Kind: kind})
+	}
+	if ts.Private != "" {
+		out = append(out, policy.Addr{URL: ts.Private, Kind: "tailscale"})
 	}
 	if s.Domain != "" {
 		out = append(out, policy.Addr{URL: "https://" + s.Domain, Kind: "domain"})
 	}
 	if s.RelayHost != "" {
-		out = append(out, policy.Addr{URL: "https://" + s.RelayHost, Kind: "relay"})
+		out = append(out, policy.Addr{URL: "https://" + s.RelayHost, Kind: "relay", Via: relayVia})
 	}
 	for _, u := range s.Extra {
 		if !slices.ContainsFunc(out, func(a policy.Addr) bool { return a.URL == u }) {

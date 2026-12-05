@@ -5,6 +5,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Thanhbinh1905/syncem/internal/cluster"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/relay"
 	"github.com/Thanhbinh1905/syncem/internal/tailnet"
 	"github.com/Thanhbinh1905/syncem/internal/transport"
 )
@@ -30,7 +32,7 @@ type Runtime struct {
 	updating  sync.Mutex // held through a whole Update
 	mu        sync.Mutex
 	settings  cluster.Settings
-	tailscale string
+	tailscale tailnet.Serve
 	onChange  func()
 }
 
@@ -67,15 +69,15 @@ func (r *Runtime) Start(ctx context.Context) {
 }
 
 func (r *Runtime) refreshTailscale(ctx context.Context) {
-	u := tailnet.Detect(ctx, r.port)
+	ts := tailnet.Detect(ctx, r.port)
 	r.mu.Lock()
-	changed := u != r.tailscale
-	r.tailscale = u
+	changed := ts != r.tailscale
+	r.tailscale = ts
 	fn := r.onChange
 	r.mu.Unlock()
 	if changed {
-		if u != "" {
-			r.log.Info("tailscale serve detected", "url", u)
+		if ts.URL != "" {
+			r.log.Info("tailscale serve detected", "url", ts.URL, "funnel", ts.Funnel)
 		}
 		fn()
 	}
@@ -91,8 +93,8 @@ func (r *Runtime) Settings() cluster.Settings {
 // Name is this node's display name.
 func (r *Runtime) Name() string { return r.Settings().Name }
 
-// Tailscale is the detected Tailscale Serve URL, or "".
-func (r *Runtime) Tailscale() string {
+// Tailscale is what Tailscale Serve offers for this node.
+func (r *Runtime) Tailscale() tailnet.Serve {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.tailscale
@@ -108,11 +110,24 @@ func (r *Runtime) Addresses() []policy.Addr {
 			s.Extra = append(s.Extra, e)
 		}
 	}
-	return cluster.Addresses(s, ts)
+	var via string
+	if p, err := relay.ParsePairing(s.RelayCode); err == nil {
+		via = p.Addr
+	}
+	return cluster.Addresses(s, ts, via)
 }
 
 // Update checks, saves and applies new settings.
 func (r *Runtime) Update(s cluster.Settings) (cluster.Settings, error) {
+	return r.UpdateFrom(nil, s)
+}
+
+// ErrStale is returned by UpdateFrom when the settings changed since base was read.
+var ErrStale = errors.New("settings changed since they were read")
+
+// UpdateFrom is Update that first checks the settings still equal base, when
+// base is given, so an edit made from an old copy cannot undo a newer one.
+func (r *Runtime) UpdateFrom(base *cluster.Settings, s cluster.Settings) (cluster.Settings, error) {
 	s, err := s.Normalize()
 	if err != nil {
 		return s, err
@@ -120,6 +135,9 @@ func (r *Runtime) Update(s cluster.Settings) (cluster.Settings, error) {
 	// One update at a time, so the saved file, the settings and the listeners agree.
 	r.updating.Lock()
 	defer r.updating.Unlock()
+	if base != nil && !base.Equal(r.Settings()) {
+		return s, ErrStale
+	}
 	if err := cluster.SaveSettings(r.path, s); err != nil {
 		return s, err
 	}

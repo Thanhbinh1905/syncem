@@ -62,7 +62,8 @@ type Session struct {
 // Addr is one way to reach a node.
 type Addr struct {
 	URL  string `json:"url"`
-	Kind string `json:"kind"` // tailscale, domain, relay, extra
+	Kind string `json:"kind"`          // tailscale, funnel, domain, relay, extra
+	Via  string `json:"via,omitempty"` // relay: the relay server's host:port
 }
 
 // Node is one machine in the cluster.

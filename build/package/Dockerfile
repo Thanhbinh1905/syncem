@@ -12,8 +12,8 @@ FROM scratch
 COPY --from=build /syncem /syncem
 COPY --from=build --chown=1000:1000 /out/ /
 USER 1000:1000
-ENV SYNCEM_ROOT=/data SYNCEM_STATE_DIR=/state SYNCEM_ADDR=:5000
+ENV SYNCEM_ROOT=/data SYNCEM_STATE_DIR=/state SYNCEM_ADDR=:7460
 VOLUME ["/data", "/state"]
-EXPOSE 5000
+EXPOSE 7460
 ENTRYPOINT ["/syncem"]
 CMD ["serve"]
