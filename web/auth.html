@@ -20,7 +20,7 @@
   <svg class="doodle trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>
 
   <main class="card{{if .Error}} shake{{end}}">
-    <button class="lang-switch auth-lang" type="button" aria-label="Switch language" data-lang-switch>EN</button>
+    <button class="lang-switch auth-lang" type="button" aria-label="__MSG_lang.switch__" data-lang-switch>EN</button>
     <div class="brand">
       <svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 6.5c7-1.2 15-1 22 .3.8 6 .6 12-.4 17.6-7 1-14 .9-21-.2-1-6-1.1-12-.6-17.7z" fill="#fbe9a6"/><path class="scribble" d="M8 12.5h12.5l-3.6-3.4M22 18H9.5l3.6 3.3"/></svg>
       <div class="name">
@@ -30,74 +30,74 @@
     </div>
 
 {{if eq .Mode "login"}}
-    <p class="sub">Đăng nhập để lấy file nè ✎</p>
+    <p class="sub">{{.T "auth.login.subtitle"}}</p>
     <form method="post" action="/login">
       <input type="hidden" name="next" value="{{.Next}}">
       <input type="hidden" name="to" value="{{.To}}">
       {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
       <label class="field">
-        <span>tên đăng nhập</span>
+        <span>{{.T "auth.username"}}</span>
         <span class="line"><input name="user" value="{{.User}}" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required {{if not .User}}autofocus{{end}}></span>
       </label>
-      {{template "password" dict "Name" "password" "Label" "mật khẩu" "Auto" "current-password" "Focus" .User}}
+      {{template "password" dict "Name" "password" "Label" (.T "auth.password") "Auto" "current-password" "Focus" .User}}
       <label class="check">
         <input type="checkbox" name="remember" value="1" {{if .Remember}}checked{{end}}>
         <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4.5 5.2c6-.6 12.2-.5 18.4.2.5 6 .4 12-.3 18-6 .6-12 .6-18-.1-.6-6-.6-12.1-.1-18.1z"/><path class="tick" d="M8 14.5l4.4 4.8L25 4"/></svg>
-        Ghi nhớ trên máy này (30 ngày)
+        {{.T "auth.remember"}}
       </label>
-      {{template "go" "Vào thôi"}}
+      {{template "go" (.T "auth.submit.login")}}
     </form>
 
 {{else if eq .Mode "remote"}}
-    <p class="sub">Đăng nhập qua máy {{if .ControlName}}<b>{{.ControlName}}</b>{{else}}điều khiển{{end}} ✎</p>
-    <p class="notice-text" id="remote-status" data-next="{{.Next}}" data-controls="{{json .ControlURLs}}"><span class="spinner" aria-hidden="true"></span>Đang tìm đường nhanh nhất...</p>
+    <p class="sub">{{.T "auth.remote.subtitle" .ControlName}}</p>
+    <p class="notice-text" id="remote-status" data-next="{{.Next}}" data-controls="{{json .ControlURLs}}"><span class="spinner" aria-hidden="true"></span>{{.T "auth.remote.searching"}}</p>
     <ul class="routes" id="remote-routes" hidden></ul>
 
 {{else if eq .Mode "setup"}}
-    <p class="sub">Chào mừng! Thiết lập máy này nhé ✎</p>
+    <p class="sub">{{.T "auth.setup.subtitle"}}</p>
     {{if .CanJoin}}
     <div class="tabs" role="tablist">
-      <button type="button" role="tab" id="tab-create" aria-controls="panel-create" aria-selected="{{if eq .Tab "create"}}true{{else}}false{{end}}">Tạo hệ thống mới</button>
-      <button type="button" role="tab" id="tab-join" aria-controls="panel-join" aria-selected="{{if eq .Tab "join"}}true{{else}}false{{end}}">Tham gia hệ thống</button>
+      <button type="button" role="tab" id="tab-create" aria-controls="panel-create" aria-selected="{{if eq .Tab "create"}}true{{else}}false{{end}}">{{.T "auth.setup.create"}}</button>
+      <button type="button" role="tab" id="tab-join" aria-controls="panel-join" aria-selected="{{if eq .Tab "join"}}true{{else}}false{{end}}">{{.T "auth.setup.join"}}</button>
     </div>
     {{end}}
     {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
     <form method="post" action="/setup" class="panel" id="panel-create" role="tabpanel" aria-labelledby="tab-create" {{if ne .Tab "create"}}hidden{{end}}>
       <input type="hidden" name="action" value="create">
       <label class="field">
-        <span>mã thiết lập (in ở cuối lúc cài, hoặc trong log)</span>
+        <span>{{.T "auth.setup.code"}}</span>
         <span class="line"><input name="code" value="{{.Code}}" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></span>
       </label>
       <label class="field">
-        <span>tên đăng nhập của admin</span>
+        <span>{{.T "auth.setup.adminUsername"}}</span>
         <span class="line"><input name="user" value="{{.User}}" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></span>
       </label>
-      {{template "password" dict "Name" "password" "Label" "mật khẩu (ít nhất 8 ký tự)" "Auto" "new-password" "Focus" ""}}
-      {{template "password" dict "Name" "confirm" "Label" "nhập lại mật khẩu" "Auto" "new-password" "Focus" ""}}
-      {{template "go" "Tạo tài khoản admin"}}
+      {{template "password" dict "Name" "password" "Label" (.T "auth.password.minimum") "Auto" "new-password" "Focus" ""}}
+      {{template "password" dict "Name" "confirm" "Label" (.T "auth.password.confirm") "Auto" "new-password" "Focus" ""}}
+      {{template "go" (.T "auth.setup.createAdmin")}}
     </form>
     {{if .CanJoin}}
     <form method="post" action="/setup" class="panel" id="panel-join" role="tabpanel" aria-labelledby="tab-join" {{if ne .Tab "join"}}hidden{{end}}>
       <input type="hidden" name="action" value="join">
       <label class="field">
-        <span>mã thiết lập của máy này (in ở cuối lúc cài, hoặc trong log)</span>
+        <span>{{.T "auth.setup.thisDeviceCode"}}</span>
         <span class="line"><input name="code" value="{{.Code}}" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></span>
       </label>
-      <label for="join-code" class="field"><span>mã tham gia (Máy → Thêm máy, trên máy điều khiển)</span></label>
+      <label for="join-code" class="field"><span>{{.T "auth.setup.joinCode"}}</span></label>
       <textarea class="code-box" id="join-code" name="join_code" required spellcheck="false" autocapitalize="off" placeholder="sj1....">{{.JoinCode}}</textarea>
-      <p class="hint">Máy này sẽ dùng tài khoản và quyền của hệ thống đó.</p>
-      {{template "go" "Tham gia"}}
+      <p class="hint">{{.T "auth.setup.joinHint"}}</p>
+      {{template "go" (.T "auth.setup.joinSubmit")}}
     </form>
     {{end}}
 
 {{else if eq .Mode "invite"}}
-    <p class="sub">{{if .Reset}}Đặt lại mật khẩu cho <b>{{.InviteName}}</b> ✎{{else}}Bạn được mời dùng syncem! Tên đăng nhập của bạn là <b>{{.InviteName}}</b> ✎{{end}}</p>
+    <p class="sub">{{if .Reset}}{{.T "auth.invite.reset" .InviteName}}{{else}}{{.T "auth.invite.welcome" .InviteName}}{{end}}</p>
     <form method="post">
       {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
       <input type="text" name="user" value="{{.InviteName}}" autocomplete="username" hidden>
-      {{template "password" dict "Name" "password" "Label" "mật khẩu mới (ít nhất 8 ký tự)" "Auto" "new-password" "Focus" "1"}}
-      {{template "password" dict "Name" "confirm" "Label" "nhập lại mật khẩu" "Auto" "new-password" "Focus" ""}}
-      {{template "go" "Lưu và vào"}}
+      {{template "password" dict "Name" "password" "Label" (.T "auth.password.newMinimum") "Auto" "new-password" "Focus" "1"}}
+      {{template "password" dict "Name" "confirm" "Label" (.T "auth.password.confirm") "Auto" "new-password" "Focus" ""}}
+      {{template "go" (.T "auth.submit.save")}}
     </form>
 
 {{else}}
@@ -106,7 +106,8 @@
 {{end}}
   </main>
 
-  <p class="foot">~ file của bạn, trên máy của bạn ~</p>
+  <p class="foot">{{.T "auth.foot"}}</p>
+  <script type="application/json" id="language-catalog">__LANG_CATALOG__</script>
   <script src="{{asset "language.js"}}"></script>
   <script src="{{asset "paths.js"}}"></script>
   <script src="{{asset "auth.js"}}"></script>
@@ -118,7 +119,7 @@
         <span>{{.Label}}</span>
         <span class="line">
           <input name="{{.Name}}" type="password" class="pw" aria-label="{{.Label}}" autocomplete="{{.Auto}}" required {{if .Focus}}autofocus{{end}}>
-          <button type="button" class="eye" aria-label="Hiện mật khẩu" aria-pressed="false">
+          <button type="button" class="eye" aria-label="__MSG_auth.showPassword__" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.4 12.2C5 7.6 8.3 5.5 12 5.4s7.2 2.2 9.6 6.6c-2.5 4.6-5.8 6.7-9.6 6.7S5 16.6 2.4 12.2z"/><path d="M12.1 9.2c1.6 0 2.9 1.3 2.8 2.9 0 1.6-1.4 2.8-3 2.8-1.5-.1-2.7-1.3-2.7-2.9.1-1.5 1.3-2.8 2.9-2.8z"/><path class="slash" d="M4 3.6 20.3 20.4"/></svg>
           </button>
         </span>

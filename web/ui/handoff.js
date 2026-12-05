@@ -25,9 +25,9 @@
     } catch {}
     await new Promise((ok) => setTimeout(ok, wait));
   }
-  msg.textContent = "Không chuyển được đăng nhập sang máy này.";
+  msg.textContent = i18n("ui.092");
   const a = document.createElement("a");
   a.href = "/login?next=" + encodeURIComponent(next);
-  a.textContent = "Đăng nhập lại";
+  a.textContent = i18n("ui.348");
   msg.after(a);
 })();

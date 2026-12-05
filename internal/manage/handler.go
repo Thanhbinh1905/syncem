@@ -82,13 +82,16 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 type apiError struct {
 	status int
 	msg    string
+	params []any
 }
 
 func (e *apiError) Error() string { return e.msg }
 
-func fail(status int, msg string) error { return &apiError{status: status, msg: msg} }
+func fail(status int, msg string, params ...any) error {
+	return &apiError{status: status, msg: msg, params: params}
+}
 
-var errNotControl = fail(http.StatusConflict, "Việc này làm trên máy điều khiển.")
+var errNotControl = fail(http.StatusConflict, "errors.controlOnly")
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -97,11 +100,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// respond writes v, or the error with a message the UI can show as is.
+// respond writes v or renders the error in the request language.
 func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	if err != nil {
-		status, msg := errorOf(err)
-		msg = web.Translate(web.LanguageFromRequest(r), msg)
+		status, msg, params := errorOf(err)
+		msg = web.T(web.LanguageFromRequest(r), msg, params...)
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
@@ -112,43 +115,43 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-func errorOf(err error) (int, string) {
+func errorOf(err error) (int, string, []any) {
 	var ae *apiError
 	switch {
 	case errors.As(err, &ae):
-		return ae.status, ae.msg
+		return ae.status, ae.msg, ae.params
 	case errors.Is(err, control.ErrNotFound):
-		return http.StatusNotFound, "Không tìm thấy."
+		return http.StatusNotFound, "errors.notFound", nil
 	case errors.Is(err, control.ErrExists):
-		return http.StatusConflict, "Tên này đã có người dùng."
+		return http.StatusConflict, "errors.userExists", nil
 	case errors.Is(err, control.ErrLastAdmin):
-		return http.StatusConflict, "Phải còn ít nhất một admin không bị khoá."
+		return http.StatusConflict, "errors.lastAdmin", nil
 	case errors.Is(err, control.ErrBadCredentials):
-		return http.StatusForbidden, "Mật khẩu hiện tại chưa đúng."
+		return http.StatusForbidden, "errors.currentPassword", nil
 	case errors.Is(err, control.ErrBadCode):
-		return http.StatusBadRequest, "Mã không đúng hoặc đã hết hạn."
+		return http.StatusBadRequest, "errors.codeExpired", nil
 	case errors.Is(err, control.ErrInvalid):
 		msg := err.Error()
 		switch {
 		case strings.Contains(msg, "password"):
-			return http.StatusBadRequest, "Mật khẩu cần ít nhất 8 ký tự."
+			return http.StatusBadRequest, "errors.passwordLength", nil
 		case strings.Contains(msg, "user name"):
-			return http.StatusBadRequest, "Tên đăng nhập gồm 1-32 chữ thường không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới."
+			return http.StatusBadRequest, "errors.userName", nil
 		case strings.Contains(msg, "unknown machine"):
-			return http.StatusBadRequest, "Máy được chọn không còn trong hệ thống."
+			return http.StatusBadRequest, "errors.deviceUnknown", nil
 		case strings.Contains(msg, "no address"):
-			return http.StatusBadRequest, "Máy điều khiển chưa có địa chỉ nào để máy khác kết nối tới."
+			return http.StatusBadRequest, "errors.controlNoAddress", nil
 		case strings.Contains(msg, "cannot remove itself"):
-			return http.StatusBadRequest, "Không gỡ được chính máy điều khiển."
+			return http.StatusBadRequest, "errors.cannotRemoveControl", nil
 		}
-		return http.StatusBadRequest, "Thông tin chưa hợp lệ."
+		return http.StatusBadRequest, "errors.invalidData", nil
 	}
-	return http.StatusInternalServerError, "Có lỗi xảy ra, thử lại nhé."
+	return http.StatusInternalServerError, "errors.requestFailed", []any{err.Error()}
 }
 
 func decode(r *http.Request, v any) error {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
-		return fail(http.StatusBadRequest, "Dữ liệu gửi lên không đọc được.")
+		return fail(http.StatusBadRequest, "errors.unreadableData")
 	}
 	return nil
 }
@@ -161,7 +164,7 @@ func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)
 		p := principal(r)
 		switch {
 		case p == nil || !p.Admin():
-			respond(w, r, nil, fail(http.StatusForbidden, "Chỉ admin mới làm được việc này."))
+			respond(w, r, nil, fail(http.StatusForbidden, "errors.adminOnly"))
 		case h.ctrl() == nil:
 			respond(w, r, nil, errNotControl)
 		default:
@@ -176,7 +179,7 @@ func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)
 func (h *Handler) account(fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if p := principal(r); p == nil || p.Session.Scope != nil {
-			respond(w, r, nil, fail(http.StatusForbidden, "Token giới hạn thư mục không quản lý được tài khoản."))
+			respond(w, r, nil, fail(http.StatusForbidden, "errors.scopedToken"))
 			return
 		}
 		fn(w, r)
@@ -187,7 +190,7 @@ func (h *Handler) account(fn http.HandlerFunc) http.HandlerFunc {
 func (h *Handler) nodeAdmin(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if p := principal(r); p == nil || !p.Admin() {
-			respond(w, r, nil, fail(http.StatusForbidden, "Chỉ admin mới làm được việc này."))
+			respond(w, r, nil, fail(http.StatusForbidden, "errors.adminOnly"))
 			return
 		}
 		v, err := fn(w, r)
@@ -296,7 +299,7 @@ func (h *Handler) endSessionFromNode(w http.ResponseWriter, r *http.Request) {
 	// The node shows the token it was given, so it can end only a session it holds.
 	claims, err := token.Verify(h.ctrl().Policy().ControlKey, req.Token)
 	if err != nil || claims.Cluster != h.ctrl().ClusterID() {
-		respond(w, r, nil, fail(http.StatusBadRequest, "token không hợp lệ"))
+		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidToken"))
 		return
 	}
 	respond(w, r, nil, h.ctrl().EndSession(claims.Session, ""))
@@ -394,7 +397,7 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
 		if p.Session.Expires != 0 && time.Until(time.Unix(p.Session.Expires, 0)) > auth.SessionTTL+time.Hour {
 			ttl = auth.RememberTTL
 		}
-		tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindBrowser, auth.DeviceName(r.UserAgent()), ttl, nil, ip)
+		tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindBrowser, auth.DeviceName(r.UserAgent(), web.LanguageFromRequest(r)), ttl, nil, ip)
 		if err != nil {
 			respond(w, r, nil, err)
 			return
@@ -447,7 +450,7 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Agent"
 		if req.Expect == "mount" {
-			name = "Ổ đĩa"
+			name = web.T(web.LanguageFromRequest(r), "manage.drive")
 		}
 	}
 	scope := req.Scope
@@ -482,7 +485,7 @@ func (h *Handler) updateUser(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (h *Handler) deleteUser(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if r.PathValue("id") == principal(r).User.ID {
-		return nil, fail(http.StatusBadRequest, "Không tự xoá chính mình được.")
+		return nil, fail(http.StatusBadRequest, "errors.cannotDeleteSelf")
 	}
 	return nil, h.ctrl().DeleteUser(r.PathValue("id"))
 }
@@ -588,28 +591,29 @@ func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	saved, err := h.rt.UpdateFrom(req.Base, req.Settings)
 	if errors.Is(err, node.ErrStale) {
-		return nil, fail(http.StatusConflict, "Cài đặt vừa được đổi ở nơi khác. Tải lại để xem bản mới trước khi lưu.")
+		return nil, fail(http.StatusConflict, "errors.staleSettings")
 	}
 	if err != nil {
-		return nil, fail(http.StatusBadRequest, accessError(err))
+		key, params := accessError(err)
+		return nil, fail(http.StatusBadRequest, key, params...)
 	}
 	h.log.Info("access settings changed", "name", saved.Name, "domain", saved.Domain, "relay", saved.RelayHost)
 	return h.access(nil, r)
 }
 
-func accessError(err error) string {
+func accessError(err error) (string, []any) {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "needs a name"):
-		return "Máy cần có tên."
+		return "errors.deviceNeedsName", nil
 	case strings.Contains(msg, "go together"):
-		return "Tên miền và cổng TLS phải đi cùng nhau."
+		return "errors.domainTLS", nil
 	case strings.Contains(msg, "relay needs"):
-		return "Relay cần cả pairing code và tên miền."
+		return "errors.relayPairing", nil
 	case strings.Contains(msg, "not a URL"):
-		return "Địa chỉ khác phải bắt đầu bằng https:// hoặc http://."
+		return "errors.addressScheme", nil
 	}
-	return msg
+	return "errors.accessSettings", []any{msg}
 }
 
 func (h *Handler) check(_ http.ResponseWriter, r *http.Request) (any, error) {

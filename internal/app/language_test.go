@@ -48,9 +48,51 @@ func TestBrowserLanguageSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			if res.StatusCode != http.StatusOK || !strings.Contains(string(body), tt.want) || !strings.Contains(string(body), "data-lang-switch") {
-				t.Fatalf("response %d missing %q or language switch", res.StatusCode, tt.want)
+				t.Fatalf("response %d missing %q or language switch: %s", res.StatusCode, tt.want, body)
 			}
 		})
+	}
+}
+
+func TestEnglishKeepsVietnameseFileAndFolderNames(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	for _, item := range []struct{ method, path, body string }{
+		{"MKCOL", "/Th%C6%B0%20m%E1%BB%A5c%20m%E1%BB%9Bi%202024", ""},
+		{http.MethodPut, "/T%E1%BA%A3i%20l%C3%AAn.txt", "content"},
+	} {
+		req, err := http.NewRequest(item.method, n.URL+item.path, strings.NewReader(item.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth(apptest.Admin, apptest.Password)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s: %d", item.path, res.StatusCode)
+		}
+	}
+	req, err := http.NewRequest(http.MethodGet, n.URL+"/?json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth(apptest.Admin, apptest.Password)
+	req.AddCookie(&http.Cookie{Name: "syncem_lang", Value: "en"})
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Thư mục mới 2024", "Tải lên.txt"} {
+		if !strings.Contains(string(body), name) {
+			t.Errorf("English page changed or omitted user name %q", name)
+		}
 	}
 }
 

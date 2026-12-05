@@ -51,6 +51,7 @@ func NewPages() (*Pages, error) {
 			return nil, err
 		}
 		b = bytes.ReplaceAll(b, []byte("__ASSETS_PREFIX__"), []byte(prefix))
+		b = bytes.ReplaceAll(b, []byte("__LANG_CATALOG__"), catalogData)
 		return bytes.ReplaceAll(b, []byte("__PATH_PREFIX__"), []byte("/")), nil
 	}
 	p := &Pages{assets: assets, version: version}
@@ -114,63 +115,60 @@ func writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, 
 
 // AuthView is what the login, setup, invite and notice pages show.
 type AuthView struct {
-	Lang        string
-	Mode        string // login, remote, setup, invite, notice
-	Error       string
-	User        string
-	Next        string
-	To          string
-	Remember    bool
-	Code        string
-	Tab         string // setup: create or join
-	CanJoin     bool
-	JoinCode    string
-	InviteName  string
-	Reset       bool
-	ControlName string
-	ControlURLs []string
-	Title       string
-	Message     string
-	Refresh     string
+	Lang          string
+	Mode          string // login, remote, setup, invite, notice
+	Error         string
+	ErrorParams   []any
+	User          string
+	Next          string
+	To            string
+	Remember      bool
+	Code          string
+	Tab           string // setup: create or join
+	CanJoin       bool
+	JoinCode      string
+	InviteName    string
+	Reset         bool
+	ControlName   string
+	ControlURLs   []string
+	Title         string
+	Message       string
+	MessageParams []any
+	Refresh       string
 }
 
 // PageTitle is the window title for the mode.
+func (v AuthView) T(key string, params ...any) string { return T(v.Lang, key, params...) }
+
 func (v AuthView) PageTitle() string {
-	if v.Lang == "en" {
-		switch v.Mode {
-		case "setup":
-			return "Setup"
-		case "invite":
-			return "Invitation"
-		case "notice":
-			return v.Title
-		default:
-			return "Sign in"
-		}
-	}
 	switch v.Mode {
 	case "setup":
-		return "Thiết lập"
+		return T(v.Lang, "page.setup")
 	case "invite":
-		return "Lời mời"
+		return T(v.Lang, "page.invite")
 	case "notice":
 		return v.Title
+	default:
+		return T(v.Lang, "page.login")
 	}
-	return "Đăng nhập"
 }
 
 // Auth writes one of the sign-in pages.
 func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthView) error {
 	v.Lang = LanguageFromRequest(r)
-	if v.Lang == "en" {
-		v.Error = Translate(v.Lang, v.Error)
-		v.Title = Translate(v.Lang, v.Title)
-		v.Message = Translate(v.Lang, v.Message)
+	if v.Error != "" {
+		v.Error = T(v.Lang, v.Error, v.ErrorParams...)
+	}
+	if v.Mode == "notice" {
+		v.Title = T(v.Lang, v.Title)
+		v.Message = T(v.Lang, v.Message, v.MessageParams...)
 	}
 	var buf bytes.Buffer
 	if err := p.auth.Execute(&buf, v); err != nil {
 		return err
 	}
+	buf = *bytes.NewBuffer(bytes.ReplaceAll(buf.Bytes(), []byte("__LANG_CATALOG__"), catalogData))
+	buf = *bytes.NewBuffer(localizeHTML(buf.Bytes(), v.Lang))
 	writeHTML(w, status)
 	_, err := buf.WriteTo(w)
 	return err
@@ -202,7 +200,16 @@ func (p *Pages) Assets() http.Handler {
 }
 
 func withLanguage(page []byte, lang string) []byte {
-	return bytes.Replace(page, []byte(`<html lang="vi">`), []byte(`<html lang="`+lang+`">`), 1)
+	page = bytes.Replace(page, []byte(`<html lang="vi">`), []byte(`<html lang="`+lang+`">`), 1)
+	return localizeHTML(page, lang)
+}
+
+func localizeHTML(page []byte, lang string) []byte {
+	for key := range catalogs["vi"] {
+		marker := []byte("__MSG_" + key + "__")
+		page = bytes.ReplaceAll(page, marker, []byte(template.HTMLEscapeString(T(lang, key))))
+	}
+	return page
 }
 
 func writeHTML(w http.ResponseWriter, status int) {

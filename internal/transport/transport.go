@@ -100,11 +100,7 @@ func PlainGuard(allow bool, next http.Handler) http.Handler {
 			if local != nil && !EncryptedLink(local) {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.WriteHeader(http.StatusForbidden)
-				if web.LanguageFromRequest(r) == "vi" {
-					_, _ = w.Write([]byte("syncem: kết nối HTTP thường không được mã hoá nên bị chặn. Hãy mở bằng địa chỉ HTTPS (tên miền, relay) hoặc qua Tailscale.\n"))
-				} else {
-					_, _ = w.Write([]byte("syncem: plain HTTP is refused here because it is not encrypted. Use an HTTPS address or Tailscale.\n"))
-				}
+				_, _ = w.Write([]byte(web.T(web.LanguageFromRequest(r), "errors.plainHTTP") + "\n"))
 				return
 			}
 		}
