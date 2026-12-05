@@ -15,6 +15,7 @@ import (
 
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/tailnet"
 )
 
 // Roles a node can have.
@@ -129,14 +130,17 @@ func (s Settings) Hosts() []string {
 // Addresses lists the ways to reach this node, in the order clients should
 // prefer. funnel marks the Tailscale URL as open to the Internet; relayVia is
 // the relay server the pairing code points at.
-func Addresses(s Settings, tailscaleURL string, funnel bool, relayVia string) []policy.Addr {
+func Addresses(s Settings, ts tailnet.Serve, relayVia string) []policy.Addr {
 	out := []policy.Addr{}
-	if tailscaleURL != "" {
+	if ts.URL != "" {
 		kind := "tailscale"
-		if funnel {
+		if ts.Funnel {
 			kind = "funnel"
 		}
-		out = append(out, policy.Addr{URL: tailscaleURL, Kind: kind})
+		out = append(out, policy.Addr{URL: ts.URL, Kind: kind})
+	}
+	if ts.Private != "" {
+		out = append(out, policy.Addr{URL: ts.Private, Kind: "tailscale"})
 	}
 	if s.Domain != "" {
 		out = append(out, policy.Addr{URL: "https://" + s.Domain, Kind: "domain"})

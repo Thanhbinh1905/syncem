@@ -37,7 +37,7 @@ func TestMatchPrefersFunnel(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &sc); err != nil {
 		t.Fatal(err)
 	}
-	want := Serve{URL: "https://pc.ts.net:8443", Funnel: true}
+	want := Serve{URL: "https://pc.ts.net:8443", Funnel: true, Private: "https://pc.ts.net"}
 	for range 20 {
 		if got := match(sc, "pc.ts.net", "5000"); got != want {
 			t.Fatalf("got %+v, want %+v", got, want)
@@ -77,5 +77,20 @@ func TestFunnelPort(t *testing.T) {
 		if got := match(sc, "pc.ts.net", "5000").FunnelPort; got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+func TestMatchKeepsPrivateBesideFunnel(t *testing.T) {
+	var sc serveConfig
+	raw := `{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},"Web":{
+	"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"},"/x":{"Proxy":"http://127.0.0.1:1"}}},
+	"pc.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}},
+	"AllowFunnel":{"pc.ts.net:8443":true}}`
+	if err := json.Unmarshal([]byte(raw), &sc); err != nil {
+		t.Fatal(err)
+	}
+	want := Serve{URL: "https://pc.ts.net:8443", Funnel: true, Private: "https://pc.ts.net"}
+	if got := match(sc, "pc.ts.net", "5000"); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }

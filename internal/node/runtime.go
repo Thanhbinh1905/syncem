@@ -113,7 +113,7 @@ func (r *Runtime) Addresses() []policy.Addr {
 	if p, err := relay.ParsePairing(s.RelayCode); err == nil {
 		via = p.Addr
 	}
-	return cluster.Addresses(s, ts.URL, ts.Funnel, via)
+	return cluster.Addresses(s, ts, via)
 }
 
 // Update checks, saves and applies new settings.

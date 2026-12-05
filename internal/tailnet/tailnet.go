@@ -38,7 +38,6 @@ type serveConfig struct {
 	Foreground  map[string]serveConfig `json:"Foreground"` // `tailscale serve` sessions running in a terminal
 }
 
-// flat merges the foreground sessions into the background config.
 func (sc serveConfig) flat() serveConfig {
 	out := serveConfig{TCP: maps.Clone(sc.TCP), Web: maps.Clone(sc.Web), AllowFunnel: maps.Clone(sc.AllowFunnel)}
 	if out.TCP == nil {
@@ -63,6 +62,9 @@ func (sc serveConfig) flat() serveConfig {
 type Serve struct {
 	URL    string // https://<node>.<tailnet>.ts.net[:port], or "" when nothing is served
 	Funnel bool   // the URL is open to the Internet, not only the tailnet
+	// Private is a tailnet-only URL for the same port when URL is a Funnel on
+	// another port, so tailnet devices keep a route while public DNS settles.
+	Private string
 	// FunnelPort is where Funnel can publish syncem alone: the served port when
 	// it holds only syncem and Funnel supports it, otherwise a free Funnel port.
 	// "" when there is none.
@@ -107,6 +109,7 @@ func match(sc serveConfig, dns, port string) Serve {
 	sc = sc.flat()
 	var best Serve
 	bestPort := 0
+	private, privatePort := "", 0
 	alone := map[string]bool{} // supported Funnel ports that serve syncem and nothing else
 	for hostport, site := range sc.Web {
 		host, p, err := net.SplitHostPort(hostport)
@@ -125,16 +128,23 @@ func match(sc serveConfig, dns, port string) Serve {
 			alone[p] = true
 		}
 		funnel := sc.AllowFunnel[hostport]
-		if best.URL != "" && (best.Funnel && !funnel || best.Funnel == funnel && bestPort < n) {
-			continue
-		}
 		u := "https://" + host
 		if p != "443" {
 			u += ":" + p
 		}
+		if !funnel && (private == "" || n < privatePort) {
+			private, privatePort = u, n
+		}
+		if best.URL != "" && (best.Funnel && !funnel || best.Funnel == funnel && bestPort < n) {
+			continue
+		}
 		best, bestPort = Serve{URL: u, Funnel: funnel}, n
 	}
-	if best.URL == "" || best.Funnel {
+	if best.Funnel {
+		best.Private = private
+		return best
+	}
+	if best.URL == "" {
 		return best
 	}
 	if served := strconv.Itoa(bestPort); alone[served] {

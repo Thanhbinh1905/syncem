@@ -978,7 +978,7 @@ function tailscaleBody(a, name) {
     <h3>Mở ra Internet bằng Funnel</h3>
     <p class="hint">Người không dùng Tailscale cũng vào được. Máy chủ Funnel chỉ chuyển tiếp dữ liệu đã mã hoá, Tailscale trên ${esc(name)} giải mã rồi chuyển cho syncem.</p>
     ${!a.funnel_port ? `<div class="warn-note">Funnel chỉ dùng cổng 443, 8443 hoặc 10000, và cả ba đều đang có dịch vụ khác. Giải phóng một cổng để mở riêng syncem, vì Funnel công khai mọi đường dẫn trên cổng đó.</div>`
-      : `${a.funnel_port === httpsPort(a.tailscale) ? "" : `<p class="hint">Lệnh mở cổng ${esc(a.funnel_port)} riêng cho syncem: Funnel công khai mọi đường dẫn trên một cổng, và chỉ dùng cổng 443, 8443 hoặc 10000.</p>`}
+      : `<p class="hint">Funnel công khai mọi đường dẫn trên một cổng và chỉ dùng cổng 443, 8443 hoặc 10000. ${a.funnel_port === httpsPort(a.tailscale) ? `Cổng ${esc(a.funnel_port)} hiện chỉ phục vụ syncem, kiểm tra lại bằng <code>tailscale serve status</code> trước khi chạy.` : `Lệnh mở cổng ${esc(a.funnel_port)} riêng cho syncem.`}</p>
     ${copyBox(onCmd(a.funnel_port, port), "lệnh bật Funnel")}`}
     <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang tự cập nhật khi syncem nhận ra thay đổi.</p>`;
 }
@@ -1000,16 +1000,26 @@ async function pageAccess(view) {
   if (!view.isConnected) return;
   const s = a.settings;
   const st = a.status;
-  const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
-  const domainBadge = s.domain ? (st.tls_error ? '<span class="badge warn">lỗi</span>' : st.tls_addr ? '<span class="badge ok">đang chạy</span>' : "") : '<span class="badge">chưa bật</span>';
-  const relayBadge = s.relay_host ? (st.relay_up ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge warn">chưa kết nối</span>') : '<span class="badge">chưa bật</span>';
   const advancedOn = [s.domain && "tên miền", s.relay_host && "relay", (s.extra || []).length && "địa chỉ khác"].filter(Boolean);
   const advancedWarn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
+  // The live status parts, refreshed by the poll without touching the form.
+  const live = (st) => {
+    const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
+    const warn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
+    return {
+      "adv-badge": warn ? '<span class="badge warn">cần xem</span>' : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
+      "domain-badge": s.domain ? (st.tls_error ? '<span class="badge warn">lỗi</span>' : st.tls_addr ? '<span class="badge ok">đang chạy</span>' : "") : '<span class="badge">chưa bật</span>',
+      "relay-badge": s.relay_host ? (st.relay_up ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge warn">chưa kết nối</span>') : '<span class="badge">chưa bật</span>',
+      "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc("Không mở được cổng: " + st.tls_error) : hasCert(s.domain) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên."}</p>` : "",
+      "relay-state": s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên.") : esc(st.relay_error || "Đang kết nối...")}</p>` : "",
+    };
+  };
+  const L = live(st);
   view.innerHTML = `
     <form id="access">
       <section class="section card">
         ${head("globe", `Truy cập ${esc(s.name)}`)}
-        <p class="lead">Các cách để thiết bị khác tới được ${esc(s.name)}. Thiết bị tự chọn đường nhanh nhất đang dùng được. Tailscale, tên miền riêng và relay đều mã hoá.</p>
+        <p class="lead">Các cách để thiết bị khác tới được ${esc(s.name)}. Trình duyệt đo các địa chỉ và chuyển sang địa chỉ nhanh hơn hẳn. Tailscale, tên miền riêng và relay đều mã hoá.</p>
         <label class="f"><span>tên máy</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
       </section>
 
@@ -1021,23 +1031,23 @@ async function pageAccess(view) {
       ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, s.name)}</div>` })}
 
       ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: "Nâng cao",
-        meta: advancedWarn ? '<span class="badge warn">cần xem</span>' : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
+        meta: `<span id="adv-badge">${L["adv-badge"]}</span>`,
         open: !!advancedWarn, body: `
         <div class="sub">
-          <h3><span class="ico small">${svg("link")}</span><span class="grow">Tên miền riêng</span>${domainBadge}</h3>
+          <h3><span class="ico small">${svg("link")}</span><span class="grow">Tên miền riêng</span><span id="domain-badge">${L["domain-badge"]}</span></h3>
           <p class="hint">Trỏ DNS của tên miền về IP công khai của ${esc(s.name)} và mở cổng trên router. syncem tự xin chứng chỉ Let's Encrypt (TLS-ALPN-01), nên cổng 443 từ Internet phải tới được cổng HTTPS dưới đây.</p>
           <div class="cols">
             <label class="f"><span>tên miền</span><input name="domain" value="${esc(s.domain || "")}" placeholder="files.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
             <label class="f"><span>cổng HTTPS trên ${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
           </div>
-          ${s.domain ? `<p class="hint">${st.tls_error ? esc("Không mở được cổng: " + st.tls_error) : hasCert(s.domain) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên."}</p>` : ""}
+          <div id="domain-state">${L["domain-state"]}</div>
         </div>
         <div class="sub">
-          <h3><span class="ico small">${svg("server")}</span><span class="grow">Relay</span>${relayBadge}</h3>
+          <h3><span class="ico small">${svg("server")}</span><span class="grow">Relay</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
           <p class="hint">Khi ${esc(s.name)} không mở được cổng ra Internet. Chạy <code>syncem relay</code> trên một VPS để lấy pairing code, rồi trỏ DNS của tên miền dưới đây về IP của VPS. Relay chỉ đọc tên miền để định tuyến, chuyển tiếp TLS mà không giải mã.</p>
           <label class="f"><span>pairing code</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <label class="f"><span>tên miền trỏ về VPS</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          ${s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên.") : esc(st.relay_error || "Đang kết nối...")}</p>` : ""}
+          <div id="relay-state">${L["relay-state"]}</div>
         </div>
         <div class="sub">
           <h3><span class="ico small">${svg("pin")}</span><span class="grow">Địa chỉ khác</span></h3>
@@ -1066,7 +1076,7 @@ async function pageAccess(view) {
     });
   };
   bindCopy(view);
-  const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs]);
+  const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs, x.status]);
   let last = key(a);
   D.addrs = a.addrs;
   let shown = a.addrs;
@@ -1078,6 +1088,7 @@ async function pageAccess(view) {
     if (!b || mine !== seq || gen !== view.gen || !view.isConnected || key(b) === last) return;
     last = key(b);
     D.addrs = b.addrs;
+    for (const [id, html] of Object.entries(live(b.status))) $(`#${id}`, view).innerHTML = html;
     $("#ts-badge", view).innerHTML = tsBadge(b);
     $("#ts-body", view).innerHTML = tailscaleBody(b, s.name);
     bindCopy($("#ts-body", view));
