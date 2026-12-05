@@ -564,14 +564,15 @@ func (h *Handler) removeNode(_ http.ResponseWriter, r *http.Request) (any, error
 func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
 	ts := h.rt.Tailscale()
 	return map[string]any{
-		"settings":  h.rt.Settings(),
-		"status":    h.rt.Status(),
-		"addrs":     h.rt.Addresses(),
-		"tailscale": ts.URL,
-		"funnel":    ts.Funnel,
-		"port":      h.rt.Port(),
-		"node":      h.a.NodeID(),
-		"control":   h.ctrl() != nil,
+		"settings":    h.rt.Settings(),
+		"status":      h.rt.Status(),
+		"addrs":       h.rt.Addresses(),
+		"tailscale":   ts.URL,
+		"funnel":      ts.Funnel,
+		"funnel_port": ts.FunnelPort,
+		"port":        h.rt.Port(),
+		"node":        h.a.NodeID(),
+		"control":     h.ctrl() != nil,
 	}, nil
 }
 

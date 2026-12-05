@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,13 @@ type serveConfig struct {
 type Serve struct {
 	URL    string // https://<node>.<tailnet>.ts.net[:port], or "" when nothing is served
 	Funnel bool   // the URL is open to the Internet, not only the tailnet
+	// FunnelPort is where Funnel can publish syncem alone: the served port when
+	// it holds only syncem and Funnel supports it, otherwise a free Funnel port.
+	// "" when there is none.
+	FunnelPort string
 }
+
+var funnelPorts = []string{"443", "8443", "10000"}
 
 // Detect reads `tailscale serve status` for a served name whose root proxies to
 // the local port.
@@ -67,7 +74,7 @@ func Detect(ctx context.Context, port string) Serve {
 // stable between polls.
 func match(sc serveConfig, dns, port string) Serve {
 	var best Serve
-	bestPort := 0
+	bestPort, bestOnly := 0, false
 	for hostport, site := range sc.Web {
 		host, p, err := net.SplitHostPort(hostport)
 		if err != nil || !strings.EqualFold(host, dns) || !sc.TCP[p].HTTPS {
@@ -89,7 +96,21 @@ func match(sc serveConfig, dns, port string) Serve {
 		if p != "443" {
 			u += ":" + p
 		}
-		best, bestPort = Serve{URL: u, Funnel: funnel}, n
+		best, bestPort, bestOnly = Serve{URL: u, Funnel: funnel}, n, len(site.Handlers) == 1
+	}
+	if best.URL == "" || best.Funnel {
+		return best
+	}
+	served := strconv.Itoa(bestPort)
+	if bestOnly && slices.Contains(funnelPorts, served) {
+		best.FunnelPort = served
+		return best
+	}
+	for _, p := range funnelPorts {
+		if _, used := sc.TCP[p]; !used {
+			best.FunnelPort = p
+			break
+		}
 	}
 	return best
 }

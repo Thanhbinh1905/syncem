@@ -39,7 +39,6 @@
   border: 2px solid var(--coral); border-radius: 50% 45% 55% 48% / 55% 48% 52% 45%;
 }
 
-/* Account: who you are, then what you can do */
 .hero { display: flex; align-items: center; gap: 16px; }
 .hero-main { min-width: 0; }
 .hero h2 { margin-bottom: 2px; }
@@ -281,7 +280,8 @@
 .mbox.ghost { place-items: center; justify-items: center; gap: 6px; color: var(--ink-2); background: transparent; border-style: dashed; box-shadow: none; min-height: 96px; }
 .mbox-top { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 2px; }
 .mbox-top .dot { margin-right: 2px; }
-.mbox-role { display: none; flex: 1; margin: 0 8px; color: var(--muted); font-size: 15px; white-space: nowrap; }
+.mbox-role { display: none; flex: 1; min-width: 0; margin: 0 8px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 15px; white-space: nowrap; }
+.mbox-top .ico, .mbox-top .dot { flex: none; }
 .mbox-name { font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; }
 .mbox-sub { color: var(--muted); font-size: 15px; line-height: 1.25; }
 .mbox-routes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }

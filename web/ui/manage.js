@@ -791,7 +791,7 @@ async function pageMachines(view) {
   let observer;
   const draw = async () => {
     const { nodes } = await call("GET", "/api/admin/nodes");
-    const sig = JSON.stringify(nodes);
+    const sig = JSON.stringify(nodes.map((n) => (n.online ? { ...n, last_seen: 0 } : n)));
     if (sig === last || !view.isConnected) return;
     last = sig;
     const host = nodes.find((n) => n.id === D.control_node);
@@ -947,11 +947,7 @@ function joinSheet() {
 /* ---------- access ---------- */
 
 const httpsPort = (url) => { try { return new URL(url).port || "443"; } catch { return "443"; } };
-const FUNNEL_PORTS = ["443", "8443", "10000"];
-const onCmd = (url, port) => {
-  const p = FUNNEL_PORTS.includes(httpsPort(url)) ? httpsPort(url) : "8443";
-  return `tailscale funnel --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
-};
+const onCmd = (p, port) => `tailscale funnel --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
 const offCmd = (url, port) => {
   const p = httpsPort(url);
   return `tailscale funnel --https=${p} off && tailscale serve --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
@@ -976,8 +972,10 @@ function tailscaleBody(a, name) {
   return `
     <p class="lead">Thiết bị cùng tailnet vào được qua <code>${esc(a.tailscale)}</code>.</p>
     <h3>Mở ra Internet bằng Funnel</h3>
-    <p class="hint">Người không dùng Tailscale cũng vào được. Máy chủ Funnel chỉ chuyển tiếp dữ liệu đã mã hoá, Tailscale trên ${esc(name)} giải mã rồi chuyển cho syncem.${FUNNEL_PORTS.includes(httpsPort(a.tailscale)) ? "" : ` Funnel chỉ dùng cổng 443, 8443 hoặc 10000, nên lệnh mở thêm cổng 8443 thay cho cổng ${httpsPort(a.tailscale)}.`}</p>
-    ${copyBox(onCmd(a.tailscale, port), "lệnh bật Funnel")}
+    <p class="hint">Người không dùng Tailscale cũng vào được. Máy chủ Funnel chỉ chuyển tiếp dữ liệu đã mã hoá, Tailscale trên ${esc(name)} giải mã rồi chuyển cho syncem.</p>
+    ${!a.funnel_port ? `<div class="warn-note">Funnel chỉ dùng cổng 443, 8443 hoặc 10000, và cả ba đều đang có dịch vụ khác. Giải phóng một cổng để mở riêng syncem, vì Funnel công khai mọi đường dẫn trên cổng đó.</div>`
+      : `${a.funnel_port === httpsPort(a.tailscale) ? "" : `<p class="hint">Lệnh mở cổng ${esc(a.funnel_port)} riêng cho syncem: Funnel công khai mọi đường dẫn trên một cổng, và chỉ dùng cổng 443, 8443 hoặc 10000.</p>`}
+    ${copyBox(onCmd(a.funnel_port, port), "lệnh bật Funnel")}`}
     <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang tự cập nhật khi syncem nhận ra thay đổi.</p>`;
 }
 
@@ -1006,7 +1004,7 @@ async function pageAccess(view) {
     <form id="access">
       <section class="section card">
         ${head("globe", `Truy cập ${esc(s.name)}`)}
-        <p class="lead">Các cách để thiết bị khác tới được ${esc(s.name)}. Thiết bị tự chọn đường nhanh nhất đang dùng được, mọi đường ra Internet đều mã hoá.</p>
+        <p class="lead">Các cách để thiết bị khác tới được ${esc(s.name)}. Thiết bị tự chọn đường nhanh nhất đang dùng được. Tailscale, tên miền riêng và relay đều mã hoá.</p>
         <label class="f"><span>tên máy</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
       </section>
 
@@ -1065,9 +1063,12 @@ async function pageAccess(view) {
   bindCopy(view);
   const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.addrs]);
   let last = key(a);
+  D.addrs = a.addrs;
+  let seq = 0;
   view.poll = setInterval(async () => {
+    const mine = ++seq;
     const b = await call("GET", "/api/node/access").catch(() => null);
-    if (!b || !view.isConnected || key(b) === last) return;
+    if (!b || mine !== seq || !view.isConnected || key(b) === last) return;
     last = key(b);
     D.addrs = b.addrs;
     $("#ts-badge", view).innerHTML = tsBadge(b);
