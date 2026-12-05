@@ -97,7 +97,7 @@ if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<CONF
 # syncem settings. After editing, apply with: $RESTART
 
-# Login for the web page and for \`syncem login\`
+# Login for the web page and for \`syncem login\`. A new password signs out every device.
 SYNCEM_USER=$RUN_USER
 SYNCEM_PASSWORD=$pass
 

@@ -40,7 +40,7 @@ With `--system` the file is `/etc/syncem/syncem.env` and the restart is `sudo sy
 | `SYNCEM_ADDR` | Listen address, e.g. `:5000` |
 | `SYNCEM_PUBLIC_URL` | HTTPS address phones are sent to (see below) |
 
-A new password does not sign out devices that are already logged in. To sign everyone out, also delete `~/.local/state/syncem/secret` (`/var/lib/syncem/secret` with `--system`) before restarting.
+Changing the password signs out every device, including the CLI (run `syncem login` again).
 
 ## HTTPS with Tailscale
 

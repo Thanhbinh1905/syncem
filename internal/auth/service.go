@@ -3,6 +3,8 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -38,9 +40,22 @@ type Service struct {
 	throttle       *throttle
 }
 
-// NewService takes the single account and the token signer.
-func NewService(user, password string, signer *Signer, now func() time.Time) *Service {
-	return &Service{user: user, password: password, signer: signer, throttle: newThrottle(now)}
+// NewService takes the single account and the server secret. Tokens are signed
+// with a key derived from the secret and the credentials, so changing the user
+// name or password signs out every browser and revokes every CLI token.
+func NewService(user, password string, secret []byte, now func() time.Time) *Service {
+	return &Service{
+		user:     user,
+		password: password,
+		signer:   NewSigner(signingKey(secret, user, password), now),
+		throttle: newThrottle(now),
+	}
+}
+
+func signingKey(secret []byte, user, password string) []byte {
+	m := hmac.New(sha256.New, secret)
+	m.Write([]byte("syncem token key\x00" + user + "\x00" + password))
+	return m.Sum(nil)
 }
 
 // Enabled reports whether login is required.

@@ -35,7 +35,7 @@ func newApp(t *testing.T) (*cli.App, string) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	now := time.Now
-	svc := auth.NewService("u", "pw", auth.NewSigner([]byte(strings.Repeat("k", 32)), now), now)
+	svc := auth.NewService("u", "pw", []byte(strings.Repeat("k", 32)), now)
 	ts := httptest.NewServer(server.New(log, auth.NewHandler(svc, pages, log, now), files.NewHandler(files.NewService(root), pages, log, "", true), pages))
 	t.Cleanup(ts.Close)
 	app := &cli.App{

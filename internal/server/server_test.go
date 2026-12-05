@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -32,7 +33,7 @@ func newServer(t *testing.T) (*httptest.Server, string) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	now := time.Now
-	svc := auth.NewService("u", "pw", auth.NewSigner([]byte(strings.Repeat("k", 32)), now), now)
+	svc := auth.NewService("u", "pw", []byte(strings.Repeat("k", 32)), now)
 	h := server.New(log, auth.NewHandler(svc, pages, log, now), files.NewHandler(files.NewService(root), pages, log, "", true), pages)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
@@ -151,5 +152,55 @@ func TestAuth(t *testing.T) {
 	res, _ = noRedirect.PostForm(ts.URL+"/login", url.Values{"user": {"u"}, "password": {"pw"}})
 	if res.StatusCode != 429 {
 		t.Errorf("after 5 failures: %d, want 429", res.StatusCode)
+	}
+}
+
+func TestPasswordChangeSignsEveryoneOut(t *testing.T) {
+	secret := []byte(strings.Repeat("k", 32))
+	pages, err := web.NewPages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	build := func(password string) *httptest.Server {
+		root, err := os.OpenRoot(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { root.Close() })
+		svc := auth.NewService("u", password, secret, time.Now)
+		ts := httptest.NewServer(server.New(log, auth.NewHandler(svc, pages, log, time.Now), files.NewHandler(files.NewService(root), pages, log, "", true), pages))
+		t.Cleanup(ts.Close)
+		return ts
+	}
+
+	before := build("old-password")
+	req, _ := http.NewRequest("POST", before.URL+"/api/token", nil)
+	req.SetBasicAuth("u", "old-password")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("token: %v %v", err, res.StatusCode)
+	}
+	var body struct{ Token string }
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+
+	check := func(ts *httptest.Server) int {
+		req, _ := http.NewRequest("GET", ts.URL+"/?json", nil)
+		req.Header.Set("Authorization", "Bearer "+body.Token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if got := check(build("old-password")); got != 200 {
+		t.Errorf("same password after restart: %d, want 200", got)
+	}
+	if got := check(build("new-password")); got != 401 {
+		t.Errorf("token issued before the password change: %d, want 401", got)
 	}
 }

@@ -113,7 +113,7 @@ func serve(ctx context.Context, args []string) error {
 		log.Warn("login is disabled: anyone who can reach the port can read and write files")
 	}
 	now := time.Now
-	authSvc := auth.NewService(user, password, auth.NewSigner(secret, now), now)
+	authSvc := auth.NewService(user, password, secret, now)
 	login := auth.NewHandler(authSvc, pages, log, now)
 	fh := files.NewHandler(files.NewService(root), pages, log, cfg.PublicURL, authSvc.Enabled())
 
@@ -141,8 +141,8 @@ func serve(ctx context.Context, args []string) error {
 	return nil
 }
 
-// loadOrCreateSecret keeps the token signing key across restarts. Deleting the
-// file signs everyone out and revokes every CLI token.
+// loadOrCreateSecret keeps the token signing secret across restarts. Deleting
+// the file, like changing the password, signs everyone out and revokes every CLI token.
 func loadOrCreateSecret(path string) ([]byte, error) {
 	b, err := os.ReadFile(path)
 	if err == nil && len(strings.TrimSpace(string(b))) >= 32 {
