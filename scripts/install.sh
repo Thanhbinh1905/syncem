@@ -6,8 +6,8 @@
 # --user      user service (no root): binary in ~/.local/bin, config in ~/.config/syncem
 # --system    system service (root): binary in /usr/local/bin, config in /etc/syncem
 # --binary F  install file F instead of downloading the latest release
-# --root DIR  folder to share (default ~/syncem)
-# --port N    listen port (default 5000)
+# --root DIR  folder to share (default ~/syncem); also changes an existing install
+# --port N    listen port (default 5000); also changes an existing install
 # --no-service  install the binary only
 set -eu
 
@@ -15,7 +15,7 @@ REPO="Thanhbinh1905/syncem"
 MODE=""
 BINARY=""
 SHARE=""
-PORT=5000
+PORT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,7 +49,10 @@ else
   CONF_DIR=$HOME/.config/syncem
   ENV_FILE=$CONF_DIR/server.env
 fi
-[ -n "$SHARE" ] || SHARE="$RUN_HOME/syncem"
+if [ -n "$SHARE" ]; then
+  mkdir -p "$SHARE"
+  SHARE=$(cd "$SHARE" && pwd)
+fi
 
 # 1. Binary
 mkdir -p "$BIN_DIR"
@@ -73,6 +76,16 @@ say "installed: $BIN_DIR/syncem ($("$BIN_DIR/syncem" version))"
 [ "$MODE" = none ] && exit 0
 
 # 2. Config: keep an existing one, otherwise generate a password.
+# set_var KEY VALUE replaces or appends one line, keeping the file owner-only.
+set_var() {
+  tmp_env=$(mktemp "$CONF_DIR/.env.XXXXXX")
+  grep -v "^$1=" "$ENV_FILE" > "$tmp_env" || true
+  printf '%s=%s\n' "$1" "$2" >> "$tmp_env"
+  chmod 600 "$tmp_env"
+  mv "$tmp_env" "$ENV_FILE"
+}
+get_var() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+
 mkdir -p "$CONF_DIR"
 if [ ! -f "$ENV_FILE" ]; then
   pass=$(od -An -N18 -tx1 /dev/urandom | tr -d ' \n')
@@ -80,17 +93,20 @@ if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<CONF
 SYNCEM_USER=$RUN_USER
 SYNCEM_PASSWORD=$pass
-SYNCEM_ROOT=$SHARE
-SYNCEM_ADDR=:$PORT
+SYNCEM_ROOT=${SHARE:-$RUN_HOME/syncem}
+SYNCEM_ADDR=:${PORT:-5000}
 # HTTPS URL tailnet browsers are sent to, e.g. https://host.tailnet.ts.net
 SYNCEM_PUBLIC_URL=
 CONF
   umask 022
   say "config: $ENV_FILE (password generated)"
 else
-  say "config: $ENV_FILE (kept)"
+  [ -z "$SHARE" ] || set_var SYNCEM_ROOT "$SHARE"
+  [ -z "$PORT" ] || set_var SYNCEM_ADDR ":$PORT"
+  say "config: $ENV_FILE (kept${SHARE:+, root updated}${PORT:+, port updated})"
 fi
-SHARE=$(sed -n 's/^SYNCEM_ROOT=//p' "$ENV_FILE")
+SHARE=$(get_var SYNCEM_ROOT)
+PORT=$(get_var SYNCEM_ADDR | sed 's/.*://')
 mkdir -p "$SHARE"
 [ "$MODE" = system ] && chown "$RUN_USER" "$SHARE" "$ENV_FILE" && chmod 600 "$ENV_FILE"
 
@@ -121,8 +137,8 @@ fi
 
 # 4. Log the CLI in on this machine.
 sleep 1
-pass=$(sed -n 's/^SYNCEM_PASSWORD=//p' "$ENV_FILE")
-user=$(sed -n 's/^SYNCEM_USER=//p' "$ENV_FILE")
+pass=$(get_var SYNCEM_PASSWORD)
+user=$(get_var SYNCEM_USER)
 if printf '%s\n' "$pass" | $LOGIN_AS "$BIN_DIR/syncem" login "http://127.0.0.1:$PORT" --user "$user" --password-stdin >/dev/null; then
   say "cli: logged in as $user"
 else

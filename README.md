@@ -15,7 +15,7 @@ Linux or macOS, as a user service (no root):
 curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user
 ```
 
-It installs `~/.local/bin/syncem`, shares `~/syncem`, writes a generated password to `~/.config/syncem/server.env`, starts a systemd user service on port 5000 and logs the CLI in. Use `--system` (with sudo) for a system service, `--root DIR` and `--port N` to change the defaults, or `--no-service` for the binary alone. Release archives are on the [releases page](https://github.com/Thanhbinh1905/syncem/releases).
+It installs `~/.local/bin/syncem`, shares `~/syncem`, writes a generated password to `~/.config/syncem/server.env`, starts a systemd user service on port 5000 and logs the CLI in. Use `--system` (with sudo) for a system service, `--root DIR` and `--port N` to choose the shared folder and port (rerunning with them changes an existing install), or `--no-service` for the binary alone. Release archives are on the [releases page](https://github.com/Thanhbinh1905/syncem/releases).
 
 With Docker:
 
