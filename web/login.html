@@ -15,8 +15,8 @@
   <style>
     :root {
       --paper: #fbf8ef; --rule: #d3e0ef; --margin-line: #f3b0aa; --card: #fffdf7;
-      --ink: #2b2f3a; --ink-2: #5a6170; --ink-3: #7a7f8b; --ink-4: #9aa4b5;
-      --coral: #ff5a4e; --blue: #2f7de1; --marker: rgba(255, 225, 77, .55); --tape: rgba(169, 198, 232, .75);
+      --ink: #2b2f3a; --ink-2: #5a6170; --ink-3: #6a7080; --ink-4: #9aa4b5;
+      --coral: #ff5a4e; --coral-ink: #c4352a; --blue: #2f7de1; --marker: rgba(255, 225, 77, .55); --tape: rgba(169, 198, 232, .75);
       --ml: 40px;
     }
     * { box-sizing: border-box; }
@@ -93,7 +93,7 @@
 
     .go {
       margin-top: 6px; height: 56px; font: inherit; font-size: 24px; color: #fff;
-      background: var(--coral); border: 2.5px solid var(--ink);
+      background: var(--coral-ink); border: 2.5px solid var(--ink);
       border-radius: 15px 225px 15px 255px / 255px 15px 225px 15px;
       box-shadow: 4px 4px 0 var(--ink); cursor: pointer;
       display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -110,7 +110,7 @@
       border-radius: 2px 6px 3px 5px; box-shadow: 2px 3px 0 rgba(43, 47, 58, .12);
       transform: rotate(.8deg);
     }
-    .foot { margin: 26px 0 0; font-size: 16px; color: var(--ink-4); transform: rotate(-1deg); }
+    .foot { margin: 26px 0 0; font-size: 16px; color: var(--ink-3); transform: rotate(-1deg); }
 
     @keyframes draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
     @keyframes float { 0%, 100% { transform: translate(0, 0) rotate(-8deg); } 50% { transform: translate(4px, -6px) rotate(-4deg); } }
