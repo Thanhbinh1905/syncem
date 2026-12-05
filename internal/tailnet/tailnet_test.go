@@ -66,7 +66,8 @@ func TestFunnelPort(t *testing.T) {
 		"another port holds only syncem": {`{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true},"10000":{"HTTPS":true}},"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"},"/x":{"Proxy":"http://127.0.0.1:1"}}},"pc.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}}}`, "8443"},
 		"foreground session holds a port": {`{"TCP":{"443":{"HTTPS":true}},"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"},"/x":{"Proxy":"http://127.0.0.1:1"}}}},
 			"Foreground":{"abc":{"TCP":{"8443":{"HTTPS":true}},"Web":{"pc.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9000"}}}}}}}`, "10000"},
-		"no free Funnel port": {`{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true},"10000":{"HTTPS":true}},"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"},"/x":{"Proxy":"http://127.0.0.1:1"}}}}}`, ""},
+		"foreground session serves syncem": {`{"Foreground":{"abc":{"TCP":{"443":{"HTTPS":true}},"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}}}}}`, "8443"},
+		"no free Funnel port":              {`{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true},"10000":{"HTTPS":true}},"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"},"/x":{"Proxy":"http://127.0.0.1:1"}}}}}`, ""},
 	}
 	for name, c := range cases {
 		var sc serveConfig

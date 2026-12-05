@@ -10,6 +10,8 @@ services:
     ports:
       # Plain HTTP stays on this host; reach it from elsewhere through Tailscale Serve,
       # a custom domain (publish its HTTPS port too) or a relay.
+      # Upgrading a deployment that used port 5000: keep "127.0.0.1:5000:7460", or
+      # point Tailscale Serve and proxies at 7460.
       - "127.0.0.1:7460:7460"
     environment:
       # Inside Docker every connection comes from the bridge, not loopback.

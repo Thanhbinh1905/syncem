@@ -795,7 +795,7 @@ async function pageMachines(view) {
   let observer;
   const draw = async () => {
     const { nodes } = await call("GET", "/api/admin/nodes");
-    const sig = JSON.stringify(nodes.map((n) => (n.online ? { ...n, last_seen: 0 } : n)));
+    const sig = JSON.stringify(nodes.map((n) => (n.online ? { ...n, last_seen: 0 } : { ...n, ago: fmtAgo(n.last_seen) })));
     if (sig === last || !view.isConnected) return;
     last = sig;
     const host = nodes.find((n) => n.id === D.control_node);
@@ -899,7 +899,7 @@ function relaySheet(r) {
     ${r.via ? copyRow("địa chỉ relay", r.via) : '<p class="hint">Máy chạy bản cũ chưa báo địa chỉ relay.</p>'}
     <p class="kv">máy dùng relay này</p>
     ${r.users.map((u) => copyRow(`${u.node.name} · ${u.node.online ? "đang bật" : "tắt"}`, u.url)).join("")}
-    <p class="hint">DNS của các tên miền trên trỏ về relay này.</p>
+    <p class="hint">DNS của các tên miền trên cần trỏ về relay này.</p>
     <div class="sheet-buttons"><button type="button" class="btn" data-cancel>Xong</button></div>`, { wide: true });
 }
 
@@ -1069,6 +1069,7 @@ async function pageAccess(view) {
   const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs]);
   let last = key(a);
   D.addrs = a.addrs;
+  let shown = a.addrs;
   const gen = view.gen;
   let seq = 0;
   view.poll = setInterval(async () => {
@@ -1079,10 +1080,13 @@ async function pageAccess(view) {
     D.addrs = b.addrs;
     $("#ts-badge", view).innerHTML = tsBadge(b);
     $("#ts-body", view).innerHTML = tailscaleBody(b, s.name);
-    $("#addr-count", view).innerHTML = count(b.addrs.length);
-    $("#addrs", view).innerHTML = addrRows(b.addrs);
     bindCopy($("#ts-body", view));
-    bindCopy($("#addrs", view));
+    if (JSON.stringify(b.addrs) !== JSON.stringify(shown)) {
+      shown = b.addrs;
+      $("#addr-count", view).innerHTML = count(b.addrs.length);
+      $("#addrs", view).innerHTML = addrRows(b.addrs);
+      bindCopy($("#addrs", view));
+    }
   }, 15000);
   stopTimers.push(() => clearInterval(view.poll));
   $("#check", view).onclick = (e) => busy(e.currentTarget, async () => {

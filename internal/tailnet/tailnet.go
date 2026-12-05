@@ -98,6 +98,12 @@ func Detect(ctx context.Context, port string) Serve {
 // When several do, a Funnel one wins, then the lowest port, so the result is
 // stable between polls.
 func match(sc serveConfig, dns, port string) Serve {
+	fg := map[string]bool{} // ports held by a foreground session, which a background Funnel cannot take over
+	for _, s := range sc.Foreground {
+		for p := range s.flat().TCP {
+			fg[p] = true
+		}
+	}
 	sc = sc.flat()
 	var best Serve
 	bestPort := 0
@@ -115,7 +121,7 @@ func match(sc serveConfig, dns, port string) Serve {
 		if err != nil {
 			continue
 		}
-		if len(site.Handlers) == 1 && slices.Contains(funnelPorts, p) {
+		if len(site.Handlers) == 1 && slices.Contains(funnelPorts, p) && !fg[p] {
 			alone[p] = true
 		}
 		funnel := sc.AllowFunnel[hostport]
