@@ -42,12 +42,14 @@ if [ "$MODE" = system ]; then
   BIN_DIR=/usr/local/bin
   CONF_DIR=/etc/syncem
   ENV_FILE=$CONF_DIR/syncem.env
+  RESTART="sudo systemctl restart syncem"
 else
   RUN_USER=$(id -un)
   RUN_HOME=$HOME
   BIN_DIR=$HOME/.local/bin
   CONF_DIR=$HOME/.config/syncem
   ENV_FILE=$CONF_DIR/server.env
+  RESTART="systemctl --user restart syncem"
 fi
 if [ -n "$SHARE" ]; then
   mkdir -p "$SHARE"
@@ -76,11 +78,13 @@ say "installed: $BIN_DIR/syncem ($("$BIN_DIR/syncem" version))"
 [ "$MODE" = none ] && exit 0
 
 # 2. Config: keep an existing one, otherwise generate a password.
-# set_var KEY VALUE replaces or appends one line, keeping the file owner-only.
+# set_var KEY VALUE replaces the line in place (or appends it), keeping the file owner-only.
 set_var() {
   tmp_env=$(mktemp "$CONF_DIR/.env.XXXXXX")
-  grep -v "^$1=" "$ENV_FILE" > "$tmp_env" || true
-  printf '%s=%s\n' "$1" "$2" >> "$tmp_env"
+  awk -v k="$1" -v v="$2" '
+    index($0, k "=") == 1 { print k "=" v; done = 1; next }
+    { print }
+    END { if (!done) print k "=" v }' "$ENV_FILE" > "$tmp_env"
   chmod 600 "$tmp_env"
   mv "$tmp_env" "$ENV_FILE"
 }
@@ -91,11 +95,19 @@ if [ ! -f "$ENV_FILE" ]; then
   pass=$(od -An -N18 -tx1 /dev/urandom | tr -d ' \n')
   umask 077
   cat > "$ENV_FILE" <<CONF
+# syncem settings. After editing, apply with: $RESTART
+
+# Login for the web page and for \`syncem login\`
 SYNCEM_USER=$RUN_USER
 SYNCEM_PASSWORD=$pass
+
+# Folder to share
 SYNCEM_ROOT=${SHARE:-$RUN_HOME/syncem}
+
+# Listen address
 SYNCEM_ADDR=:${PORT:-5000}
-# HTTPS URL tailnet browsers are sent to, e.g. https://host.tailnet.ts.net
+
+# HTTPS address phones are sent to, e.g. https://host.tailnet.ts.net (empty: off)
 SYNCEM_PUBLIC_URL=
 CONF
   umask 022
@@ -147,3 +159,4 @@ fi
 
 say "sharing: $SHARE"
 say "open: http://$(hostname):$PORT  (user $user, password in $ENV_FILE)"
+say "settings: edit $ENV_FILE, then run: $RESTART"
