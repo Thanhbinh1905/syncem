@@ -15,7 +15,7 @@ It ends with a setup link. Open it on that machine to create the admin account. 
 | Option | Default |
 | --- | --- |
 | `--root DIR` folder to share | `~/syncem` |
-| `--port N` plain HTTP port for this machine and Tailscale | `5000` |
+| `--port N` plain HTTP port for this machine and Tailscale | `7460` |
 | `--join CODE` join an existing system (code from Machines → Add machine) | |
 | `--system` system service instead of a user service (needs sudo) | |
 
@@ -34,7 +34,7 @@ Run the same command again to update. Docker: `docker compose -f deployments/com
 
 The browser measures every address a machine has and moves to one that is clearly faster, unless an upload or download is running; the CLI uses the first address that answers. The ways in from other devices are encrypted:
 
-- **Tailscale**: run `tailscale serve --bg 5000`; syncem notices within a minute. `tailscale funnel --bg 5000` opens the same address to anyone, without a VPS.
+- **Tailscale**: run `tailscale serve --bg 7460`; syncem notices within a minute. Funnel opens it to anyone: it makes every path on its port public, so the Access page gives a command for a port that serves syncem alone.
 - **Your own domain**: point its DNS at the machine, forward the port, and enter it on the Access page. syncem gets a Let's Encrypt certificate.
 - **Relay**: when the machine cannot open a port, run a relay on any VPS and paste its pairing code on the Access page. The relay passes TLS through and cannot read it.
 
@@ -69,7 +69,7 @@ The config file is `~/.config/syncem/server.env` (`/etc/syncem/syncem.env` with 
 | Setting | What it does |
 | --- | --- |
 | `SYNCEM_ROOT` | Folder to share |
-| `SYNCEM_ADDR` | Plain HTTP listen address, default `127.0.0.1:5000` |
+| `SYNCEM_ADDR` | Plain HTTP listen address, default `127.0.0.1:7460` |
 | `SYNCEM_ADVERTISE` | Extra addresses of this machine, comma separated |
 | `SYNCEM_ALLOW_HTTP` | `1` to answer plain HTTP from anywhere, behind your own TLS proxy |
 | `SYNCEM_USER`, `SYNCEM_PASSWORD` | Create the first admin without the setup page (used once) |

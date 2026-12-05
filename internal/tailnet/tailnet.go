@@ -74,7 +74,8 @@ func Detect(ctx context.Context, port string) Serve {
 // stable between polls.
 func match(sc serveConfig, dns, port string) Serve {
 	var best Serve
-	bestPort, bestOnly := 0, false
+	bestPort := 0
+	alone := map[string]bool{} // supported Funnel ports that serve syncem and nothing else
 	for hostport, site := range sc.Web {
 		host, p, err := net.SplitHostPort(hostport)
 		if err != nil || !strings.EqualFold(host, dns) || !sc.TCP[p].HTTPS {
@@ -88,6 +89,9 @@ func match(sc serveConfig, dns, port string) Serve {
 		if err != nil {
 			continue
 		}
+		if len(site.Handlers) == 1 && slices.Contains(funnelPorts, p) {
+			alone[p] = true
+		}
 		funnel := sc.AllowFunnel[hostport]
 		if best.URL != "" && (best.Funnel && !funnel || best.Funnel == funnel && bestPort < n) {
 			continue
@@ -96,15 +100,20 @@ func match(sc serveConfig, dns, port string) Serve {
 		if p != "443" {
 			u += ":" + p
 		}
-		best, bestPort, bestOnly = Serve{URL: u, Funnel: funnel}, n, len(site.Handlers) == 1
+		best, bestPort = Serve{URL: u, Funnel: funnel}, n
 	}
 	if best.URL == "" || best.Funnel {
 		return best
 	}
-	served := strconv.Itoa(bestPort)
-	if bestOnly && slices.Contains(funnelPorts, served) {
+	if served := strconv.Itoa(bestPort); alone[served] {
 		best.FunnelPort = served
 		return best
+	}
+	for _, p := range funnelPorts {
+		if alone[p] {
+			best.FunnelPort = p
+			return best
+		}
 	}
 	for _, p := range funnelPorts {
 		if _, used := sc.TCP[p]; !used {

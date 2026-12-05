@@ -1,5 +1,5 @@
 # docker compose -f deployments/compose.yaml up -d
-# Then open http://127.0.0.1:5000/setup and enter the code from: docker logs syncem
+# Then open http://127.0.0.1:7460/setup and enter the code from: docker logs syncem
 services:
   syncem:
     build:
@@ -10,7 +10,7 @@ services:
     ports:
       # Plain HTTP stays on this host; reach it from elsewhere through Tailscale Serve,
       # a custom domain (publish its HTTPS port too) or a relay.
-      - "127.0.0.1:5000:5000"
+      - "127.0.0.1:7460:7460"
     environment:
       # Inside Docker every connection comes from the bridge, not loopback.
       SYNCEM_ALLOW_HTTP: "1"

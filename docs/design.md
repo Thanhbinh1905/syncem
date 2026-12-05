@@ -98,7 +98,7 @@ Server environment variables, all optional:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SYNCEM_ADDR` | `127.0.0.1:5000` | plain HTTP listener (loopback and Tailscale only) |
+| `SYNCEM_ADDR` | `127.0.0.1:7460` | plain HTTP listener (loopback and Tailscale only) |
 | `SYNCEM_ROOT` | `~/syncem` | the drive |
 | `SYNCEM_STATE_DIR` | `~/.local/state/syncem` | accounts, keys, certificates |
 | `SYNCEM_ALLOW_HTTP` | | `1` accepts plain HTTP from any address |

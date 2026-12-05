@@ -45,7 +45,7 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 	var c Server
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&c.Addr, "addr", env("SYNCEM_ADDR", "127.0.0.1:5000"), "plain HTTP listen address, served to loopback and Tailscale only (SYNCEM_ADDR)")
+	fs.StringVar(&c.Addr, "addr", env("SYNCEM_ADDR", "127.0.0.1:7460"), "plain HTTP listen address, served to loopback and Tailscale only (SYNCEM_ADDR)")
 	fs.StringVar(&c.Root, "root", env("SYNCEM_ROOT", filepath.Join(home, "syncem")), "folder to share (SYNCEM_ROOT)")
 	fs.StringVar(&c.StateDir, "state-dir", env("SYNCEM_STATE_DIR", stateDefault), "accounts, keys and certificates (SYNCEM_STATE_DIR)")
 	fs.BoolVar(&c.AllowHTTP, "allow-http", getenv("SYNCEM_ALLOW_HTTP") == "1", "accept plain HTTP from any address, behind your own TLS proxy (SYNCEM_ALLOW_HTTP=1)")

@@ -913,7 +913,7 @@ function joinSheet() {
     <p class="desc">Máy mới tới máy điều khiển qua các địa chỉ:</p>
     <form>
       ${addrs.map((a) => `<label class="tick"><input type="checkbox" name="url" value="${esc(a.url)}"${isLoopback(a.url) ? "" : " checked"}> ${esc(P.label(a.kind))}: ${esc(a.url)}</label>`).join("")}
-      <label class="f"><span>địa chỉ khác (nếu có)</span><input name="other" placeholder="http://192.168.1.10:5000" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="f"><span>địa chỉ khác (nếu có)</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="sheet-buttons">
         <button type="button" class="btn" data-cancel>Thôi</button>
         <button type="submit" class="btn primary">Tạo mã</button>
@@ -956,7 +956,7 @@ const tsBadge = (a) => !a.tailscale ? '<span class="badge">chưa bật</span>'
   : a.funnel ? '<span class="badge ok">công khai qua Funnel</span>' : '<span class="badge ok">trong tailnet</span>';
 
 function tailscaleBody(a, name) {
-  const port = a.port || "5000";
+  const port = a.port || "7460";
   if (!a.tailscale) {
     return `
       <p class="lead">Nếu ${esc(name)} có Tailscale, chạy lệnh này để thiết bị cùng tailnet vào bằng HTTPS. syncem tự nhận ra trong vòng một phút.</p>
@@ -1025,7 +1025,7 @@ async function pageAccess(view) {
             <label class="f"><span>tên miền</span><input name="domain" value="${esc(s.domain || "")}" placeholder="files.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
             <label class="f"><span>cổng HTTPS trên ${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
           </div>
-          ${s.domain ? `<p class="hint">${st.tls_error ? esc("Không mở được cổng: " + st.tls_error) : hasCert(s.domain) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên, cần cổng 443 từ Internet tới được cổng này."}</p>` : ""}
+          ${s.domain ? `<p class="hint">${st.tls_error ? esc("Không mở được cổng: " + st.tls_error) : hasCert(s.domain) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên."}</p>` : ""}
         </div>
         <div class="sub">
           <h3><span class="ico small">${svg("server")}</span><span class="grow">Relay</span>${relayBadge}</h3>
@@ -1037,7 +1037,7 @@ async function pageAccess(view) {
         <div class="sub">
           <h3><span class="ico small">${svg("pin")}</span><span class="grow">Địa chỉ khác</span></h3>
           <p class="hint">Những địa chỉ khác dẫn tới ${esc(s.name)}, ví dụ trong mạng LAN hoặc qua một proxy. Mỗi dòng một địa chỉ.</p>
-          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:5000" aria-label="Địa chỉ khác" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
+          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="Địa chỉ khác" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
         </div>` })}
 
       <div class="savebar" hidden><button type="submit" class="btn primary">Lưu thay đổi</button></div>
@@ -1061,7 +1061,7 @@ async function pageAccess(view) {
     });
   };
   bindCopy(view);
-  const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.addrs]);
+  const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs]);
   let last = key(a);
   D.addrs = a.addrs;
   let seq = 0;
