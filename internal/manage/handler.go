@@ -570,6 +570,7 @@ func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
 		"tailscale":   ts.URL,
 		"funnel":      ts.Funnel,
 		"funnel_port": ts.FunnelPort,
+		"foreground":  ts.Foreground,
 		"port":        h.rt.Port(),
 		"node":        h.a.NodeID(),
 		"control":     h.ctrl() != nil,
@@ -577,11 +578,17 @@ func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
 }
 
 func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error) {
-	var s cluster.Settings
-	if err := decode(r, &s); err != nil {
+	var req struct {
+		cluster.Settings
+		Base *cluster.Settings `json:"base"` // the settings the form was built from
+	}
+	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	saved, err := h.rt.Update(s)
+	saved, err := h.rt.UpdateFrom(req.Base, req.Settings)
+	if errors.Is(err, node.ErrStale) {
+		return nil, fail(http.StatusConflict, "Cài đặt vừa được đổi ở nơi khác. Tải lại để xem bản mới trước khi lưu.")
+	}
 	if err != nil {
 		return nil, fail(http.StatusBadRequest, accessError(err))
 	}

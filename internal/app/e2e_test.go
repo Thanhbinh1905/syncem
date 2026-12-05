@@ -656,6 +656,17 @@ func TestAccessSettingsAndCheck(t *testing.T) {
 	if got, _ := n.App.Control.Policy().Node(n.App.NodeID); got.Name != "Nhà" || len(got.Addrs) != 2 {
 		t.Errorf("own node after save: %+v", got)
 	}
+	stale := `{"name":"Văn phòng","base":{"name":"Cũ"}}`
+	if res, body := send(t, nil, req{method: "PUT", url: n.URL + "/api/node/access", hdr: api, bearer: tok, body: stale}); res.StatusCode != 409 {
+		t.Errorf("save from a stale copy: %d %s", res.StatusCode, body)
+	}
+	current := `{"name":"Văn phòng","extra":["http://127.0.0.2:1"],"base":{"name":"Nhà","extra":["http://127.0.0.2:1"]}}`
+	if res, body := send(t, nil, req{method: "PUT", url: n.URL + "/api/node/access", hdr: api, bearer: tok, body: current}); res.StatusCode != 200 {
+		t.Errorf("save from the current copy: %d %s", res.StatusCode, body)
+	}
+	if got, _ := n.App.Control.Policy().Node(n.App.NodeID); got.Name != "Văn phòng" {
+		t.Errorf("own node after second save: %+v", got)
+	}
 	res, body = send(t, nil, req{method: "POST", url: n.URL + "/api/node/check", hdr: api, bearer: tok})
 	var check struct {
 		Results []struct {

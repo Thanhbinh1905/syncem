@@ -65,6 +65,9 @@ type Serve struct {
 	// Private is a tailnet-only URL for the same port when URL is a Funnel on
 	// another port, so tailnet devices keep a route while public DNS settles.
 	Private string
+	// Foreground is set when URL belongs to a `tailscale serve` or `tailscale
+	// funnel` session running in a terminal rather than the saved config.
+	Foreground bool
 	// FunnelPort is where Funnel can publish syncem alone: the served port when
 	// it holds only syncem and Funnel supports it, otherwise a free Funnel port.
 	// "" when there is none.
@@ -138,7 +141,7 @@ func match(sc serveConfig, dns, port string) Serve {
 		if best.URL != "" && (best.Funnel && !funnel || best.Funnel == funnel && bestPort < n) {
 			continue
 		}
-		best, bestPort = Serve{URL: u, Funnel: funnel}, n
+		best, bestPort = Serve{URL: u, Funnel: funnel, Foreground: fg[p]}, n
 	}
 	if best.Funnel {
 		best.Private = private

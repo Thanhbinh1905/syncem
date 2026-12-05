@@ -5,6 +5,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -118,6 +119,15 @@ func (r *Runtime) Addresses() []policy.Addr {
 
 // Update checks, saves and applies new settings.
 func (r *Runtime) Update(s cluster.Settings) (cluster.Settings, error) {
+	return r.UpdateFrom(nil, s)
+}
+
+// ErrStale is returned by UpdateFrom when the settings changed since base was read.
+var ErrStale = errors.New("settings changed since they were read")
+
+// UpdateFrom is Update that first checks the settings still equal base, when
+// base is given, so an edit made from an old copy cannot undo a newer one.
+func (r *Runtime) UpdateFrom(base *cluster.Settings, s cluster.Settings) (cluster.Settings, error) {
 	s, err := s.Normalize()
 	if err != nil {
 		return s, err
@@ -125,6 +135,9 @@ func (r *Runtime) Update(s cluster.Settings) (cluster.Settings, error) {
 	// One update at a time, so the saved file, the settings and the listeners agree.
 	r.updating.Lock()
 	defer r.updating.Unlock()
+	if base != nil && !base.Equal(r.Settings()) {
+		return s, ErrStale
+	}
 	if err := cluster.SaveSettings(r.path, s); err != nil {
 		return s, err
 	}

@@ -94,3 +94,15 @@ func TestMatchKeepsPrivateBesideFunnel(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestMatchMarksForegroundFunnel(t *testing.T) {
+	var sc serveConfig
+	raw := `{"Foreground":{"abc":{"TCP":{"443":{"HTTPS":true}},"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}},"AllowFunnel":{"pc.ts.net:443":true}}}}`
+	if err := json.Unmarshal([]byte(raw), &sc); err != nil {
+		t.Fatal(err)
+	}
+	want := Serve{URL: "https://pc.ts.net", Funnel: true, Foreground: true}
+	if got := match(sc, "pc.ts.net", "5000"); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

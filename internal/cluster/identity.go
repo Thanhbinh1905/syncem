@@ -64,6 +64,13 @@ type Settings struct {
 	Extra     []string `json:"extra,omitempty"`      // other URLs this node is reachable at
 }
 
+// Equal reports whether two settings are the same, treating no extra
+// addresses and an empty list alike.
+func (s Settings) Equal(o Settings) bool {
+	return s.Name == o.Name && s.Domain == o.Domain && s.TLSAddr == o.TLSAddr &&
+		s.RelayCode == o.RelayCode && s.RelayHost == o.RelayHost && slices.Equal(s.Extra, o.Extra)
+}
+
 // LoadSettings reads access.json, defaulting the name to the host name.
 func LoadSettings(path, hostname string) (Settings, error) {
 	var s Settings

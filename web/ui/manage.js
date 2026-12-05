@@ -972,7 +972,7 @@ function tailscaleBody(a, name) {
       <p class="lead">Ai có địa chỉ <code>${esc(a.tailscale)}</code> cũng mở được, không cần cài Tailscale.</p>
       <div class="warn-note">Trang đăng nhập đang mở ra cả Internet. Dùng mật khẩu mạnh cho mọi tài khoản.</div>
       <h3>Tắt Funnel ở địa chỉ này</h3>
-      ${copyBox(offCmd(a.tailscale, port), "lệnh tắt Funnel")}`;
+      ${a.foreground ? `<p class="hint">Funnel này chạy từ một lệnh <code>tailscale serve</code> hoặc <code>tailscale funnel</code> đang mở trong terminal. Dừng lệnh đó (Ctrl+C) để tắt.</p>` : copyBox(offCmd(a.tailscale, port), "lệnh tắt Funnel")}`;
   }
   return `
     <p class="lead">Thiết bị cùng tailnet vào được qua <code>${esc(a.tailscale)}</code>.</p>
@@ -994,16 +994,15 @@ const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
     <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="Sao chép ${esc(x.url)}" title="Sao chép">${svg("copy")}</button>
   </li>`).join("") : '<li class="empty-line">Chưa có địa chỉ nào ngoài loopback.</li>';
 
-async function pageAccess(view) {
+async function pageAccess(view, pre) {
   clearInterval(view.poll);
   view.gen = (view.gen || 0) + 1;
-  const a = await call("GET", "/api/node/access");
+  const a = pre || await call("GET", "/api/node/access");
   if (!view.isConnected) return;
   const s = a.settings;
   const st = a.status;
   const advancedOn = [s.domain && "tên miền", s.relay_host && "relay", (s.extra || []).length && "địa chỉ khác"].filter(Boolean);
   const advancedWarn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
-  // The live status parts, refreshed by the poll without touching the form.
   const live = (st) => {
     const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
     const warn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
@@ -1073,6 +1072,7 @@ async function pageAccess(view) {
         name: f.name.value, domain: f.domain.value, tls_addr: f.tls_addr.value,
         relay_code: f.relay_code.value, relay_host: f.relay_host.value,
         extra: f.extra.value.split("\n").map((x) => x.trim()).filter(Boolean),
+        base: s,
       });
       toast("Đã lưu");
       D.node_name = f.name.value.trim();
@@ -1091,7 +1091,7 @@ async function pageAccess(view) {
     const b = await call("GET", "/api/node/access").catch(() => null);
     if (!b || mine !== seq || gen !== view.gen || !view.isConnected) return;
     if (JSON.stringify(b.settings) !== JSON.stringify(s)) {
-      if (!dirty()) return pageAccess(view);
+      if (!dirty()) return pageAccess(view, b);
       stale = true;
       $("#stale", f).hidden = false;
       $("button[type=submit]", f).hidden = true;
