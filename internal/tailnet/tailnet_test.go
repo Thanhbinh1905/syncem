@@ -27,3 +27,20 @@ func TestMatch(t *testing.T) {
 		t.Errorf("other host matched: %+v", got)
 	}
 }
+
+func TestMatchPrefersFunnel(t *testing.T) {
+	var sc serveConfig
+	raw := `{"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}},
+	"pc.ts.net:10000":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}},
+	"pc.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}},
+	"AllowFunnel":{"pc.ts.net:8443":true,"pc.ts.net:10000":true}}`
+	if err := json.Unmarshal([]byte(raw), &sc); err != nil {
+		t.Fatal(err)
+	}
+	want := Serve{URL: "https://pc.ts.net:8443", Funnel: true}
+	for range 20 {
+		if got := match(sc, "pc.ts.net", "5000"); got != want {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	}
+}

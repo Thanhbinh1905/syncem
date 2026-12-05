@@ -40,7 +40,6 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-/* The page behind an open dialog or viewer stays still */
 html:has(.sheet:not([hidden]), .viewer:not([hidden])), html:has(.sheet:not([hidden]), .viewer:not([hidden])) body { overflow: hidden; }
 
 html, body { margin: 0; }

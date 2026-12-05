@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -59,7 +60,11 @@ func Detect(ctx context.Context, port string) Serve {
 }
 
 // match finds the served name whose root handler proxies to the local port.
+// When several do, a Funnel one wins, then the lowest port, so the result is
+// stable between polls.
 func match(sc serveConfig, dns, port string) Serve {
+	var best Serve
+	bestPort := 0
 	for hostport, site := range sc.Web {
 		host, p, err := net.SplitHostPort(hostport)
 		if err != nil || !strings.EqualFold(host, dns) {
@@ -69,13 +74,21 @@ func match(sc serveConfig, dns, port string) Serve {
 		if !ok || !proxiesTo(h.Proxy, port) {
 			continue
 		}
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			continue
+		}
+		funnel := sc.AllowFunnel[hostport]
+		if best.URL != "" && (best.Funnel && !funnel || best.Funnel == funnel && bestPort < n) {
+			continue
+		}
 		u := "https://" + host
 		if p != "443" {
 			u += ":" + p
 		}
-		return Serve{URL: u, Funnel: sc.AllowFunnel[hostport]}
+		best, bestPort = Serve{URL: u, Funnel: funnel}, n
 	}
-	return Serve{}
+	return best
 }
 
 func proxiesTo(proxy, port string) bool {

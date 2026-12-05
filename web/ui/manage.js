@@ -140,11 +140,9 @@ const copyRow = (label, value) => `
 
 const count = (n) => `<span class="count${n ? "" : " zero"}">${n}</span>`;
 
-// head is a section title with its icon.
 const head = (icon, title, extra = "", tint = "") =>
   `<h2><span class="ico ${tint}">${svg(icon)}</span><span class="grow">${title}</span>${extra}</h2>`;
 
-// fold is a section that opens and closes; the browser remembers which are open.
 const folds = (() => {
   try {
     return JSON.parse(localStorage.getItem("syncem.folds") || "{}");
@@ -544,7 +542,7 @@ function showLink(title, desc, token) {
     $("[data-reach]", sheet).textContent = "Dùng được một lần, hết hạn sau 7 ngày. " + (
       kind === "tailscale" ? "Người nhận phải cùng tailnet với bạn mới mở được."
         : kind === "extra" || kind === "current" ? "Người nhận phải tới được địa chỉ này."
-          : "Ai có link cũng mở được, không cần cài gì.");
+          : "Ai có link cũng mở được, không cần cài gì, miễn địa chỉ này đang chạy. Kiểm tra ở tab Truy cập.");
   };
   reach(bases[0].url);
   if (sel) sel.onchange = () => {
@@ -829,7 +827,13 @@ async function pageMachines(view) {
     const dg = $(".diagram", view);
     wires(dg, nodes, relays, first);
     observer?.disconnect();
-    observer = new ResizeObserver(() => wires(dg, nodes, relays, false));
+    let size = `${dg.clientWidth}x${dg.clientHeight}`;
+    observer = new ResizeObserver(() => {
+      const now = `${dg.clientWidth}x${dg.clientHeight}`;
+      if (now === size) return;
+      size = now;
+      wires(dg, nodes, relays, false);
+    });
     observer.observe(dg);
     first = false;
   };
@@ -939,10 +943,17 @@ function joinSheet() {
 
 /* ---------- access ---------- */
 
+const httpsPort = (url) => { try { return new URL(url).port || "443"; } catch { return "443"; } };
+const onCmd = (url, port) => {
+  const p = httpsPort(url);
+  return `tailscale funnel --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
+};
 const offCmd = (url, port) => {
-  const p = (() => { try { return new URL(url).port || "443"; } catch { return "443"; } })();
+  const p = httpsPort(url);
   return `tailscale funnel --https=${p} off && tailscale serve --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
 };
+const tsBadge = (a) => !a.tailscale ? '<span class="badge">chưa bật</span>'
+  : a.funnel ? '<span class="badge ok">công khai qua Funnel</span>' : '<span class="badge ok">trong tailnet</span>';
 
 function tailscaleBody(a, name) {
   const port = a.port || "5000";
@@ -961,9 +972,9 @@ function tailscaleBody(a, name) {
   return `
     <p class="lead">Thiết bị cùng tailnet vào được qua <code>${esc(a.tailscale)}</code>.</p>
     <h3>Mở ra Internet bằng Funnel</h3>
-    <p class="hint">Người không dùng Tailscale cũng vào được, miễn phí, không cần VPS. Tailscale chỉ chuyển tiếp TLS, không giải mã.</p>
-    ${copyBox(`tailscale funnel --bg ${port}`, "lệnh bật Funnel")}
-    <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ.</p>`;
+    <p class="hint">Người không dùng Tailscale cũng vào được. Tailscale chỉ chuyển tiếp TLS, không giải mã.</p>
+    ${copyBox(onCmd(a.tailscale, port), "lệnh bật Funnel")}
+    <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang này tự cập nhật trong vòng một phút.</p>`;
 }
 
 async function pageAccess(view) {
@@ -971,8 +982,6 @@ async function pageAccess(view) {
   const s = a.settings;
   const st = a.status;
   const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
-  const tsBadge = !a.tailscale ? '<span class="badge">chưa bật</span>'
-    : a.funnel ? '<span class="badge ok">công khai qua Funnel</span>' : '<span class="badge ok">trong tailnet</span>';
   const domainBadge = s.domain ? (st.tls_error ? '<span class="badge warn">lỗi</span>' : st.tls_addr ? '<span class="badge ok">đang chạy</span>' : "") : '<span class="badge">chưa bật</span>';
   const relayBadge = s.relay_host ? (st.relay_up ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge warn">chưa kết nối</span>') : '<span class="badge">chưa bật</span>';
   const advancedOn = [s.domain && "tên miền", s.relay_host && "relay", (s.extra || []).length && "địa chỉ khác"].filter(Boolean);
@@ -998,7 +1007,7 @@ async function pageAccess(view) {
           </li>`).join("") : '<li class="empty-line">Chưa có địa chỉ nào ngoài loopback.</li>'}</ul>
         <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}Kiểm tra</button></div>` })}
 
-      ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: tsBadge, open: true, body: tailscaleBody(a, s.name) })}
+      ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, s.name)}</div>` })}
 
       ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: "Nâng cao",
         meta: advancedWarn ? '<span class="badge warn">cần xem</span>' : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
@@ -1046,6 +1055,16 @@ async function pageAccess(view) {
     });
   };
   bindCopy(view);
+  let ts = `${a.tailscale}|${a.funnel}`;
+  const t = setInterval(async () => {
+    const b = await call("GET", "/api/node/access").catch(() => null);
+    if (!b || !view.isConnected || `${b.tailscale}|${b.funnel}` === ts) return;
+    ts = `${b.tailscale}|${b.funnel}`;
+    $("#ts-badge", view).innerHTML = tsBadge(b);
+    $("#ts-body", view).innerHTML = tailscaleBody(b, s.name);
+    bindCopy($("#ts-body", view));
+  }, 15000);
+  stopTimers.push(() => clearInterval(t));
   $("#check", view).onclick = (e) => busy(e.currentTarget, async () => {
     $$("[data-res]", view).forEach((el) => {
       el.className = "res";
