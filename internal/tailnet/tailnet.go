@@ -5,6 +5,7 @@ package tailnet
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net"
 	"os/exec"
 	"slices"
@@ -26,12 +27,36 @@ type Site struct {
 	} `json:"Handlers"`
 }
 
+type tcpPort struct {
+	HTTPS bool `json:"HTTPS"`
+}
+
 type serveConfig struct {
-	TCP map[string]struct {
-		HTTPS bool `json:"HTTPS"`
-	} `json:"TCP"`
-	Web         map[string]Site `json:"Web"`
-	AllowFunnel map[string]bool `json:"AllowFunnel"`
+	TCP         map[string]tcpPort     `json:"TCP"`
+	Web         map[string]Site        `json:"Web"`
+	AllowFunnel map[string]bool        `json:"AllowFunnel"`
+	Foreground  map[string]serveConfig `json:"Foreground"` // `tailscale serve` sessions running in a terminal
+}
+
+// flat merges the foreground sessions into the background config.
+func (sc serveConfig) flat() serveConfig {
+	out := serveConfig{TCP: maps.Clone(sc.TCP), Web: maps.Clone(sc.Web), AllowFunnel: maps.Clone(sc.AllowFunnel)}
+	if out.TCP == nil {
+		out.TCP = map[string]tcpPort{}
+	}
+	if out.Web == nil {
+		out.Web = map[string]Site{}
+	}
+	if out.AllowFunnel == nil {
+		out.AllowFunnel = map[string]bool{}
+	}
+	for _, fg := range sc.Foreground {
+		fg = fg.flat()
+		maps.Copy(out.TCP, fg.TCP)
+		maps.Copy(out.Web, fg.Web)
+		maps.Copy(out.AllowFunnel, fg.AllowFunnel)
+	}
+	return out
 }
 
 // Serve is what Tailscale Serve offers for this node's port.
@@ -73,6 +98,7 @@ func Detect(ctx context.Context, port string) Serve {
 // When several do, a Funnel one wins, then the lowest port, so the result is
 // stable between polls.
 func match(sc serveConfig, dns, port string) Serve {
+	sc = sc.flat()
 	var best Serve
 	bestPort := 0
 	alone := map[string]bool{} // supported Funnel ports that serve syncem and nothing else

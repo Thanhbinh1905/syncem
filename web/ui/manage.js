@@ -750,11 +750,15 @@ function relayBox(r, i) {
 
 function wires(dg, nodes, relays, animate) {
   const svgEl = $(".wires", dg);
-  const box = dg.getBoundingClientRect();
-  svgEl.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+  svgEl.setAttribute("viewBox", `0 0 ${dg.clientWidth} ${dg.clientHeight}`);
+  // Layout offsets ignore the boxes' entrance transforms, so the ends stay put.
   const at = (el, side, frac = 0.5) => {
-    const r = el.getBoundingClientRect();
-    return { x: r.left - box.left + r.width * frac, y: (side === "top" ? r.top : r.bottom) - box.top };
+    let x = 0, y = 0;
+    for (let e = el; e && e !== dg; e = e.offsetParent) {
+      x += e.offsetLeft;
+      y += e.offsetTop;
+    }
+    return { x: x + el.offsetWidth * frac, y: side === "top" ? y : y + el.offsetHeight };
   };
   const curve = (a, b) => {
     const dy = Math.max(18, (b.y - a.y) * 0.55);
@@ -991,6 +995,7 @@ const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
 
 async function pageAccess(view) {
   clearInterval(view.poll);
+  view.gen = (view.gen || 0) + 1;
   const a = await call("GET", "/api/node/access");
   if (!view.isConnected) return;
   const s = a.settings;
@@ -1029,7 +1034,7 @@ async function pageAccess(view) {
         </div>
         <div class="sub">
           <h3><span class="ico small">${svg("server")}</span><span class="grow">Relay</span>${relayBadge}</h3>
-          <p class="hint">Khi ${esc(s.name)} không mở được cổng ra Internet. Chạy <code>syncem relay</code> trên một VPS để lấy pairing code, rồi trỏ DNS của tên miền dưới đây về IP của VPS. Relay chỉ chuyển tiếp TLS, không đọc được gì.</p>
+          <p class="hint">Khi ${esc(s.name)} không mở được cổng ra Internet. Chạy <code>syncem relay</code> trên một VPS để lấy pairing code, rồi trỏ DNS của tên miền dưới đây về IP của VPS. Relay chỉ đọc tên miền để định tuyến, chuyển tiếp TLS mà không giải mã.</p>
           <label class="f"><span>pairing code</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <label class="f"><span>tên miền trỏ về VPS</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           ${s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên.") : esc(st.relay_error || "Đang kết nối...")}</p>` : ""}
@@ -1064,11 +1069,12 @@ async function pageAccess(view) {
   const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs]);
   let last = key(a);
   D.addrs = a.addrs;
+  const gen = view.gen;
   let seq = 0;
   view.poll = setInterval(async () => {
     const mine = ++seq;
     const b = await call("GET", "/api/node/access").catch(() => null);
-    if (!b || mine !== seq || !view.isConnected || key(b) === last) return;
+    if (!b || mine !== seq || gen !== view.gen || !view.isConnected || key(b) === last) return;
     last = key(b);
     D.addrs = b.addrs;
     $("#ts-badge", view).innerHTML = tsBadge(b);
