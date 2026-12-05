@@ -1,6 +1,6 @@
 # syncem 2 design
 
-syncem 2 lets several people reach the folders of several machines, over any network path, with every connection encrypted. The web UI does all administration; the CLI covers what agents need.
+syncem 2 lets several people reach the folders of several machines. Connections are encrypted by Tailscale, by TLS with the machine's own certificate, or by TLS passed through a relay; plain HTTP is answered only on the machine itself, over Tailscale, or behind the owner's TLS proxy. The web UI does all administration; the CLI covers what agents need.
 
 ## Roles
 
@@ -26,19 +26,21 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - A **grant** gives one user `read` or `write` on one folder of one node, with an optional quota in bytes for that folder.
 - Admins can read and write everything.
 - A user sees a node only when it grants them a folder, and sees a folder only when it is granted or leads to a grant. Search and zip skip everything else.
-- A quota is checked on every write under the granted folder: the folder's size plus the new file may not exceed it. The most specific grant decides.
+- A symlink inside a granted folder opens only what its target's own grants allow, so links the owner made cannot widen a grant.
+- A quota is checked on every write under the granted folder: the folder's size plus the new file may not exceed it. The most specific grant decides. Writes into one quota folder run one at a time, so parallel uploads cannot share the room left.
 
 ## Sessions and tokens
 
 - A session is a login: a browser, the CLI, an agent token or a drive mount. Users see and end their own sessions; admins see and end anyone's.
 - A token is `v2.<payload>.<signature>`. The payload holds the cluster ID, session ID, user ID, kind and expiry. The control signs with Ed25519; every node verifies with the control's public key.
 - A token is valid only while its session is active, so ending a session revokes the token everywhere.
-- Browser sessions last 12 hours, or 30 days with "remember me". API tokens (CLI, agents, drive mounts) do not expire, carry a name, and may be limited to one folder of one node with read or write.
+- Browser sessions last 12 hours, or 30 days with "remember me". API tokens (CLI, agents, drive mounts) do not expire, carry a name, and may be limited to one folder of one node with read or write. A limited token cannot manage its account: no new tokens, no ending sessions, no password change.
+- Logging out on a member node asks the control to end that session.
 
 ## Nodes and the policy feed
 
-- An admin creates a join code on the control's Machines page. On the new machine, the setup page takes the code (or `install.sh --join CODE`).
-- Joining gives the node an ID and a secret, and gives it the control's public key and addresses. A name already used by another node gets a number added.
+- An admin creates a join code on the control's Machines page. On the new machine, the setup page takes the code together with that machine's own setup code, so only its owner can join it (or `install.sh --join CODE`).
+- Joining gives the node an ID and a secret, and gives it the control's public key and addresses. A name already used by another node gets a number added, at join and on every rename.
 - The node long-polls the control for its **policy**: users, active sessions, its own grants, which users may see each other node (without their folders) and the list of nodes. It keeps the last policy on disk, so it serves users with valid tokens while the control is off.
 - Every 30 seconds the node reports its addresses to the control.
 

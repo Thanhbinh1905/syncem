@@ -197,6 +197,44 @@ func (s *Service) Save(_ context.Context, rel string, r io.Reader, noClobber boo
 	return n, wrap(s.root.Rename(tmp, rel))
 }
 
+// Real resolves the symlinks in rel. The part of rel that does not exist yet
+// is kept as given. ok is false for a link that leaves the root or loops.
+func (s *Service) Real(rel string) (string, bool) {
+	return s.real(rel, 0)
+}
+
+func (s *Service) real(rel string, hops int) (string, bool) {
+	if rel == "." {
+		return rel, true
+	}
+	parts := strings.Split(rel, "/")
+	cur := "."
+	for i, part := range parts {
+		next := path.Join(cur, part)
+		info, err := s.root.Lstat(next)
+		if err != nil {
+			return path.Join(append([]string{next}, parts[i+1:]...)...), errors.Is(err, fs.ErrNotExist)
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		target, err := s.root.Readlink(next)
+		if err != nil || path.IsAbs(target) || hops >= 40 {
+			return "", false
+		}
+		resolved := path.Clean(path.Join(cur, target))
+		if resolved == ".." || strings.HasPrefix(resolved, "../") {
+			return "", false
+		}
+		var ok bool
+		if cur, ok = s.real(resolved, hops+1); !ok {
+			return "", false
+		}
+	}
+	return cur, true
+}
+
 // Remove deletes a file or a directory tree.
 func (s *Service) Remove(_ context.Context, rel string) error {
 	if rel == "." {

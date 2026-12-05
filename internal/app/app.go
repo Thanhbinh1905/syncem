@@ -116,6 +116,7 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 		controlURLs func() []string
 		join        func(context.Context, string) error
 		removed     func() bool
+		endSession  func(context.Context, string) error
 	)
 	switch id.Role {
 	case cluster.RoleControl:
@@ -190,14 +191,16 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 		src = member
 		controlURLs = member.ControlURLs
 		removed = member.Removed
+		endSession = member.EndSession
 		rt.OnChange(func() { go member.Beat(ctx) })
 		go member.Run(ctx)
 	}
 	a.Control, a.Member, a.NodeID = ctrl, member, src.NodeID()
 
 	authn := auth.NewAuthenticator(src, ctrl, now)
-	login := auth.NewHandler(authn, pages, log, now, auth.HandlerConfig{ControlURLs: controlURLs, Join: join, Removed: removed})
+	login := auth.NewHandler(authn, pages, log, now, auth.HandlerConfig{ControlURLs: controlURLs, Join: join, Removed: removed, EndSession: endSession})
 	fsvc := files.NewService(root)
+	go createGrantedFolders(ctx, src, fsvc, log)
 	fh := files.NewHandler(fsvc, pages, log, func() files.NodeInfo {
 		return files.NodeInfo{ID: src.NodeID(), Name: rt.Name(), Control: ctrl != nil}
 	})
@@ -273,6 +276,32 @@ func flushEvery(ctx context.Context, ctrl *control.Service, log *slog.Logger) {
 			if err := ctrl.Flush(); err != nil {
 				log.Warn("cannot save session times", "err", err)
 			}
+		}
+	}
+}
+
+// createGrantedFolders makes the folders granted on this node as grants
+// arrive, so a granted folder is there to open and upload into.
+func createGrantedFolders(ctx context.Context, src auth.Source, fsvc *files.Service, log *slog.Logger) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	seen := int64(-1)
+	for {
+		if p := src.Policy(); p != nil && p.Version != seen {
+			seen = p.Version
+			for _, g := range p.Grants {
+				if g.NodeID != src.NodeID() || g.Path == "" || g.Path == "." {
+					continue
+				}
+				if err := fsvc.Mkdir(ctx, g.Path); err != nil && !errors.Is(err, files.ErrExists) {
+					log.Warn("cannot create a granted folder", "path", g.Path, "err", err)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
 	}
 }

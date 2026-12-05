@@ -22,8 +22,40 @@ type usageEntry struct {
 
 // usage caches folder sizes, so a run of uploads does not walk the folder each time.
 type usage struct {
-	mu sync.Mutex
-	m  map[string]usageEntry
+	mu    sync.Mutex
+	m     map[string]usageEntry
+	locks map[string]*quotaLock
+}
+
+type quotaLock struct {
+	sync.Mutex
+	users int
+}
+
+// LockQuota serializes writes into one quota folder, from measuring the room
+// left until the write is done, so two uploads cannot both take the same room.
+// It returns the unlock function.
+func (s *Service) LockQuota(folder string) func() {
+	s.usage.mu.Lock()
+	if s.usage.locks == nil {
+		s.usage.locks = map[string]*quotaLock{}
+	}
+	l := s.usage.locks[folder]
+	if l == nil {
+		l = &quotaLock{}
+		s.usage.locks[folder] = l
+	}
+	l.users++
+	s.usage.mu.Unlock()
+	l.Lock()
+	return func() {
+		l.Unlock()
+		s.usage.mu.Lock()
+		if l.users--; l.users == 0 {
+			delete(s.usage.locks, folder)
+		}
+		s.usage.mu.Unlock()
+	}
 }
 
 // Usage is the total size of the files under rel.

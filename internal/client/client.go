@@ -77,43 +77,60 @@ func (c *Client) URL(p string, dir bool) string {
 
 // Login exchanges a password for a bearer token. A member node answers with
 // the control's addresses, and the login goes there; the token works on every node.
+// The password goes only to the control: the first request carries none.
 func (c *Client) Login(ctx context.Context, user, password string) (string, error) {
-	return c.login(ctx, c.Server(), user, password, true)
-}
-
-func (c *Client) login(ctx context.Context, server, user, password string, follow bool) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(server, "/")+"/api/token?name=CLI", nil)
+	res, err := c.tokenRequest(ctx, c.Server(), "", "")
 	if err != nil {
 		return "", err
 	}
-	req.SetBasicAuth(user, password)
-	res, err := c.hc.Do(req)
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusConflict {
+		return c.login(ctx, c.Server(), user, password)
+	}
+	var body struct {
+		ControlURLs []string `json:"control_urls"`
+	}
+	if json.NewDecoder(res.Body).Decode(&body) != nil || len(body.ControlURLs) == 0 {
+		return "", errors.New("this machine cannot log you in and did not say where its control is")
+	}
+	var errs []string
+	for _, u := range body.ControlURLs {
+		tok, err := c.login(ctx, u, user, password)
+		if err == nil {
+			return tok, nil
+		}
+		if errors.Is(err, errBadLogin) {
+			return "", err
+		}
+		errs = append(errs, u+": "+err.Error())
+	}
+	return "", fmt.Errorf("cannot reach the control: %s", strings.Join(errs, "; "))
+}
+
+var errBadLogin = errors.New("wrong user name or password")
+
+func (c *Client) tokenRequest(ctx context.Context, server, user, password string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(server, "/")+"/api/token?name=CLI", nil)
+	if err != nil {
+		return nil, err
+	}
+	if user != "" {
+		req.SetBasicAuth(user, password)
+	}
+	return c.hc.Do(req)
+}
+
+func (c *Client) login(ctx context.Context, server, user, password string) (string, error) {
+	res, err := c.tokenRequest(ctx, server, user, password)
 	if err != nil {
 		return "", err
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusUnauthorized:
-		return "", errors.New("wrong user name or password")
+		return "", errBadLogin
 	case http.StatusConflict:
-		var body struct {
-			ControlURLs []string `json:"control_urls"`
-		}
-		if !follow || json.NewDecoder(res.Body).Decode(&body) != nil || len(body.ControlURLs) == 0 {
-			return "", errors.New("this machine cannot log you in and did not say where its control is")
-		}
-		var errs []string
-		for _, u := range body.ControlURLs {
-			tok, err := c.login(ctx, u, user, password, false)
-			if err == nil {
-				return tok, nil
-			}
-			if err.Error() == "wrong user name or password" {
-				return "", err
-			}
-			errs = append(errs, u+": "+err.Error())
-		}
-		return "", fmt.Errorf("cannot reach the control: %s", strings.Join(errs, "; "))
+		return "", errors.New("not the control")
 	}
 	if err := check(res); err != nil {
 		return "", err

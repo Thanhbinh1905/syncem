@@ -66,11 +66,14 @@ type indexData struct {
 	Node         NodeInfo   `json:"node"`
 	Paths        []pathItem `json:"paths"`
 	Editable     bool       `json:"editable"`
+	Elsewhere    bool       `json:"elsewhere"` // nothing here for this user: the page offers their other machines
 }
 
-func view(r *http.Request) policy.View {
+func (h *Handler) view(r *http.Request) policy.View {
 	if p := auth.PrincipalFrom(r.Context()); p != nil {
-		return p.View
+		v := p.View
+		v.Real = h.svc.Real
+		return v
 	}
 	return policy.View{}
 }
@@ -78,7 +81,7 @@ func view(r *http.Request) policy.View {
 // Serve dispatches on the method.
 func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 	rel := Clean(r.URL.Path)
-	v := view(r)
+	v := h.view(r)
 	user := ""
 	if p := auth.PrincipalFrom(r.Context()); p != nil {
 		user = p.User.Name
@@ -92,6 +95,9 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 		}
 		if err := allowChange(v, rel); err != nil {
 			return err
+		}
+		if folder, _, ok := v.Quota(rel); ok {
+			defer h.svc.LockQuota(folder)()
 		}
 		body, err := h.withinQuota(r.Context(), v, rel, r.Body, -1)
 		if err != nil {
@@ -132,6 +138,9 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 		}
 		if err := allowChange(v, dst); err != nil {
 			return err
+		}
+		if folder, _, ok := v.Quota(dst); ok {
+			defer h.svc.LockQuota(folder)()
 		}
 		if err := h.moveWithinQuota(r.Context(), v, rel, dst); err != nil {
 			return err
@@ -204,8 +213,13 @@ func (h *Handler) moveWithinQuota(ctx context.Context, v policy.View, src, dst s
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error {
 	q := r.URL.Query()
-	v := view(r)
+	v := h.view(r)
 	if !v.Navigable(rel) {
+		if rel == "." && !q.Has("json") {
+			data := h.data(r, rel, "Index")
+			data.Elsewhere, data.Paths = true, []pathItem{}
+			return h.pages.Index(w, http.StatusOK, data)
+		}
 		return ErrNotFound
 	}
 	e, err := h.svc.Stat(r.Context(), rel)
@@ -305,7 +319,7 @@ func (h *Handler) data(r *http.Request, rel, kind string) indexData {
 			href += "/"
 		}
 	}
-	v := view(r)
+	v := h.view(r)
 	dir := rel
 	if kind != "Index" {
 		dir = path.Dir(rel)

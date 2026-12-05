@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -33,6 +34,7 @@ type Handler struct {
 	controlURLs func() []string                              // where the control can be reached, for member nodes
 	join        func(ctx context.Context, code string) error // joins another cluster from the setup page
 	removed     func() bool
+	endSession  func(ctx context.Context, id string) error
 }
 
 // HandlerConfig holds the optional hooks of a Handler.
@@ -40,11 +42,12 @@ type HandlerConfig struct {
 	ControlURLs func() []string
 	Join        func(ctx context.Context, code string) error
 	Removed     func() bool
+	EndSession  func(ctx context.Context, id string) error // asks the control to end a session, on member nodes
 }
 
 // NewHandler wires the login endpoints.
 func NewHandler(a *Authenticator, pages *web.Pages, log *slog.Logger, now func() time.Time, cfg HandlerConfig) *Handler {
-	h := &Handler{a: a, pages: pages, log: log, now: now, controlURLs: cfg.ControlURLs, join: cfg.Join, removed: cfg.Removed}
+	h := &Handler{a: a, pages: pages, log: log, now: now, controlURLs: cfg.ControlURLs, join: cfg.Join, removed: cfg.Removed, endSession: cfg.EndSession}
 	if h.controlURLs == nil {
 		h.controlURLs = func() []string { return nil }
 	}
@@ -180,20 +183,23 @@ func originOf(raw string) string {
 	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
 
-// Logout ends the session and clears the cookie. A member node sends the
-// browser on to the control, which ends the session for every node.
+// Logout ends the session and clears the cookie. A member node asks the
+// control to end it, which ends it on every node.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
-	if h.ctrl() != nil {
-		if p, err := h.a.Authenticate(r); err == nil && p.Cookie {
-			_ = h.ctrl().EndSession(p.Session.ID, "")
+	var err error
+	if p, aerr := h.a.Authenticate(r); aerr == nil && p.Cookie {
+		switch {
+		case h.ctrl() != nil:
+			err = h.ctrl().EndSession(p.Session.ID, "")
+		case h.endSession != nil:
+			err = h.endSession(r.Context(), p.Session.ID)
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: IsHTTPS(r)})
-	if h.ctrl() == nil {
-		if urls := h.controlURLs(); len(urls) > 0 {
-			http.Redirect(w, r, urls[0]+"/logout", http.StatusSeeOther)
-			return nil
-		}
+	if err != nil && !errors.Is(err, control.ErrNotFound) {
+		h.log.Warn("logout: session not ended on the control", "err", err)
+		return h.pages.Auth(w, http.StatusBadGateway, web.AuthView{Mode: "notice",
+			Title: "Đã đăng xuất ở máy này", Message: "Chưa báo được máy điều khiển, nên phiên này có thể vẫn dùng được ở máy khác. Đăng xuất lại khi máy điều khiển online, hoặc kết thúc phiên ở trang Tài khoản."})
 	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 	return nil
@@ -210,9 +216,14 @@ func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
 	}
 	ip := ClientIP(r)
 	if r.PostFormValue("action") == "join" && h.join != nil {
-		code := r.PostFormValue("join_code")
-		view := web.AuthView{Mode: "setup", Tab: "join", JoinCode: code, CanJoin: true}
-		err := h.a.Throttle(ip, func() error { return h.join(r.Context(), code) }, control.ErrBadCode)
+		setup, code := r.PostFormValue("code"), r.PostFormValue("join_code")
+		view := web.AuthView{Mode: "setup", Tab: "join", Code: setup, JoinCode: code, CanJoin: true}
+		err := h.a.Throttle(ip, func() error {
+			if err := h.ctrl().CheckSetupCode(setup); err != nil {
+				return errSetupCode
+			}
+			return h.join(r.Context(), code)
+		}, control.ErrBadCode)
 		if err != nil {
 			view.Error = joinError(err)
 			return h.pages.Auth(w, http.StatusBadRequest, view)
@@ -299,7 +310,12 @@ func userError(err error) string {
 	return "Có lỗi xảy ra, thử lại nhé."
 }
 
+var errSetupCode = fmt.Errorf("%w: setup code", control.ErrBadCode)
+
 func joinError(err error) string {
+	if errors.Is(err, errSetupCode) {
+		return "Mã thiết lập của máy này không đúng."
+	}
 	if errors.Is(err, control.ErrBadCode) {
 		return "Mã tham gia không đúng hoặc đã hết hạn."
 	}

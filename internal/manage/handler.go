@@ -48,14 +48,15 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	mux.HandleFunc("POST /api/cluster/join", h.join)
 	mux.HandleFunc("GET /api/cluster/policy", h.policy)
 	mux.HandleFunc("POST /api/cluster/heartbeat", h.heartbeat)
+	mux.HandleFunc("POST /api/cluster/end-session", h.endSessionFromNode)
 
 	mux.Handle("GET /__syncem/manage", g(h.page))
 	mux.Handle("GET /api/nodes", g(h.nodes))
 	mux.Handle("GET /api/me", g(h.me))
-	mux.Handle("POST /api/me/password", g(h.password))
-	mux.Handle("GET /api/me/sessions", g(h.mySessions))
-	mux.Handle("DELETE /api/me/sessions/{id}", g(h.endMySession))
-	mux.Handle("POST /api/me/tokens", g(h.newToken))
+	mux.Handle("POST /api/me/password", g(h.account(h.password)))
+	mux.Handle("GET /api/me/sessions", g(h.account(h.mySessions)))
+	mux.Handle("DELETE /api/me/sessions/{id}", g(h.account(h.endMySession)))
+	mux.Handle("POST /api/me/tokens", g(h.account(h.newToken)))
 
 	mux.Handle("GET /api/admin/users", g(h.admin(h.users)))
 	mux.Handle("PATCH /api/admin/users/{id}", g(h.admin(h.updateUser)))
@@ -168,6 +169,18 @@ func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)
 	}
 }
 
+// account keeps a folder-scoped token from managing the account it belongs to:
+// it cannot make more tokens, end other sessions or change the password.
+func (h *Handler) account(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if p := principal(r); p == nil || p.Session.Scope != nil {
+			respond(w, nil, fail(http.StatusForbidden, "Token giới hạn thư mục không quản lý được tài khoản."))
+			return
+		}
+		fn(w, r)
+	}
+}
+
 // nodeAdmin allows admins on any node.
 func (h *Handler) nodeAdmin(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -258,6 +271,22 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, nil, h.ctrl().Heartbeat(id, hb.Name, hb.Addrs, hb.Version))
+}
+
+// endSessionFromNode ends the session a user logged out of on a member node.
+func (h *Handler) endSessionFromNode(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.nodeAuth(r); !ok {
+		http.Error(w, "unknown node", http.StatusUnauthorized)
+		return
+	}
+	var req struct {
+		Session string `json:"session"`
+	}
+	if err := decode(r, &req); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	respond(w, nil, h.ctrl().EndSession(req.Session, ""))
 }
 
 // --- signed-in users ---
@@ -409,12 +438,6 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	scope := req.Scope
-	if p.Session.Scope != nil {
-		// A scoped token can only make tokens within its own scope. Copy it: the
-		// session's grant belongs to the shared policy snapshot.
-		own := *p.Session.Scope
-		scope = &own
-	}
 	if scope != nil {
 		scope.UserID = p.User.ID
 		if scope.Access == "" {

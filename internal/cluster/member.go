@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -210,7 +209,11 @@ func (m *Member) Beat(ctx context.Context) {
 	body, _ := json.Marshal(Heartbeat{Name: name, Addrs: addrs, Version: m.version})
 	for _, base := range m.ControlURLs() {
 		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/cluster/heartbeat", bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/cluster/heartbeat", bytes.NewReader(body))
+		if err != nil {
+			cancel()
+			continue
+		}
 		req.Header.Set("Content-Type", "application/json")
 		m.authorize(req)
 		resp, err := m.client.Do(req)
@@ -224,6 +227,35 @@ func (m *Member) Beat(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// EndSession asks the control to end a session, when a user logs out here.
+func (m *Member) EndSession(ctx context.Context, id string) error {
+	body, _ := json.Marshal(map[string]string{"session": id})
+	err := errors.New("no control address")
+	for _, base := range m.ControlURLs() {
+		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		req, rerr := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/cluster/end-session", bytes.NewReader(body))
+		if rerr != nil {
+			cancel()
+			err = rerr
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		m.authorize(req)
+		resp, rerr := m.client.Do(req)
+		cancel()
+		if rerr != nil {
+			err = rerr
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		err = fmt.Errorf("%s: %s", base, resp.Status)
+	}
+	return err
 }
 
 // JoinRequest is the body of POST /api/cluster/join.
@@ -244,11 +276,13 @@ func Join(ctx context.Context, client *http.Client, code, name string, addrs []p
 	body, _ := json.Marshal(JoinRequest{Secret: jc.Secret, Name: name, Addrs: addrs, Version: version})
 	var errs []string
 	for _, base := range jc.URLs {
-		if _, err := url.Parse(base); err != nil {
+		reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/cluster/join", bytes.NewReader(body))
+		if err != nil {
+			cancel()
+			errs = append(errs, base+": "+err.Error())
 			continue
 		}
-		reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/cluster/join", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {

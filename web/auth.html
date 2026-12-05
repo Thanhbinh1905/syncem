@@ -78,6 +78,10 @@
     {{if .CanJoin}}
     <form method="post" action="/setup" class="panel" id="panel-join" role="tabpanel" aria-labelledby="tab-join" {{if ne .Tab "join"}}hidden{{end}}>
       <input type="hidden" name="action" value="join">
+      <label class="field">
+        <span>mã thiết lập của máy này (in ở cuối lúc cài, hoặc trong log)</span>
+        <span class="line"><input name="code" value="{{.Code}}" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></span>
+      </label>
       <label for="join-code" class="field"><span>mã tham gia (Máy → Thêm máy, trên máy điều khiển)</span></label>
       <textarea class="code-box" id="join-code" name="join_code" required spellcheck="false" autocapitalize="off" placeholder="sj1....">{{.JoinCode}}</textarea>
       <p class="hint">Máy này sẽ dùng tài khoản và quyền của hệ thống đó.</p>

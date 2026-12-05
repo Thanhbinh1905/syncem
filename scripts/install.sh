@@ -95,7 +95,6 @@ fetch_unit() {
   else curl -fsSL "$unit_src/$1"; fi
 }
 
-# A relay forwards encrypted connections to machines that cannot open a port.
 if [ "$MODE" = relay ]; then
   fetch_unit syncem-relay.service | sed "s|@HOST@|$RELAY_HOST|" > /etc/systemd/system/syncem-relay.service
   systemctl daemon-reload

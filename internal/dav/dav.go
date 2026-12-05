@@ -43,7 +43,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	fs := fsys{svc: h.svc, v: p.View}
+	// WebDAV also answers browsers carrying the session cookie: an uploaded HTML
+	// or SVG file must not run scripts on this origin.
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	v := p.View
+	v.Real = h.svc.Real
+	fs := fsys{svc: h.svc, v: v}
+	if r.Method == http.MethodPut {
+		// A replacing upload is put in place only once the whole body arrived.
+		fs.upload = &body{ReadCloser: r.Body}
+		r.Body = fs.upload
+	}
 	// The WebDAV library answers 405 to a failed write; a declared size over the
 	// quota gets the proper 507 before any byte is stored.
 	if r.Method == http.MethodPut && r.ContentLength > 0 {
@@ -70,8 +80,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type fsys struct {
-	svc *files.Service
-	v   policy.View
+	svc    *files.Service
+	v      policy.View
+	upload *body // the request body of a PUT
+}
+
+// body notes whether a request body was read to its end.
+type body struct {
+	io.ReadCloser
+	done bool
+}
+
+func (b *body) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.done = true
+	}
+	return n, err
 }
 
 const tempPrefix = ".syncem-upload-"
@@ -101,28 +126,17 @@ func (f fsys) OpenFile(ctx context.Context, name string, flag int, perm os.FileM
 		if !f.v.CanChange(p) {
 			return nil, f.denied(p)
 		}
-		room, limited, err := f.room(ctx, p, flag&os.O_TRUNC != 0)
+		unlock := func() {}
+		if folder, _, ok := f.v.Quota(p); ok {
+			unlock = f.svc.LockQuota(folder)
+		}
+		file, err := f.openWrite(ctx, p, flag)
 		if err != nil {
+			unlock()
 			return nil, err
 		}
-		if flag&os.O_TRUNC != 0 {
-			// A replacing write goes to a temporary file, renamed over p on Close,
-			// so a failed upload leaves the old file intact.
-			if info, err := f.svc.Root().Stat(p); err == nil && info.IsDir() {
-				return nil, os.ErrInvalid
-			}
-			tmp := path.Join(path.Dir(p), tempPrefix+rand.Text())
-			file, err := f.svc.Root().OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
-			if err != nil {
-				return nil, err
-			}
-			return &davFile{File: file, fs: f, rel: p, tmp: tmp, room: room, limited: limited, wrote: true}, nil
-		}
-		file, err := f.svc.Root().OpenFile(p, flag, 0o644)
-		if err != nil {
-			return nil, err
-		}
-		return &davFile{File: file, fs: f, rel: p, room: room, limited: limited, wrote: true}, nil
+		file.unlock = unlock
+		return file, nil
 	}
 	if !f.v.Navigable(p) {
 		return nil, os.ErrNotExist
@@ -141,6 +155,32 @@ func (f fsys) OpenFile(ctx context.Context, name string, flag int, perm os.FileM
 		return nil, os.ErrNotExist
 	}
 	return &davFile{File: file, fs: f, rel: p}, nil
+}
+
+// openWrite opens p for writing within its quota.
+func (f fsys) openWrite(ctx context.Context, p string, flag int) (*davFile, error) {
+	room, limited, err := f.room(ctx, p, flag&os.O_TRUNC != 0)
+	if err != nil {
+		return nil, err
+	}
+	if flag&os.O_TRUNC == 0 {
+		file, err := f.svc.Root().OpenFile(p, flag, 0o644)
+		if err != nil {
+			return nil, err
+		}
+		return &davFile{File: file, fs: f, rel: p, room: room, limited: limited, wrote: true}, nil
+	}
+	// A replacing write goes to a temporary file, renamed over p on Close, so a
+	// failed upload leaves the old file intact.
+	if info, err := f.svc.Root().Stat(p); err == nil && info.IsDir() {
+		return nil, os.ErrInvalid
+	}
+	tmp := path.Join(path.Dir(p), tempPrefix+rand.Text())
+	file, err := f.svc.Root().OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	return &davFile{File: file, fs: f, rel: p, tmp: tmp, room: room, limited: limited, wrote: true}, nil
 }
 
 // room is how many bytes may still be written to p under its quota.
@@ -177,6 +217,7 @@ func (f fsys) Rename(ctx context.Context, oldName, newName string) error {
 		return os.ErrPermission
 	}
 	if folder, limit, ok := f.v.Quota(dst); ok && !policy.Within(src, folder) {
+		defer f.svc.LockQuota(folder)()
 		size, err := f.svc.Usage(ctx, src)
 		if err != nil {
 			return err
@@ -216,6 +257,7 @@ type davFile struct {
 	fs       fsys
 	rel      string
 	tmp      string // set while a replacing write goes to a temporary file
+	unlock   func() // releases the quota folder after the write
 	room     int64
 	limited  bool
 	wrote    bool
@@ -249,9 +291,12 @@ func (d *davFile) Close() error {
 	if !d.wrote {
 		return err
 	}
+	if d.unlock != nil {
+		defer d.unlock()
+	}
 	defer d.fs.svc.Changed(d.rel)
 	if d.tmp != "" {
-		if err != nil || d.exceeded || d.failed {
+		if err != nil || d.exceeded || d.failed || (d.fs.upload != nil && !d.fs.upload.done) {
 			_ = d.fs.svc.Root().Remove(d.tmp)
 			return err
 		}

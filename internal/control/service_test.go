@@ -217,8 +217,18 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	jc2, _ := ParseJoinCode(code2)
-	if j2, err := s.Join(jc2.Secret, "PC", nil, ""); err != nil || j2.Name != "PC 2" {
+	j2, err := s.Join(jc2.Secret, "PC", nil, "")
+	if err != nil || j2.Name != "PC 2" {
 		t.Fatalf("same name: %+v %v", j2, err)
+	}
+	// Renaming to a name in use also gets a number, and keeps it on later heartbeats.
+	for range 2 {
+		if err := s.Heartbeat(j2.NodeID, "laptop", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := s.Policy().Node(j2.NodeID); n.Name != "laptop 2" {
+			t.Fatalf("renamed to a taken name: %q", n.Name)
+		}
 	}
 
 	// A waiting node wakes up with only its own grants.

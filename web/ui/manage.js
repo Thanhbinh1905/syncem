@@ -115,7 +115,6 @@ function bindCopy(el) {
   $$("[data-copy]", el).forEach((b) => (b.onclick = () => copyText(b.dataset.copy)));
 }
 
-// busy disables a button while fn runs.
 async function busy(btn, fn) {
   btn.disabled = true;
   try {

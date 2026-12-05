@@ -147,7 +147,10 @@ async function setupNodes() {
   }
   NODES = data.nodes;
   const self = NODES.find((n) => n.self);
-  if (!self) return;
+  if (!self) {
+    if (DATA.elsewhere) goElsewhere();
+    return;
+  }
   const chip = $("#node");
   $(".node-name", chip).textContent = self.name;
   chip.title = "Đang xem ổ của " + self.name;
@@ -156,9 +159,18 @@ async function setupNodes() {
     chip.onclick = openNodes;
   }
   measureRoute(self);
-  setInterval(() => measureRoute(self), 5 * 60 * 1000);
-  addEventListener("online", () => measureRoute(self));
-  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && measureRoute(self));
+  // Addresses change (Tailscale Serve turned on, a new domain): reload them before measuring again.
+  const again = async () => {
+    try {
+      const r = await api("/api/nodes", { cache: "no-store" });
+      if (r.ok) NODES = (await r.json()).nodes;
+    } catch {}
+    const now = NODES.find((n) => n.self);
+    if (now) measureRoute(now);
+  };
+  setInterval(again, 5 * 60 * 1000);
+  addEventListener("online", again);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && again());
 }
 
 let measuring = false;
@@ -184,6 +196,18 @@ async function measureRoute(self) {
   } finally {
     measuring = false;
   }
+}
+
+// This machine shares nothing with the user: go to the one they can see, or let them pick.
+async function goElsewhere() {
+  if (NODES.length === 0) {
+    $(".empty-sub").textContent = "Bạn chưa được cấp thư mục nào. Nhờ admin cấp quyền nhé.";
+    return;
+  }
+  if (NODES.length > 1) return openNodes();
+  const fast = (await SyncemPaths.measure(NODES[0].addrs, NODES[0].id))[0];
+  if (fast) return SyncemPaths.handoff(fast.url, "/");
+  $(".empty-sub").textContent = `Không tới được ${NODES[0].name} từ thiết bị này.`;
 }
 
 function openNodes() {
@@ -263,8 +287,8 @@ function renderList() {
       $(".empty-title").textContent = "Không tìm thấy";
       $(".empty-sub").textContent = `Không có file nào khớp “${Q}”`;
     } else {
-      $(".empty-title").textContent = DATA.dir_exists ? "Thư mục trống" : "Thư mục chưa tồn tại";
-      $(".empty-sub").textContent = !DATA.allow_upload ? "" : IS_TOUCH
+      $(".empty-title").textContent = DATA.elsewhere ? "Máy này không chia sẻ gì cho bạn" : DATA.dir_exists ? "Thư mục trống" : "Thư mục chưa tồn tại";
+      $(".empty-sub").textContent = DATA.elsewhere ? "Đang tìm máy bạn được xem..." : !DATA.allow_upload ? "" : IS_TOUCH
         ? "Bấm Tải lên để chọn ảnh hoặc file"
         : "Kéo thả file/thư mục vào đây, dán (Ctrl+V) hoặc bấm Tải lên";
     }

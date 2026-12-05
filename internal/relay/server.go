@@ -191,14 +191,28 @@ func (s *Server) tunnel(raw net.Conn) {
 			return
 		}
 	}
+	var added []string
 	for _, n := range h.Names {
-		s.claims[n] = owner
+		if _, ok := s.claims[n]; !ok {
+			s.claims[n] = owner
+			added = append(added, n)
+		}
 	}
-	claims, _ := json.MarshalIndent(s.claims, "", "  ")
+	if len(added) > 0 {
+		// Saved under the lock, so snapshots land in order; a claim that cannot be
+		// kept across a restart is not granted.
+		claims, _ := json.MarshalIndent(s.claims, "", "  ")
+		if err := control.WriteFileAtomic(s.claimsPath(), claims); err != nil {
+			for _, n := range added {
+				delete(s.claims, n)
+			}
+			s.mu.Unlock()
+			s.log.Error("cannot save claims", "err", err)
+			fail("the relay cannot save its state")
+			return
+		}
+	}
 	s.mu.Unlock()
-	if err := control.WriteFileAtomic(s.claimsPath(), claims); err != nil {
-		s.log.Error("cannot save claims", "err", err)
-	}
 	if err := writeFrame(tc, reply{OK: true}); err != nil {
 		tc.Close()
 		return

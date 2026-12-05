@@ -133,17 +133,15 @@ func forNode(p *policy.Policy, nodeID string) *policy.Policy {
 	return &q
 }
 
-// publishLocked prunes expired records, bumps the version, saves and swaps the snapshot.
+// publishLocked prunes expired records, bumps the version, swaps the snapshot
+// and saves. The snapshot is swapped even when saving fails, so what nodes
+// enforce never lags what the management pages show; Flush retries the save.
 func (s *Service) publishLocked() error {
 	now := s.now().Unix()
 	s.st.Sessions = slices.DeleteFunc(s.st.Sessions, func(r sessionRec) bool { return r.Expires != 0 && r.Expires < now })
 	s.st.Invites = slices.DeleteFunc(s.st.Invites, func(r inviteRec) bool { return r.Expires < now })
 	s.st.JoinCodes = slices.DeleteFunc(s.st.JoinCodes, func(r joinRec) bool { return r.Expires < now })
 	s.st.Version++
-	if err := save(s.path, s.st); err != nil {
-		return err
-	}
-	s.dirty = false
 	p := &policy.Policy{
 		Version:     s.st.Version,
 		ClusterID:   s.st.ClusterID,
@@ -163,6 +161,11 @@ func (s *Service) publishLocked() error {
 	s.snap.Store(p.Index())
 	close(s.changed)
 	s.changed = make(chan struct{})
+	if err := save(s.path, s.st); err != nil {
+		s.dirty = true
+		return err
+	}
+	s.dirty = false
 	return nil
 }
 
@@ -173,8 +176,11 @@ func (s *Service) Flush() error {
 	if !s.dirty {
 		return nil
 	}
+	if err := save(s.path, s.st); err != nil {
+		return err
+	}
 	s.dirty = false
-	return save(s.path, s.st)
+	return nil
 }
 
 // --- setup and login ---
@@ -198,15 +204,30 @@ func (s *Service) SetupCode() string {
 	return s.setupCode
 }
 
+// CheckSetupCode guards what only the machine's owner may do before setup:
+// creating the first admin, or joining another cluster.
+func (s *Service) CheckSetupCode(code string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkSetupCodeLocked(code)
+}
+
+func (s *Service) checkSetupCodeLocked(code string) error {
+	if len(s.st.Users) > 0 {
+		return ErrSetupDone
+	}
+	if s.setupCode == "" || subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(code))), []byte(s.setupCode)) != 1 {
+		return ErrBadCode
+	}
+	return nil
+}
+
 // Setup creates the first admin.
 func (s *Service) Setup(code, name, password string) (policy.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.st.Users) > 0 {
-		return policy.User{}, ErrSetupDone
-	}
-	if s.setupCode == "" || subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(code))), []byte(s.setupCode)) != 1 {
-		return policy.User{}, ErrBadCode
+	if err := s.checkSetupCodeLocked(code); err != nil {
+		return policy.User{}, err
 	}
 	u, err := s.addUserLocked(name, password, policy.RoleAdmin)
 	if err != nil {
@@ -786,10 +807,11 @@ func (s *Service) updateNodeLocked(id, name string, addrs []policy.Addr, version
 	n.LastSeen = s.now().Unix()
 	n.Version = version
 	s.dirty = true
-	name = truncate(strings.TrimSpace(name), 40)
+	name = truncate(strings.TrimSpace(name), maxNodeName)
 	if name == "" {
 		name = n.Name
 	}
+	name = s.uniqueNameLocked(name, id)
 	if addrs == nil {
 		addrs = []policy.Addr{}
 	}
@@ -799,6 +821,8 @@ func (s *Service) updateNodeLocked(id, name string, addrs []policy.Addr, version
 	n.Name, n.Addrs = name, addrs
 	return s.publishLocked()
 }
+
+const maxNodeName = 40
 
 // JoinCode is what an admin copies to a new machine.
 type JoinCode struct {
@@ -869,11 +893,11 @@ func (s *Service) Join(secret, name string, addrs []policy.Addr, version string)
 		return Joined{}, ErrBadCode
 	}
 	s.st.JoinCodes = slices.Delete(s.st.JoinCodes, i, i+1)
-	name = truncate(strings.TrimSpace(name), 40)
+	name = truncate(strings.TrimSpace(name), maxNodeName)
 	if name == "" {
 		name = "may-moi"
 	}
-	name = s.uniqueNameLocked(name)
+	name = s.uniqueNameLocked(name, "")
 	if addrs == nil {
 		addrs = []policy.Addr{}
 	}
@@ -889,13 +913,14 @@ func (s *Service) Join(secret, name string, addrs []policy.Addr, version string)
 
 // uniqueNameLocked adds a number to name while another node has it, so two
 // machines with the same host name stay apart.
-func (s *Service) uniqueNameLocked(name string) string {
+func (s *Service) uniqueNameLocked(name, self string) string {
 	taken := func(n string) bool {
-		return slices.ContainsFunc(s.st.Nodes, func(r nodeRec) bool { return strings.EqualFold(r.Name, n) })
+		return slices.ContainsFunc(s.st.Nodes, func(r nodeRec) bool { return r.ID != self && strings.EqualFold(r.Name, n) })
 	}
 	out := name
 	for i := 2; taken(out); i++ {
-		out = fmt.Sprintf("%s %d", name, i)
+		suffix := fmt.Sprintf(" %d", i)
+		out = truncate(name, maxNodeName-len(suffix)) + suffix
 	}
 	return out
 }

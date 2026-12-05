@@ -157,6 +157,9 @@ type View struct {
 	Admin  bool
 	Grants []Grant
 	Scope  *Grant
+	// Real resolves the symlinks in a path. When set, a user limited to some
+	// folders must also be allowed on the path a symlink leads to.
+	Real func(p string) (string, bool)
 }
 
 // Within reports whether p is g or inside it.
@@ -166,6 +169,17 @@ func Within(p, g string) bool {
 
 // Can reports whether the user may read (or, with write, change) p.
 func (v View) Can(p string, write bool) bool {
+	if !v.can(p, write) {
+		return false
+	}
+	if v.Real == nil || (v.Admin && v.Scope == nil) {
+		return true
+	}
+	real, ok := v.Real(p)
+	return ok && (real == p || v.can(real, write))
+}
+
+func (v View) can(p string, write bool) bool {
 	if s := v.Scope; s != nil {
 		if s.NodeID != v.NodeID || !Within(p, s.Path) || (write && s.Access != Write) {
 			return false

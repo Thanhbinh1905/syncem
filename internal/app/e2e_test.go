@@ -2,18 +2,28 @@ package app_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
 	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/client"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
 )
@@ -246,6 +256,13 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	for _, p := range []string{"/Photos/a.jpg", "/Movies/m.mp4", "/Secret/s.txt"} {
 		send(t, boss, req{method: "PUT", url: n.URL + p, body: "12345"})
 	}
+	// Links the drive's owner made inside a shared folder do not open the folders they lead to.
+	if err := os.Symlink("../Secret", filepath.Join(n.Root, "Photos", "secret-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../Secret/s.txt", filepath.Join(n.Root, "Movies", "s-link.txt")); err != nil {
+		t.Fatal(err)
+	}
 	spec := control.InviteSpec{Name: "lan", Grants: []policy.Grant{
 		{NodeID: n.App.NodeID, Path: "Photos", Access: policy.Write, Quota: 1024},
 		{NodeID: n.App.NodeID, Path: "Movies", Access: policy.Read},
@@ -291,6 +308,10 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	}{
 		{"GET", "/Secret/s.txt", "", nil, 404},
 		{"GET", "/Secret/?json", "", nil, 404},
+		{"GET", "/Photos/secret-link/s.txt", "", nil, 404},
+		{"GET", "/Photos/secret-link/?json", "", nil, 404},
+		{"PUT", "/Photos/secret-link/w.txt", "x", nil, 404},
+		{"GET", "/Movies/s-link.txt", "", nil, 404},
 		{"GET", "/?zip", "", nil, 403},
 		{"GET", "/Movies/m.mp4", "", nil, 200},
 		{"PUT", "/Movies/new.txt", "x", nil, 403},
@@ -308,6 +329,29 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 		if res.StatusCode != c.want {
 			t.Errorf("lan %s %s = %d, want %d", c.method, c.path, res.StatusCode, c.want)
 		}
+	}
+	// Uploads at the same time cannot share the room left under the quota.
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			send(t, lan, req{method: "PUT", url: fmt.Sprintf("%s/Photos/p%d.bin", n.URL, i), body: strings.Repeat("p", 300)})
+		}()
+	}
+	wg.Wait()
+	var used int64
+	_ = filepath.WalkDir(filepath.Join(n.Root, "Photos"), func(_ string, d fs.DirEntry, _ error) error {
+		if info, err := d.Info(); err == nil && info.Mode().IsRegular() {
+			used += info.Size()
+		}
+		return nil
+	})
+	if used > 1024 {
+		t.Errorf("parallel uploads filled Photos to %d bytes, quota 1024", used)
+	}
+	for i := range 8 {
+		_ = os.Remove(filepath.Join(n.Root, "Photos", fmt.Sprintf("p%d.bin", i)))
 	}
 	if _, err := os.Stat(filepath.Join(n.Root, "Photos", "big.bin")); err == nil {
 		t.Error("an upload over quota was kept")
@@ -329,6 +373,16 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	}
 	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/Movies/m.mp4", bearer: tok.Token}); res.StatusCode != 404 {
 		t.Errorf("scoped outside: %d", res.StatusCode)
+	}
+	// It cannot manage the account: no new tokens, no ending other sessions.
+	for _, c := range []req{
+		{method: "POST", url: n.URL + "/api/me/tokens", hdr: api, body: `{"name":"copy"}`, bearer: tok.Token},
+		{method: "GET", url: n.URL + "/api/me/sessions", hdr: api, bearer: tok.Token},
+		{method: "POST", url: n.URL + "/api/me/password", hdr: api, body: `{"old":"password9","new":"password7"}`, bearer: tok.Token},
+	} {
+		if res, _ := send(t, nil, c); res.StatusCode != 403 {
+			t.Errorf("scoped %s %s: %d", c.method, c.url, res.StatusCode)
+		}
 	}
 
 	// WebDAV: the user name and a token as the password; the listing is filtered.
@@ -361,11 +415,37 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(n.Root, "Photos", "d.txt")); err != nil || string(b) != "dav" {
 		t.Errorf("file replaced by a failed upload: %q %v", b, err)
 	}
+	// An upload cut off half way also keeps the old file.
+	conn, err := net.Dial("tcp", strings.TrimPrefix(n.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(conn, "PUT /dav/Photos/d.txt HTTP/1.1\r\nHost: x\r\nAuthorization: Basic %s\r\nContent-Length: 100\r\n\r\npartial",
+		base64.StdEncoding.EncodeToString([]byte("lan:"+tok.Token)))
+	time.Sleep(100 * time.Millisecond)
+	conn.Close()
+	apptest.WaitFor(t, "the cut-off upload to end", func() bool {
+		entries, _ := os.ReadDir(filepath.Join(n.Root, "Photos"))
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".syncem-upload-") {
+				return false
+			}
+		}
+		return true
+	})
+	if b, err := os.ReadFile(filepath.Join(n.Root, "Photos", "d.txt")); err != nil || string(b) != "dav" {
+		t.Errorf("file replaced by a cut-off upload: %q %v", b, err)
+	}
 	if res, _ := send(t, nil, req{method: "MKCOL", url: n.URL + "/dav/Secret/x", basic: [2]string{"lan", tok.Token}}); res.StatusCode < 400 {
 		t.Errorf("dav mkcol outside: %d", res.StatusCode)
 	}
-	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/dav/Secret/s.txt", basic: [2]string{"lan", tok.Token}}); res.StatusCode != 404 {
-		t.Errorf("dav read outside: %d", res.StatusCode)
+	if res, _ := send(t, nil, req{method: "GET", url: n.URL + "/dav/Photos/d.txt", basic: [2]string{"lan", tok.Token}}); res.Header.Get("Content-Security-Policy") != "sandbox" {
+		t.Errorf("dav read without sandbox: %q", res.Header.Get("Content-Security-Policy"))
+	}
+	for _, p := range []string{"/dav/Secret/s.txt", "/dav/Photos/secret-link/s.txt", "/dav/Movies/s-link.txt"} {
+		if res, _ := send(t, nil, req{method: "GET", url: n.URL + p, basic: [2]string{"lan", tok.Token}}); res.StatusCode != 404 {
+			t.Errorf("dav read outside %s: %d", p, res.StatusCode)
+		}
 	}
 
 	// Locking lan ends every session at once.
@@ -412,11 +492,37 @@ func TestCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The laptop makes the granted folder, so lan has somewhere to open and upload.
+	apptest.WaitFor(t, "the granted folder on the laptop", func() bool {
+		info, err := os.Stat(filepath.Join(laptop.Root, "Drop"))
+		return err == nil && info.IsDir()
+	})
 
 	// The CLI logs in through the laptop: it points at the control.
 	res, body := send(t, nil, req{method: "POST", url: laptop.URL + "/api/token", basic: [2]string{"lan", "password9"}})
 	if res.StatusCode != 409 || !strings.Contains(body, pc.URL) {
 		t.Fatalf("token on a member: %d %s", res.StatusCode, body)
+	}
+	// The CLI client finds the control without sending the password to the laptop.
+	var sawPassword atomic.Bool
+	target, _ := url.Parse(laptop.URL)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			sawPassword.Store(true)
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer front.Close()
+	cl, err := client.New(front.URL, "", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := cl.Login(t.Context(), "lan", "password9"); err != nil || tok == "" {
+		t.Fatalf("cli login through the laptop: %v", err)
+	}
+	if sawPassword.Load() {
+		t.Error("the laptop received the password")
 	}
 	lanTok := token(t, pc.URL, "lan", "password9")
 	apptest.WaitFor(t, "session on the laptop", func() bool {
@@ -430,6 +536,14 @@ func TestCluster(t *testing.T) {
 	_, body = send(t, nil, req{method: "GET", url: pc.URL + "/api/nodes", bearer: lanTok})
 	if !strings.Contains(body, lapID) || strings.Contains(body, `"id":"`+pc.App.NodeID+`"`) {
 		t.Errorf("nodes for lan: %s", body)
+	}
+	// The PC's page offers lan the machines they can see, rather than a bare 404.
+	res, body = send(t, nil, req{method: "GET", url: pc.URL + "/", bearer: lanTok, hdr: map[string]string{"Accept": "text/html"}})
+	_, enc, _ := strings.Cut(body, `<template id="index-data">`)
+	enc, _, _ = strings.Cut(enc, "<")
+	page, _ := base64.StdEncoding.DecodeString(enc)
+	if res.StatusCode != 200 || !strings.Contains(string(page), `"elsewhere":true`) || !strings.Contains(string(page), `"paths":[]`) {
+		t.Errorf("PC page for lan: %d %s", res.StatusCode, page)
 	}
 	if res, _ := send(t, nil, req{method: "GET", url: pc.URL + "/?json", bearer: lanTok}); res.StatusCode != 404 {
 		t.Errorf("lan on the PC: %d", res.StatusCode)
@@ -468,6 +582,13 @@ func TestCluster(t *testing.T) {
 	}
 	if res, _ := send(t, nil, req{method: "POST", url: laptop.URL + "/api/session", hdr: api, body: `{"token":"v2.e30.bad"}`}); res.StatusCode != 401 {
 		t.Errorf("forged handoff: %d", res.StatusCode)
+	}
+	// Logging out on the laptop ends that very session on the control.
+	if res, _ := send(t, c, req{method: "GET", url: laptop.URL + "/logout"}); res.StatusCode != 303 {
+		t.Errorf("logout on the laptop: %d", res.StatusCode)
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: pc.URL + "/api/me", hdr: api, bearer: frag.Get("t")}); res.StatusCode != 401 {
+		t.Errorf("session after logout on the laptop: %d", res.StatusCode)
 	}
 
 	// Revoking on the control reaches the laptop within seconds.
@@ -542,5 +663,29 @@ func TestLegacyCredentialsThatBreakTheRules(t *testing.T) {
 	}
 	if res, body := send(t, nil, req{method: "GET", url: n.URL + "/setup"}); res.StatusCode != http.StatusOK || !strings.Contains(body, "Tạo tài khoản admin") {
 		t.Fatalf("setup page: %d", res.StatusCode)
+	}
+}
+
+// Joining another cluster from the setup page needs this machine's setup code,
+// so whoever reaches a fresh machine first cannot take it over.
+func TestSetupJoinNeedsSetupCode(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	fresh := apptest.Start(t, apptest.Options{NoAdmin: true})
+	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	join := url.Values{"action": {"join"}, "join_code": {pc.JoinCode(t)}, "code": {"wrong"}}
+	res, body := send(t, nil, req{method: "POST", url: fresh.URL + "/setup", hdr: form, body: join.Encode()})
+	if res.StatusCode != 400 || !strings.Contains(body, "Mã thiết lập") {
+		t.Fatalf("join with a wrong setup code: %d", res.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(fresh.StateDir, "node.json")); err == nil {
+		t.Fatal("joined without the setup code")
+	}
+	code, err := os.ReadFile(filepath.Join(fresh.StateDir, "setup-code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	join.Set("code", strings.TrimSpace(string(code)))
+	if res, body := send(t, nil, req{method: "POST", url: fresh.URL + "/setup", hdr: form, body: join.Encode()}); res.StatusCode != 200 {
+		t.Fatalf("join with the setup code: %d %s", res.StatusCode, body)
 	}
 }
