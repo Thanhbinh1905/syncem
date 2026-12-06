@@ -25,7 +25,7 @@ Run the same command again to update. Docker: `docker compose -f deployments/com
 
 | Page | What you do there |
 | --- | --- |
-| Account | Change your password, sign devices out, make a token for an agent or for mounting a drive |
+| Account | Change your password, sign devices out, make a token for an agent or for mounting a drive, pick a theme |
 | Users | Invite people by link, choose which folders on which machine they see, read or write, with a size limit |
 | Machines | A diagram of the machines and their relays; add one with a join code, open one for its addresses, remove one |
 | Access | Name this machine and choose how it is reached: Tailscale, your own domain, a relay |
@@ -79,3 +79,13 @@ How it works: [docs/design.md](docs/design.md).
 ## License
 
 MIT
+
+## Themes
+
+Each person picks a theme on **Account → Theme**. To add one, an admin chooses **Install from GitHub** and enters its repository as `owner/repo`. To make your own, start from [themes/template](themes/template).
+
+| Theme | Author |
+| --- | --- |
+| [Notebook](themes/notebook) | built-in |
+| [Pixel Paper](themes/pixel-paper) | built-in |
+| [Arcade](themes/arcade) | built-in |
