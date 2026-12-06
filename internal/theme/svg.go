@@ -20,10 +20,15 @@ var svgElements = []string{
 	"feMorphology", "feOffset", "feTile", "feTurbulence", "feDropShadow",
 }
 
+// svgPaint lists the attributes a browser reads as CSS values that may hold url().
+var svgPaint = []string{
+	"fill", "stroke", "filter", "clip-path", "mask", "marker", "marker-start", "marker-mid", "marker-end", "cursor",
+}
+
 func checkSVG(file string, b []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	dec.Strict = true
-	depth, inMetadata, root := 0, 0, false
+	depth, root := 0, false
 	inStyle := false
 	for {
 		tok, err := dec.Token()
@@ -50,9 +55,7 @@ func checkSVG(file string, b []byte) error {
 				root = true
 			}
 			depth++
-			if inMetadata > 0 || t.Name.Local == "metadata" {
-				inMetadata++
-			} else if !slices.Contains(svgElements, t.Name.Local) || (t.Name.Space != "" && t.Name.Space != "http://www.w3.org/2000/svg") {
+			if !slices.Contains(svgElements, t.Name.Local) || (t.Name.Space != "" && t.Name.Space != "http://www.w3.org/2000/svg") {
 				return fail(CodeSVG, file, "<%s> is not allowed", t.Name.Local)
 			}
 			for _, a := range t.Attr {
@@ -62,10 +65,12 @@ func checkSVG(file string, b []byte) error {
 					return fail(CodeSVG, file, "event attribute %s is not allowed", a.Name.Local)
 				case name == "href" && !strings.HasPrefix(strings.TrimSpace(a.Value), "#"):
 					return fail(CodeSVG, file, "links may only point inside the file (#id)")
-				case name == "style":
+				case name == "style" || slices.Contains(svgPaint, name):
 					if err := checkSVGStyle(file, a.Value); err != nil {
 						return err
 					}
+				case strings.Contains(strings.ToLower(a.Value), "url("):
+					return fail(CodeSVG, file, "url() is not allowed in %s", a.Name.Local)
 				}
 			}
 			inStyle = t.Name.Local == "style"
@@ -78,9 +83,6 @@ func checkSVG(file string, b []byte) error {
 		case xml.EndElement:
 			depth--
 			inStyle = false
-			if inMetadata > 0 {
-				inMetadata--
-			}
 		}
 	}
 	if !root {

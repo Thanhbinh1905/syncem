@@ -111,12 +111,28 @@ func sampleTheme(css string) map[string]string {
 	}
 }
 
+func withFile(files map[string]string, name, body string) map[string]string {
+	files[name] = body
+	return files
+}
+
 func TestThemeInstallChooseAndSync(t *testing.T) {
 	gh := fakeGitHub(t, map[string]map[string]string{
 		"octo/paper":    sampleTheme(`body { color: #123456; }`),
 		"octo/script":   func() map[string]string { f := sampleTheme(`body{}`); f["build.js"] = "alert(1)"; return f }(),
 		"octo/external": sampleTheme(`body { background: url(https://evil.example/x.png) }`),
 		"octo/import":   sampleTheme(`@import url(theme.css);`),
+		"octo/svg-metadata": withFile(sampleTheme(`body{}`), "icons/x.svg",
+			`<svg xmlns="http://www.w3.org/2000/svg"><metadata><foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" src="https://evil.example/"/></foreignObject></metadata></svg>`),
+		"octo/svg-fill": withFile(sampleTheme(`body{}`), "icons/x.svg",
+			`<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4" fill="url(https://evil.example/paint.svg#x)"/></svg>`),
+		"octo/nested": func() map[string]string {
+			f := map[string]string{"README.md": "# Paper"}
+			for p, b := range sampleTheme(`body{}`) {
+				f["paper/"+p] = b
+			}
+			return f
+		}(),
 	})
 	pc := apptest.Start(t, apptest.Options{Name: "PC", GitHub: gh})
 	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
@@ -136,11 +152,15 @@ func TestThemeInstallChooseAndSync(t *testing.T) {
 	}
 
 	// Themes that break the rules are refused before anything is stored.
-	for repo, code := range map[string]string{"octo/script": "script", "octo/external": "css-external-url", "octo/import": "css-import"} {
+	for repo, code := range map[string]string{"octo/script": "script", "octo/external": "css-external-url", "octo/import": "css-import", "octo/svg-metadata": "svg", "octo/svg-fill": "svg"} {
 		res, body := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "` + repo + `"}`, hdr: api})
 		if res.StatusCode != 422 || !strings.Contains(body, code) {
 			t.Errorf("inspect %s: %d %s", repo, res.StatusCode, body)
 		}
+	}
+	// A theme kept in one folder of its repository is found there.
+	if res, body := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "octo/nested"}`, hdr: api}); res.StatusCode != 200 || !strings.Contains(body, `"name":"Paper"`) {
+		t.Errorf("inspect a theme in a folder: %d %s", res.StatusCode, body)
 	}
 	if res, _ := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "octo/missing"}`, hdr: api}); res.StatusCode != 404 {
 		t.Errorf("inspect a missing repo: %d", res.StatusCode)

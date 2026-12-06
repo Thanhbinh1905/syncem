@@ -79,28 +79,31 @@ func LoadFS(fsys fs.FS) (*Bundle, error) {
 	return NewBundle(files)
 }
 
-// NewBundle checks a theme given as its files by slash-separated path. Files
-// syncem has no use for (a README, a LICENSE, CI config) are dropped; a
-// script anywhere fails the theme.
+// NewBundle checks a theme given as its files by slash-separated path. The
+// theme sits at the root, or in the one top folder that holds a theme.json.
+// Files syncem has no use for (a README, a LICENSE, CI config, anything
+// outside that folder) are dropped; a script anywhere fails the theme.
 func NewBundle(all map[string][]byte) (*Bundle, error) {
 	files := map[string][]byte{}
 	total := 0
-	for _, p := range slices.Sorted(maps.Keys(all)) {
-		ext := strings.ToLower(path.Ext(p))
+	root := themeRoot(all)
+	for _, full := range slices.Sorted(maps.Keys(all)) {
+		ext := strings.ToLower(path.Ext(full))
 		if slices.Contains(scriptTypes, ext) {
-			return nil, fail(CodeScript, p, "themes may not contain scripts or HTML")
+			return nil, fail(CodeScript, full, "themes may not contain scripts or HTML")
 		}
-		if !kept(p, ext) {
+		p, inside := strings.CutPrefix(full, root)
+		if !inside || !kept(p, ext) {
 			continue
 		}
 		if !safePath.MatchString(p) {
 			return nil, fail(CodePath, p, "use only letters, digits, '.', '_' and '-' in file names")
 		}
-		if len(all[p]) > MaxFileSize {
+		if len(all[full]) > MaxFileSize {
 			return nil, fail(CodeTooLarge, p, "a file may be at most %d MiB", MaxFileSize>>20)
 		}
-		total += len(all[p])
-		files[p] = all[p]
+		total += len(all[full])
+		files[p] = all[full]
 	}
 	if total > MaxTotalSize {
 		return nil, fail(CodeTooLarge, "", "a theme may be at most %d MiB", MaxTotalSize>>20)
@@ -141,6 +144,24 @@ func NewBundle(all map[string][]byte) (*Bundle, error) {
 		return nil, err
 	}
 	return &Bundle{Manifest: m, Files: files, Hash: hashFiles(files)}, nil
+}
+
+// themeRoot is "" when theme.json is at the root, otherwise "dir/" for the
+// only top folder holding one.
+func themeRoot(all map[string][]byte) string {
+	if _, ok := all[ManifestFile]; ok {
+		return ""
+	}
+	var roots []string
+	for p := range all {
+		if dir, rest, ok := strings.Cut(p, "/"); ok && rest == ManifestFile {
+			roots = append(roots, dir+"/")
+		}
+	}
+	if len(roots) != 1 {
+		return ""
+	}
+	return roots[0]
 }
 
 func kept(p, ext string) bool {

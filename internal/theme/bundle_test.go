@@ -111,6 +111,23 @@ func TestNewBundleRejects(t *testing.T) {
 		"svg style url": {func(f map[string][]byte) {
 			f["icons/dir.svg"] = []byte(`<svg><path style="fill:url(https://evil.example/#a)"/></svg>`)
 		}, CodeSVG},
+		"svg in metadata": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><metadata><foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" src="https://evil.example/"/></foreignObject></metadata></svg>`)
+		}, CodeSVG},
+		"svg fill url": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><path fill="url(https://evil.example/paint.svg#x)"/></svg>`)
+		}, CodeSVG},
+		"svg escaped url": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><path stroke="u\72l(https://evil.example/#a)"/></svg>`)
+		}, CodeSVG},
+		"svg url elsewhere": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><path stop-color="url(https://evil.example/#a)"/></svg>`)
+		}, CodeSVG},
+		"script outside the theme folder": {func(f map[string][]byte) { inFolder(f); f["tools/build.js"] = []byte("x") }, CodeScript},
+		"two theme folders": {func(f map[string][]byte) {
+			inFolder(f)
+			f["other/theme.json"] = []byte(`{"schema": 1, "name": "X"}`)
+		}, CodeMissingFile},
 		"not svg":   {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<html><body>x</body></html>`) }, CodeSVG},
 		"fake png":  {func(f map[string][]byte) { f["preview.png"] = []byte("<script>alert(1)</script>") }, CodeImage},
 		"fake font": {func(f map[string][]byte) { f["fonts/t.woff2"] = []byte("<script>alert(1)</script>") }, CodeFileType},
@@ -153,6 +170,37 @@ func TestNewBundleRejects(t *testing.T) {
 				t.Fatalf("err = %v, want code %s", err, c.code)
 			}
 		})
+	}
+}
+
+// inFolder moves the theme into one top folder, as a repository may keep it.
+func inFolder(f map[string][]byte) {
+	for p, b := range validFiles() {
+		delete(f, p)
+		f["paper/"+p] = b
+	}
+}
+
+func TestNewBundleFindsThemeInOneFolder(t *testing.T) {
+	files := validFiles()
+	inFolder(files)
+	files["README.md"] = []byte("# readme")
+	files["docs/shot.png"] = pngBytes
+	b, err := NewBundle(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := NewBundle(validFiles())
+	if b.Hash != want.Hash {
+		t.Fatalf("files = %v, want the theme of the folder only", b.Files)
+	}
+}
+
+func TestBundleKeepsSVGPaintInsideTheFile(t *testing.T) {
+	files := validFiles()
+	files["icons/dir.svg"] = []byte(`<svg xmlns="http://www.w3.org/2000/svg"><metadata><title>x</title></metadata><defs><linearGradient id="g"/></defs><path fill="url(#g)" stroke="url('#g')"/></svg>`)
+	if _, err := NewBundle(files); err != nil {
+		t.Fatal(err)
 	}
 }
 

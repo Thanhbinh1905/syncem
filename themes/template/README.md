@@ -299,7 +299,7 @@ Paths use letters, digits, `.`, `_` and `-`, separated by `/`, and may not start
 
 **Fonts** must be in the theme; the page cannot load fonts from elsewhere. Include the font's license (for example `fonts/OFL.txt`; text files are not installed, but they belong in your repository). Fonts from Google Fonts can be downloaded as `.woff2`; take the `latin`, `latin-ext` and `vietnamese` subsets so Vietnamese text renders.
 
-**Pictures** must really be what their extension says. SVG files may use shapes, paths, text, gradients, patterns, masks, clip paths and filters. Not allowed in SVG: scripts, `on…` event attributes, `<foreignObject>`, `<image>` or links to anything outside the file (`href` must start with `#`), `url()` other than `url(#id)`, and DOCTYPE entities.
+**Pictures** must really be what their extension says. SVG files may use shapes, paths, text, gradients, patterns, masks, clip paths and filters. Not allowed in SVG: scripts, `on…` event attributes, `<foreignObject>`, `<image>` or links to anything outside the file (`href` must start with `#`), `url()` other than `url(#id)` (in `style`, `<style>` or attributes such as `fill` and `stroke`), and DOCTYPE entities. The same rules apply inside `<metadata>`, so remove editor metadata (Inkscape, Illustrator) before you ship the file.
 
 **The page enforces it too.** syncem pages send a Content-Security-Policy that loads styles, fonts and pictures from the syncem node only. A rule that slipped past the checks would still load nothing.
 
@@ -348,7 +348,7 @@ To try it signed out, apply it once while signed in: the browser remembers the t
 
 ## Publish and install
 
-1. Create a **public** GitHub repository, for example `your-name/syncem-theme-paper`, with `theme.json` at the top level (a single top folder is also fine).
+1. Create a **public** GitHub repository, for example `your-name/syncem-theme-paper`, with `theme.json` at the top level, or in one top folder such as `paper/theme.json`. With a folder, syncem installs only that folder, and a script anywhere in the repository still rejects the theme.
 2. Push the files. Optionally create a release: syncem installs the latest release, or the default branch when there is none.
 3. In syncem, an admin goes to **Account → Theme → Install from GitHub** and types `your-name/syncem-theme-paper` (a full `https://github.com/...` link also works). syncem shows the repository, its description, stars, the release or branch, the commit and your preview, checks the theme, and installs it on confirmation.
 4. Everyone on that syncem picks it on their own account page. The theme reaches the other machines of the network by itself.
