@@ -10,11 +10,11 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/theme"
 )
 
-//go:embed notebook
+//go:embed notebook pixel-paper arcade
 var embedded embed.FS
 
 // IDs of the built-in themes, in the order the picker shows them.
-var IDs = []string{"notebook"}
+var IDs = []string{"notebook", "pixel-paper", "arcade"}
 
 // Builtins checks and returns the built-in themes.
 func Builtins() ([]theme.Builtin, error) {

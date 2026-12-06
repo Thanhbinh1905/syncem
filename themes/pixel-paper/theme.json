@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "Pixel Paper",
+  "author": "built-in",
+  "version": "1.0.0",
+  "description": "Sketch meets 8-bit: graph paper, pixel frames and icons, handwritten file names.",
+  "color_scheme": "light",
+  "theme_color": "#f6f3e8",
+  "icons": {
+    "logo": "icons/kind-logo.svg",
+    "dir": "icons/kind-dir.svg",
+    "img": "icons/kind-img.svg",
+    "vid": "icons/kind-vid.svg",
+    "aud": "icons/kind-aud.svg",
+    "zip": "icons/kind-zip.svg",
+    "doc": "icons/kind-doc.svg",
+    "file": "icons/kind-file.svg"
+  }
+}
