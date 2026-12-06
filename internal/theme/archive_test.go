@@ -49,8 +49,9 @@ func tarGz(t *testing.T, entries ...entry) []byte {
 			}
 		}
 	}
-	tw.Close()
-	gz.Close()
+	if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
 	return buf.Bytes()
 }
 

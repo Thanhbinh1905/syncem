@@ -108,13 +108,11 @@
         location.reload();
       } catch (err) {
         btn.disabled = false;
-        const t2 = document.querySelector(".toast");
-        if (t2) {
-          t2.textContent = err.message;
-          t2.classList.add("error");
-          t2.hidden = false;
-          setTimeout(() => (t2.hidden = true), 5000);
-        }
+        const toast = document.querySelector(".toast");
+        toast.textContent = err.message;
+        toast.classList.add("error");
+        toast.hidden = false;
+        setTimeout(() => (toast.hidden = true), 5000);
       }
     },
   };

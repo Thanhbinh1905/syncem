@@ -268,12 +268,12 @@ func (lx *lexer) str(quote rune) (token, error) {
 	for lx.pos < len(lx.s) {
 		r := lx.s[lx.pos]
 		lx.pos++
-		switch {
-		case r == quote:
+		switch r {
+		case quote:
 			return token{kind: tString, value: b.String()}, nil
-		case r == '\n':
+		case '\n':
 			return token{}, syntaxError("a string is not closed")
-		case r == '\\':
+		case '\\':
 			if lx.pos >= len(lx.s) {
 				return token{}, syntaxError("a string is not closed")
 			}

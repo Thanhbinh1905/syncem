@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,11 +86,16 @@ func fakeGitHub(t *testing.T, repos map[string]map[string]string) string {
 		gz := gzip.NewWriter(w)
 		tw := tar.NewWriter(gz)
 		for name, body := range files {
-			tw.WriteHeader(&tar.Header{Name: r.PathValue("repo") + "-" + sha + "/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
-			io.WriteString(tw, body)
+			if err := tw.WriteHeader(&tar.Header{Name: r.PathValue("repo") + "-" + sha + "/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+				t.Error(err)
+			}
+			if _, err := io.WriteString(tw, body); err != nil {
+				t.Error(err)
+			}
 		}
-		tw.Close()
-		gz.Close()
+		if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+			t.Error(err)
+		}
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -181,9 +187,13 @@ func TestThemeInstallChooseAndSync(t *testing.T) {
 
 	// Members cannot install.
 	tok, _, _ := pc.App.Control.CreateInvite(control.InviteSpec{Name: "lan"})
-	pc.App.Control.AcceptInvite(tok, "password9")
+	if _, err := pc.App.Control.AcceptInvite(tok, "password9"); err != nil {
+		t.Fatal(err)
+	}
 	lan := browser(t)
-	lan.PostForm(pc.URL+"/login", url.Values{"user": {"lan"}, "password": {"password9"}})
+	if res, err := lan.PostForm(pc.URL+"/login", url.Values{"user": {"lan"}, "password": {"password9"}}); err != nil || res.StatusCode != 303 {
+		t.Fatalf("member login: %v", err)
+	}
 	if res, _ := send(t, lan, req{method: "POST", url: pc.URL + "/api/admin/themes", body: `{"repo": "octo/paper", "commit": "` + cand.Commit + `"}`, hdr: api}); res.StatusCode != 403 {
 		t.Errorf("member install: %d", res.StatusCode)
 	}

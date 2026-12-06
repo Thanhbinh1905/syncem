@@ -123,7 +123,9 @@ func TestRegistrySyncRefusesTamperedThemes(t *testing.T) {
 
 	good := bundleOf(t, "Other")
 	archive.Reset()
-	good.WriteArchive(&archive)
+	if err := good.WriteArchive(&archive); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Sync([]Ref{{ID: "evil/theme", Hash: "0123456789abcdef"}}, fetch); err == nil || r.Get("evil/theme") != nil {
 		t.Fatal("a theme whose content does not match its hash was loaded")
 	}
@@ -167,13 +169,18 @@ func TestRegistryLocalThemeFollowsItsFolder(t *testing.T) {
 	r, _ := newRegistry(t)
 	dir := t.TempDir()
 	for name, body := range validFiles() {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
-		os.WriteFile(filepath.Join(dir, name), body, 0o644)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	write := func(css string) {
-		os.WriteFile(filepath.Join(dir, "theme.css"), []byte(css), 0o644)
 		later := time.Now().Add(time.Minute)
-		os.Chtimes(filepath.Join(dir, "theme.css"), later, later)
+		if err := errors.Join(os.WriteFile(filepath.Join(dir, "theme.css"), []byte(css), 0o644), os.Chtimes(filepath.Join(dir, "theme.css"), later, later)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	write(`body { color: red; }`)
 	var broken []error
