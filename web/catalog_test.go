@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -14,6 +15,11 @@ var goMessageKey = regexp.MustCompile(`"(errors|auth|manage)\.([A-Za-z][A-Za-z0-
 var vietnameseSource = regexp.MustCompile(`[\x{00C0}-\x{024F}\x{1EA0}-\x{1EF9}]`)
 
 func TestLanguageCatalogKeysMatch(t *testing.T) {
+	for key := range catalogs["vi"] {
+		if !regexp.MustCompile(`^[a-z][a-zA-Z0-9-]*(?:\.[a-z][a-zA-Z0-9-]*)+$`).MatchString(key) || regexp.MustCompile(`(?:^|\.)extra[0-9]+(?:\.|$)`).MatchString(key) {
+			t.Errorf("catalog key %q is not semantic and namespaced", key)
+		}
+	}
 	for key := range catalogs["vi"] {
 		if _, ok := catalogs["en"][key]; !ok {
 			t.Errorf("English catalog is missing key %q", key)
@@ -71,6 +77,29 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 			if _, ok := catalogs["en"][key]; !ok {
 				t.Errorf("%s references missing English catalog key %q", path, key)
 			}
+		}
+	}
+}
+
+func TestOpenNodesTitleUsesCatalog(t *testing.T) {
+	source, err := embedded.ReadFile("ui/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(source), "Xem ") {
+		t.Fatal("openNodes contains hard-coded Vietnamese text")
+	}
+}
+
+func TestTranslationsStayOutOfMarkupNames(t *testing.T) {
+	invalid := regexp.MustCompile(`data-\$\{i18n|(?:class|id|name)=["'][^"']*\$\{i18n|(?:href|src)=["'][^"']*\$\{i18n|querySelector(?:All)?\([^)]*i18n[^)]*\)`)
+	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/theme.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js"} {
+		source, err := embedded.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if match := invalid.Find(source); match != nil {
+			t.Errorf("%s contains a translation in an attribute name, URL or selector: %s", path, match)
 		}
 	}
 }

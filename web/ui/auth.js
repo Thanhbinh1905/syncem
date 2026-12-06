@@ -35,8 +35,8 @@ if (status) {
       return;
     }
     status.textContent = urls.length
-      ? i18n("ui.049")
-      : i18n("ui.133");
+      ? i18n("ui.could-not-connect-to-the-control-device-try-one-of-the")
+      : i18n("ui.this-device-has-not-received-information-from-the-cont");
     const list = document.getElementById("remote-routes");
     for (const u of urls) {
       const li = document.createElement("li");

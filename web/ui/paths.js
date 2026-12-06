@@ -3,8 +3,8 @@
 // Shared by every page.
 window.SyncemPaths = (() => {
   const KIND = document.documentElement.lang === "en"
-    ? { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: "Domain", relay: i18n("ui.168"), extra: "Direct" }
-    : { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: i18n("ui.219"), relay: i18n("ui.168"), extra: i18n("ui.211") };
+    ? { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: "Domain", relay: i18n("ui.relay"), extra: "Direct" }
+    : { tailscale: "Tailscale", funnel: "Tailscale Funnel", domain: i18n("ui.domain"), relay: i18n("ui.relay"), extra: i18n("ui.direct") };
 
   const origin = (u) => { try { return new URL(u).origin; } catch { return ""; } };
 
@@ -55,7 +55,7 @@ window.SyncemPaths = (() => {
     location.href = to + "/__syncem/handoff#" + frag.toString();
   }
 
-  const label = (kind) => KIND[kind] || i18n("ui.211");
+  const label = (kind) => KIND[kind] || i18n("ui.direct");
 
   return { probe, measure, handoff, origin, label };
 })();

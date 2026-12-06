@@ -69,14 +69,14 @@ function fmtSize(n) {
 const rtf = new Intl.RelativeTimeFormat(document.documentElement.lang === "en" ? "en" : "vi", { numeric: "auto" });
 function fmtTime(ms) {
   const s = (Date.now() - ms) / 1000;
-  if (s < 45) return i18n("ui.318");
+  if (s < 45) return i18n("ui.just-now");
   if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
   if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
   if (s < 7 * 86400) return rtf.format(-Math.round(s / 86400), "day");
   return new Date(ms).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const metaOf = (p) => (isDir(p) ? `${p.size}${i18n("ui.010")}` : fmtSize(p.size)) + " · " + fmtTime(p.mtime);
+const metaOf = (p) => (isDir(p) ? `${p.size}${i18n("ui.items")}` : fmtSize(p.size)) + " · " + fmtTime(p.mtime);
 
 /* ---------- toast ---------- */
 let toastTimer;
@@ -92,7 +92,7 @@ function toast(msg, error = false) {
 async function ok(res) {
   if (res.status === 401) {
     location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
-    throw new Error(i18n("ui.extra01"));
+    throw new Error(i18n("ui.session.expired"));
   }
   if (res.status >= 400) {
     const text = await res.text().catch(() => "");
@@ -104,7 +104,7 @@ async function ok(res) {
 /* ---------- header / breadcrumbs ---------- */
 function renderCrumbs() {
   const nav = $(".crumbs");
-  const home = document.documentElement.lang === "en" ? i18n("ui.084") : i18n("ui.202");
+  const home = document.documentElement.lang === "en" ? i18n("ui.home") : i18n("ui.home.page");
   const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">${home}</a>` : `<span class="tab current" aria-current="page">${home}</span>`];
   // Deep folders keep the pinned path short: Home, "…", the parent and the folder.
   const from = SEGS.length > 3 ? SEGS.length - 2 : 0;
@@ -133,7 +133,7 @@ function setupHeader() {
   if (DATA.user) {
     const btn = $("#logout");
     btn.hidden = false;
-    btn.title = `${i18n("ui.351")} (${DATA.user})`;
+    btn.title = `${i18n("ui.sign-out")} (${DATA.user})`;
     btn.onclick = () => (location.href = abs("/logout"));
   }
 }
@@ -158,7 +158,7 @@ async function setupNodes() {
   }
   const chip = $("#node");
   $(".node-name", chip).textContent = self.name;
-  chip.title = i18n("ui.332") + self.name;
+  chip.title = i18n("ui.viewing") + self.name;
   if (NODES.length > 1) {
     chip.hidden = false;
     chip.onclick = openNodes;
@@ -189,13 +189,13 @@ async function measureRoute(self) {
     const cur = live.find((a) => a.url === location.origin);
     const route = $("#route");
     if (cur) {
-      route.innerHTML = `${i18n("ui.301")}<b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
+      route.innerHTML = `${i18n("ui.via")}<b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
       route.hidden = false;
     }
     const fast = live[0];
     const secureOK = location.protocol !== "https:" || fast?.url.startsWith("https:");
     if (fast && fast.url !== location.origin && secureOK && !busyNow() && (!cur || (fast.ms < cur.ms * 0.6 && cur.ms - fast.ms > 25))) {
-      toast(`${i18n("ui.extra02")}${SyncemPaths.label(fast.kind)}${i18n("ui.extra03")}`);
+      toast(`${i18n("ui.switching-to")}${SyncemPaths.label(fast.kind)}${i18n("ui.to-get-there-faster")}`);
       SyncemPaths.handoff(fast.url, location.pathname + location.search);
     }
   } finally {
@@ -206,31 +206,31 @@ async function measureRoute(self) {
 // This machine shares nothing with the user: go to the one they can see, or let them pick.
 async function goElsewhere() {
   if (NODES.length === 0) {
-    $(".empty-sub").textContent = i18n("ui.029");
+    $(".empty-sub").textContent = i18n("ui.no-folders-have-been-shared-with-you-ask-an-admin-to-g");
     return;
   }
   if (NODES.length > 1) return openNodes();
   const fast = (await SyncemPaths.measure(NODES[0].addrs, NODES[0].id))[0];
   if (fast) return SyncemPaths.handoff(fast.url, "/");
-  $(".empty-sub").textContent = `${i18n("ui.104")}${NODES[0].name}${i18n("ui.015")}`;
+  $(".empty-sub").textContent = `${i18n("ui.can-t-reach")}${NODES[0].name}${i18n("ui.from-this-device")}`;
 }
 
 function openNodes() {
   const sheet = openSheet(`
-    <div class="sheet-head"><div class="name">Xem ${i18n("ui.385")}</div></div>
+    <div class="sheet-head"><div class="name">${i18n("manage.nodes.chooseDevice")}</div></div>
     ${NODES.map((n, i) => `
       <button class="sheet-item node-opt" data-i="${i}"${n.self ? ' aria-current="true"' : ""}>
         <span class="node-dot${n.online !== false ? " on" : ""}"></span>
         <span class="info"><span class="name"><span class="hl">${esc(n.name)}</span></span>
-        <span class="meta">${n.self ? i18n("ui.370") : n.addrs.length ? n.addrs.map((a) => SyncemPaths.label(a.kind)).join(", ") : i18n("ui.259")}</span></span>
+        <span class="meta">${n.self ? i18n("ui.viewing.status") : n.addrs.length ? n.addrs.map((a) => SyncemPaths.label(a.kind)).join(", ") : i18n("ui.no-address-yet")}</span></span>
       </button>`).join("")}`);
   sheet.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
     const n = NODES[+b.dataset.i];
     if (n.self) return closeSheet();
-    b.querySelector(".meta").textContent = i18n("ui.369");
+    b.querySelector(".meta").textContent = i18n("ui.finding-a-route");
     const fast = (await SyncemPaths.measure(n.addrs, n.id))[0];
     if (!fast) {
-      b.querySelector(".meta").textContent = i18n("ui.272");
+      b.querySelector(".meta").textContent = i18n("ui.unreachable-from-this-device");
       return;
     }
     SyncemPaths.handoff(fast.url, "/");
@@ -273,8 +273,8 @@ function renderList() {
         <span class="info"><div class="name"><span class="hl">${esc(p.name)}</span></div><div class="meta">${metaOf(p)}</div></span>
       </a>
       <span class="row-actions">
-        ${dir ? "" : `<a class="icon-btn dl" href="${url}" download title="${i18n("ui.239")}">${svg("download")}</a>`}
-        <button class="icon-btn more" title="${i18n("ui.185")}">${svg("more")}</button>
+        ${dir ? "" : `<a class="icon-btn dl" href="${url}" download title="${i18n("ui.download")}">${svg("download")}</a>`}
+        <button class="icon-btn more" title="${i18n("ui.more")}">${svg("more")}</button>
       </span>
     </li>`;
   }).join("");
@@ -282,20 +282,20 @@ function renderList() {
   const files = VIEW.filter((p) => !isDir(p));
   const total = files.reduce((s, p) => s + p.size, 0);
   const summary = $(".summary");
-  if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.273")}<span class="query">“${esc(Q)}”</span>`;
-  else summary.innerHTML = VIEW.length ? `<b>${VIEW.length}</b>${i18n("ui.010")}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
+  if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.results-for")}<span class="query">“${esc(Q)}”</span>`;
+  else summary.innerHTML = VIEW.length ? `<b>${VIEW.length}</b>${i18n("ui.items")}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
 
   const empty = $(".empty");
   empty.hidden = VIEW.length > 0;
   if (!VIEW.length) {
     if (Q) {
-      $(".empty-title").textContent = i18n("ui.098");
-      $(".empty-sub").textContent = `${i18n("ui.093")}${Q}”`;
+      $(".empty-title").textContent = i18n("ui.not-found");
+      $(".empty-sub").textContent = `${i18n("ui.no-files-match")}${Q}”`;
     } else {
-      $(".empty-title").textContent = DATA.elsewhere ? i18n("ui.134") : DATA.dir_exists ? i18n("ui.195") : i18n("ui.191");
-      $(".empty-sub").textContent = DATA.elsewhere ? i18n("ui.327") : !DATA.allow_upload ? "" : IS_TOUCH
-        ? i18n("ui.033")
-        : i18n("ui.113");
+      $(".empty-title").textContent = DATA.elsewhere ? i18n("ui.this-device-has-not-shared-anything-with-you") : DATA.dir_exists ? i18n("ui.folder-is-empty") : i18n("ui.folder-does-not-exist");
+      $(".empty-sub").textContent = DATA.elsewhere ? i18n("ui.finding-devices-shared-with-you") : !DATA.allow_upload ? "" : IS_TOUCH
+        ? i18n("ui.click-upload-to-choose-photos-or-files")
+        : i18n("ui.drop-files-or-folders-here-paste-ctrl-v-or-click-uploa");
     }
   }
 }
@@ -309,7 +309,7 @@ async function refresh() {
     DATA.dir_exists = data.dir_exists;
     renderList();
   } catch (err) {
-    toast(i18n("ui.103") + err.message, true);
+    toast(i18n("ui.could-not-load-file-list") + err.message, true);
   }
 }
 
@@ -368,7 +368,7 @@ function dialog({ title, desc = "", input = null, confirm = "OK", danger = false
       <form>
         ${input !== null ? `<input class="field" name="v" value="${esc(input)}" autocomplete="off" autocapitalize="off" spellcheck="false">` : ""}
         <div class="sheet-buttons">
-          <button type="button" class="btn ghost" data-cancel>${i18n("ui.088")}</button>
+          <button type="button" class="btn ghost" data-cancel>${i18n("ui.cancel.button")}</button>
           <button type="submit" class="btn ${danger ? "danger" : "primary"}">${esc(confirm)}</button>
         </div>
       </form>`, () => resolve(result));
@@ -395,16 +395,16 @@ function openActions(p) {
   const canMove = DATA.allow_upload && DATA.allow_delete && !Q;
   const items = [];
   if (dir) {
-    items.push(`<a class="sheet-item" href="${url}">${svg("open")}<span class="hl">${i18n("ui.extra61")}</span></a>`);
-    if (DATA.allow_archive) items.push(`<a class="sheet-item" href="${url}?zip" download>${svg("download")}<span class="hl">${i18n("ui.240")}</span></a>`);
+    items.push(`<a class="sheet-item" href="${url}">${svg("open")}<span class="hl">${i18n("ui.open")}</span></a>`);
+    if (DATA.allow_archive) items.push(`<a class="sheet-item" href="${url}?zip" download>${svg("download")}<span class="hl">${i18n("ui.download-zip")}</span></a>`);
   } else {
-    items.push(`<a class="sheet-item" href="${url}" download>${svg("download")}<span class="hl">${i18n("ui.239")}</span></a>`);
-    if (CAN_SHARE) items.push(`<button class="sheet-item" data-act="share">${svg("share")}<span class="hl">${i18n("ui.037")}</span></button>`);
-    if (isPreviewable(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.extra62")}</span></button>`);
-    else items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n("ui.extra62")}</span></a>`);
+    items.push(`<a class="sheet-item" href="${url}" download>${svg("download")}<span class="hl">${i18n("ui.download")}</span></a>`);
+    if (CAN_SHARE) items.push(`<button class="sheet-item" data-act="share">${svg("share")}<span class="hl">${i18n("ui.share-save-to-photos-or-files")}</span></button>`);
+    if (isPreviewable(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></button>`);
+    else items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></a>`);
   }
-  if (canMove) items.push(`<button class="sheet-item" data-act="rename">${svg("rename")}<span class="hl">${i18n("ui.365")}</span></button>`);
-  if (DATA.allow_delete) items.push(`<button class="sheet-item danger" data-act="delete">${svg("trash")}<span class="hl">${i18n("ui.252")}</span></button>`);
+  if (canMove) items.push(`<button class="sheet-item" data-act="rename">${svg("rename")}<span class="hl">${i18n("ui.rename-move")}</span></button>`);
+  if (DATA.allow_delete) items.push(`<button class="sheet-item danger" data-act="delete">${svg("trash")}<span class="hl">${i18n("ui.delete.action")}</span></button>`);
 
   const sheet = openSheet(`
     <div class="sheet-head">${thumbHtml(p, url)}<div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${metaOf(p)}</div></div></div>
@@ -428,66 +428,66 @@ async function shareFile(p) {
   try {
     let file = shareCache.get(url);
     if (!file) {
-      toast(i18n("ui.324"));
+      toast(i18n("ui.preparing-file"));
       const blob = await (await ok(await api(url))).blob();
       file = new File([blob], p.name.split("/").pop(), { type: blob.type });
       shareCache.set(url, file);
     }
-    if (!navigator.canShare({ files: [file] })) throw new Error(i18n("ui.208"));
+    if (!navigator.canShare({ files: [file] })) throw new Error(i18n("ui.this-browser-can-t-share-this-file"));
     await navigator.share({ files: [file] });
     closeSheet();
   } catch (err) {
     if (err.name === "AbortError") return;
     // iOS drops the tap gesture while the file downloads; the second tap shares from cache.
-    if (err.name === "NotAllowedError") toast(i18n("ui.070"));
-    else toast(i18n("ui.038") + err.message, true);
+    if (err.name === "NotAllowedError") toast(i18n("ui.the-file-is-ready-click-share-again"));
+    else toast(i18n("ui.share-failed") + err.message, true);
   }
 }
 
 async function renamePath(p) {
-  const name = await dialog({ title: i18n("ui.365"), desc: i18n("ui.extra04") + p.name, input: p.name, confirm: i18n("ui.117") });
+  const name = await dialog({ title: i18n("ui.rename-move"), desc: i18n("ui.folder.path.example") + p.name, input: p.name, confirm: i18n("ui.save") });
   if (!name || name === p.name) return;
   const segs = (DIR_SEGS.join("/") + "/" + name).split("/").filter(Boolean);
-  if (segs.some((s) => s === "." || s === "..")) return toast(i18n("ui.218"), true);
+  if (segs.some((s) => s === "." || s === "..")) return toast(i18n("ui.invalid-name"), true);
   const dest = ROOT + enc(segs) + (isDir(p) ? "/" : "");
   try {
     const head = await api(dest, { method: "HEAD" });
     if (head.status !== 404) throw new Error(i18n("ui.nameExists", { 0: name }));
     await ok(await api(urlOf(p), { method: "MOVE", headers: { Destination: location.origin + dest } }));
-    toast(i18n("ui.345"));
+    toast(i18n("ui.renamed"));
     refresh();
   } catch (err) {
-    toast(i18n("ui.109") + err.message, true);
+    toast(i18n("ui.could-not-rename") + err.message, true);
   }
 }
 
 async function deletePath(p) {
   const yes = await dialog({
-    title: i18n("ui.255"),
-    desc: isDir(p) ? `${i18n("ui.253")}${p.name}”${i18n("ui.017")}` : `${i18n("ui.254")}${p.name}”.`,
-    confirm: i18n("ui.252"),
+    title: i18n("ui.delete.confirmShort"),
+    desc: isDir(p) ? `${i18n("ui.delete-folder")}${p.name}”${i18n("ui.and-all-its-contents")}` : `${i18n("ui.delete.confirm")}${p.name}”.`,
+    confirm: i18n("ui.delete.action"),
     danger: true,
   });
   if (!yes) return;
   try {
     await ok(await api(urlOf(p), { method: "DELETE" }));
-    toast(i18n("ui.343"));
+    toast(i18n("ui.deleted.status"));
     refresh();
   } catch (err) {
-    toast(i18n("ui.107") + err.message, true);
+    toast(i18n("ui.could-not-delete") + err.message, true);
   }
 }
 
 async function newFolder() {
-  const name = await dialog({ title: i18n("ui.194"), input: "", confirm: i18n("ui.225") });
+  const name = await dialog({ title: i18n("ui.new-folder"), input: "", confirm: i18n("ui.create") });
   if (!name) return;
-  if (/(^|\/)\.\.?(\/|$)/.test(name)) return toast(i18n("ui.218"), true);
+  if (/(^|\/)\.\.?(\/|$)/.test(name)) return toast(i18n("ui.invalid-name"), true);
   try {
     await ok(await api(DIR_URL + enc(name.split("/").filter(Boolean)), { method: "MKCOL" }));
-    toast(i18n("ui.340"));
+    toast(i18n("ui.folder-created"));
     refresh();
   } catch (err) {
-    toast(i18n("ui.100") + err.message, true);
+    toast(i18n("ui.could-not-create") + err.message, true);
   }
 }
 
@@ -508,13 +508,13 @@ function showViewer(media) {
   const body = `<figure class="polaroid">${media_}<figcaption>${esc(p.name.split("/").pop())}</figcaption></figure>`;
   v.innerHTML = `
     <div class="viewer-bar">
-      <button class="icon-btn" data-close title="${i18n("ui.346")}">${svg("close")}</button>
+      <button class="icon-btn" data-close title="${i18n("ui.close")}">${svg("close")}</button>
       <div class="title">${esc(p.name)} <span class="of">· ${viewerIndex + 1}/${media.length}</span></div>
-      ${CAN_SHARE ? `<button class="icon-btn" data-share title="${i18n("ui.036")}">${svg("share")}</button>` : ""}
-      <a class="icon-btn" href="${url}" download title="${i18n("ui.239")}">${svg("download")}</a>
+      ${CAN_SHARE ? `<button class="icon-btn" data-share title="${i18n("ui.share")}">${svg("share")}</button>` : ""}
+      <a class="icon-btn" href="${url}" download title="${i18n("ui.download")}">${svg("download")}</a>
     </div>
     <div class="viewer-body">${body}</div>
-    ${IS_TOUCH && kindOf(p) === "img" ? `<div class="viewer-hint">${CAN_SHARE ? i18n("ui.034") : i18n("ui.159")}</div>` : ""}`;
+    ${IS_TOUCH && kindOf(p) === "img" ? `<div class="viewer-hint">${CAN_SHARE ? i18n("ui.tap-share-or-hold-the-image-to-save-it-to-photos") : i18n("ui.hold-the-image-to-save-it-to-photos")}</div>` : ""}`;
   v.hidden = false;
   $("[data-close]", v).onclick = closeViewer;
   const share = $("[data-share]", v);
@@ -568,7 +568,7 @@ async function freeName(rel) {
     const res = await api(DIR_URL + enc(candidate.split("/")), { method: "HEAD" });
     if (res.status === 404) return candidate;
   }
-  throw new Error(i18n("ui.extra06"));
+  throw new Error(i18n("ui.could-not-find-an-available-name"));
 }
 
 function enqueue(items) {
@@ -576,7 +576,7 @@ function enqueue(items) {
   const panel = $(".uploads");
   panel.hidden = false;
   if (!$(".uploads-head", panel)) {
-    panel.innerHTML = `<div class="uploads-head"><span class="up-title"></span><button hidden>${i18n("ui.extra07")}</button></div>`;
+    panel.innerHTML = `<div class="uploads-head"><span class="up-title"></span><button hidden>${i18n("ui.hide")}</button></div>`;
     $(".uploads-head button", panel).onclick = () => {
       queue.splice(0, queue.length);
       panel.hidden = true;
@@ -586,7 +586,7 @@ function enqueue(items) {
   for (const it of items) {
     const el = document.createElement("div");
     el.className = "up";
-    el.innerHTML = `<div class="up-name"></div><div class="up-stat">${i18n("ui.325")}</div><div class="bar"><i></i></div>`;
+    el.innerHTML = `<div class="up-name"></div><div class="up-stat">${i18n("ui.waiting")}</div><div class="bar"><i></i></div>`;
     $(".up-name", el).textContent = it.rel;
     panel.appendChild(el);
     queue.push({ ...it, el, state: "wait" });
@@ -601,8 +601,8 @@ function updateUploadHead() {
   const failed = queue.filter((u) => u.state === "fail").length;
   const finished = done + failed === queue.length;
   $(".up-title", panel).textContent = finished
-    ? `${i18n("ui.341")}${done}/${queue.length}${failed ? ` · ${failed}${i18n("ui.009")}` : ""}`
-    : `${i18n("ui.330")}${done + failed}/${queue.length}`;
+    ? `${i18n("ui.uploaded")}${done}/${queue.length}${failed ? ` · ${failed}${i18n("ui.errors")}` : ""}`
+    : `${i18n("ui.uploading")}${done + failed}/${queue.length}`;
   $(".uploads-head button", panel).hidden = !finished;
 }
 
@@ -639,7 +639,7 @@ async function upload(u) {
         stat.textContent = `${Math.floor(pct)}% · ${fmtSize(speed)}/s`;
       };
       xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`${xhr.status} ${xhr.responseText || xhr.statusText}`)));
-      xhr.onerror = () => reject(new Error(i18n("ui.287")));
+      xhr.onerror = () => reject(new Error(i18n("ui.connection-lost")));
       xhr.send(u.file);
     });
     u.state = "done";
@@ -649,7 +649,7 @@ async function upload(u) {
   } catch (err) {
     u.state = "fail";
     u.el.classList.add("fail");
-    stat.textContent = i18n("ui.124") + err.message;
+    stat.textContent = i18n("ui.error.prefix") + err.message;
   }
 }
 
@@ -725,8 +725,8 @@ async function setupEditor() {
   if (!DATA.editable) {
     const empty = $(".empty");
     empty.hidden = false;
-    $(".empty-title").textContent = i18n("ui.106");
-    $(".empty-sub").innerHTML = `<a class="chip" href="${url}" download>${svg("download")}${i18n("ui.239")}</a>`;
+    $(".empty-title").textContent = i18n("ui.can-t-preview-this-file");
+    $(".empty-sub").innerHTML = `<a class="chip" href="${url}" download>${svg("download")}${i18n("ui.download")}</a>`;
     return;
   }
   const ed = $(".editor");
@@ -735,7 +735,7 @@ async function setupEditor() {
   try {
     ta.value = await (await ok(await api(url, { cache: "no-store" }))).text();
   } catch (err) {
-    toast(i18n("ui.108") + err.message, true);
+    toast(i18n("ui.could-not-read-file") + err.message, true);
   }
   const writable = DATA.kind === "Edit" && DATA.allow_upload;
   ta.readOnly = !writable;
@@ -745,9 +745,9 @@ async function setupEditor() {
   save.onclick = async () => {
     try {
       await ok(await api(url, { method: "PUT", body: ta.value }));
-      toast(i18n("ui.336"));
+      toast(i18n("ui.saved"));
     } catch (err) {
-      toast(i18n("ui.118") + err.message, true);
+      toast(i18n("ui.save-failed") + err.message, true);
     }
   };
 }
