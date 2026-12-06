@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -213,6 +214,24 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	}
 	a.Control, a.Member, a.NodeID = ctrl, member, src.NodeID()
 
+	var fetchTheme func(string) (io.ReadCloser, error)
+	if member != nil {
+		fetchTheme = func(hash string) (io.ReadCloser, error) {
+			fctx, cancel := context.WithTimeout(ctx, time.Minute)
+			rc, err := member.FetchTheme(fctx, hash)
+			if err != nil {
+				cancel()
+				return nil, err
+			}
+			return struct {
+				io.Reader
+				io.Closer
+			}{rc, closerFunc(func() error { cancel(); return rc.Close() })}, nil
+		}
+	}
+	syncThemes := func() error { return reg.Sync(themeRefs(src.Policy()), fetchTheme) }
+	go followThemes(ctx, src, syncThemes, log)
+
 	authn := auth.NewAuthenticator(src, ctrl, now)
 	login := auth.NewHandler(authn, pages, log, now, auth.HandlerConfig{ControlURLs: controlURLs, Join: join, Removed: removed, EndSession: endSession})
 	fsvc := files.NewService(root)
@@ -221,8 +240,12 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 		return files.NodeInfo{ID: src.NodeID(), Name: rt.Name(), Control: ctrl != nil}
 	})
 	router = server.New(log, server.Deps{
-		Login:  login,
-		Manage: manage.New(authn, rt, pages, log, version, controlURLs),
+		Login: login,
+		Manage: manage.New(authn, rt, pages, log, version, controlURLs, manage.Themes{
+			Registry: reg,
+			GitHub:   &theme.GitHub{API: cfg.GitHubAPI, Codeload: cfg.GitHubCodeload, Client: &http.Client{Timeout: time.Minute}},
+			Sync:     syncThemes,
+		}),
 		Files:  fh,
 		DAV:    dav.NewHandler(fsvc, log),
 		Pages:  pages,
@@ -296,6 +319,49 @@ func flushEvery(ctx context.Context, ctrl *control.Service, log *slog.Logger) {
 		}
 	}
 }
+
+// followThemes loads the themes the control lists, again whenever the list
+// changes, and retries a theme that could not be loaded.
+func followThemes(ctx context.Context, src auth.Source, sync func() error, log *slog.Logger) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	seen, failed := int64(-1), 0
+	for {
+		if p := src.Policy(); p != nil && (p.Version != seen || failed > 0 && failed%15 == 0) {
+			seen = p.Version
+			if err := sync(); err != nil {
+				if failed == 0 {
+					log.Warn("cannot load an installed theme", "err", err)
+				}
+				failed++
+			} else {
+				failed = 0
+			}
+		} else if failed > 0 {
+			failed++
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func themeRefs(p *policy.Policy) []theme.Ref {
+	if p == nil {
+		return nil
+	}
+	out := make([]theme.Ref, 0, len(p.Themes))
+	for _, t := range p.Themes {
+		out = append(out, theme.Ref{ID: t.ID, Hash: t.Hash})
+	}
+	return out
+}
+
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }
 
 // createGrantedFolders makes the folders granted on this node as grants
 // arrive, so a granted folder is there to open and upload into.

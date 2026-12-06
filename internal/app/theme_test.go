@@ -1,18 +1,27 @@
 package app_test
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/internal/control"
 )
 
 var stylesheetLink = regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)" id="theme-css">`)
 
 // cspDirective returns the sources of one directive of a policy.
 func cspDirective(policy, name string) []string {
-	for _, d := range strings.SplitSeq(policy, ";") {
+	for d := range strings.SplitSeq(policy, ";") {
 		f := strings.Fields(d)
 		if len(f) > 0 && f[0] == name {
 			return f[1:]
@@ -54,4 +63,141 @@ func TestPagesConfineThemesToThisOrigin(t *testing.T) {
 			t.Errorf("%s: theme stylesheet %s: %d %q", page, m[1], res.StatusCode, res.Header.Get("Content-Type"))
 		}
 	}
+}
+
+// fakeGitHub serves repositories whose default branch holds the given files.
+func fakeGitHub(t *testing.T, repos map[string]map[string]string) string {
+	t.Helper()
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("owner") + "/" + r.PathValue("repo")
+		if repos[name] == nil {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"full_name": %q, "description": "test theme", "html_url": "https://github.com/%s", "stargazers_count": 7, "default_branch": "main", "owner": {"login": %q}}`, name, name, r.PathValue("owner"))
+	})
+	mux.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", http.NotFound)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, sha) })
+	mux.HandleFunc("GET /{owner}/{repo}/tar.gz/{sha}", func(w http.ResponseWriter, r *http.Request) {
+		files := repos[r.PathValue("owner")+"/"+r.PathValue("repo")]
+		gz := gzip.NewWriter(w)
+		tw := tar.NewWriter(gz)
+		for name, body := range files {
+			tw.WriteHeader(&tar.Header{Name: r.PathValue("repo") + "-" + sha + "/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+			io.WriteString(tw, body)
+		}
+		tw.Close()
+		gz.Close()
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func sampleTheme(css string) map[string]string {
+	return map[string]string{
+		"theme.json":  `{"schema": 1, "name": "Paper", "author": "octo", "theme_color": "#123456"}`,
+		"theme.css":   css,
+		"preview.png": "\x89PNG\r\n\x1a\n0000",
+		"README.md":   "# Paper",
+	}
+}
+
+func TestThemeInstallChooseAndSync(t *testing.T) {
+	gh := fakeGitHub(t, map[string]map[string]string{
+		"octo/paper":    sampleTheme(`body { color: #123456; }`),
+		"octo/script":   func() map[string]string { f := sampleTheme(`body{}`); f["build.js"] = "alert(1)"; return f }(),
+		"octo/external": sampleTheme(`body { background: url(https://evil.example/x.png) }`),
+		"octo/import":   sampleTheme(`@import url(theme.css);`),
+	})
+	pc := apptest.Start(t, apptest.Options{Name: "PC", GitHub: gh})
+	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	c := browser(t)
+	if res, err := c.PostForm(pc.URL+"/login", url.Values{"user": {apptest.Admin}, "password": {apptest.Password}}); err != nil || res.StatusCode != 303 {
+		t.Fatalf("login: %v", err)
+	}
+
+	var list struct {
+		Themes     []struct{ ID, Name, CSS, Preview string }
+		Current    string
+		CanInstall bool `json:"can_install"`
+	}
+	_, body := send(t, c, req{method: "GET", url: pc.URL + "/api/themes"})
+	if err := json.Unmarshal([]byte(body), &list); err != nil || list.Current != "notebook" || !list.CanInstall {
+		t.Fatalf("themes: %v %s", err, body)
+	}
+
+	// Themes that break the rules are refused before anything is stored.
+	for repo, code := range map[string]string{"octo/script": "script", "octo/external": "css-external-url", "octo/import": "css-import"} {
+		res, body := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "` + repo + `"}`, hdr: api})
+		if res.StatusCode != 422 || !strings.Contains(body, code) {
+			t.Errorf("inspect %s: %d %s", repo, res.StatusCode, body)
+		}
+	}
+	if res, _ := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "octo/missing"}`, hdr: api}); res.StatusCode != 404 {
+		t.Errorf("inspect a missing repo: %d", res.StatusCode)
+	}
+
+	// Inspect shows the repository and the preview, then install stores the theme.
+	var cand struct {
+		ID, Name, Commit, Hash string
+		Preview                string `json:"preview_image"`
+		RepoInfo               struct{ Stars int } `json:"repo_info"`
+	}
+	res, body := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "https://github.com/octo/paper"}`, hdr: api})
+	if err := json.Unmarshal([]byte(body), &cand); res.StatusCode != 200 || err != nil || cand.ID != "octo/paper" || cand.RepoInfo.Stars != 7 || !strings.HasPrefix(cand.Preview, "data:image/png;base64,") {
+		t.Fatalf("inspect: %d %s", res.StatusCode, body)
+	}
+	if res, body := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes", body: `{"repo": "octo/paper", "commit": "` + cand.Commit + `"}`, hdr: api}); res.StatusCode != 200 {
+		t.Fatalf("install: %d %s", res.StatusCode, body)
+	}
+
+	// The admin picks it: the cookie follows and every page wears it.
+	res, body = send(t, c, req{method: "PUT", url: pc.URL + "/api/me/theme", body: `{"theme": "octo/paper"}`, hdr: api})
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Set-Cookie"), "syncem_theme=octo/paper") {
+		t.Fatalf("choose: %d %s %q", res.StatusCode, body, res.Header.Get("Set-Cookie"))
+	}
+	css := "/__syncem/themes/" + cand.Hash + "/theme.css"
+	_, page := send(t, c, req{method: "GET", url: pc.URL + "/", hdr: map[string]string{"Accept": "text/html"}})
+	if m := stylesheetLink.FindStringSubmatch(page); m == nil || m[1] != css || !strings.Contains(page, `content="#123456"`) {
+		t.Fatalf("files page does not wear the theme: %v", m)
+	}
+	if res, _ := send(t, c, req{method: "PUT", url: pc.URL + "/api/me/theme", body: `{"theme": "octo/nothing"}`, hdr: api}); res.StatusCode != 400 {
+		t.Errorf("unknown theme: %d", res.StatusCode)
+	}
+
+	// The member fetches the theme from the control and serves it too.
+	apptest.WaitFor(t, "the theme on the laptop", func() bool {
+		res, _ := send(t, nil, req{method: "GET", url: laptop.URL + css})
+		return res.StatusCode == 200
+	})
+	for _, u := range laptop.App.Member.Policy().Users {
+		if u.Name == apptest.Admin && u.Theme != "octo/paper" {
+			t.Errorf("laptop policy theme = %q", u.Theme)
+		}
+	}
+
+	// Members cannot install.
+	tok, _, _ := pc.App.Control.CreateInvite(control.InviteSpec{Name: "lan"})
+	pc.App.Control.AcceptInvite(tok, "password9")
+	lan := browser(t)
+	lan.PostForm(pc.URL+"/login", url.Values{"user": {"lan"}, "password": {"password9"}})
+	if res, _ := send(t, lan, req{method: "POST", url: pc.URL + "/api/admin/themes", body: `{"repo": "octo/paper", "commit": "` + cand.Commit + `"}`, hdr: api}); res.StatusCode != 403 {
+		t.Errorf("member install: %d", res.StatusCode)
+	}
+
+	// Removing the theme takes it off every node and its users back to Notebook.
+	if res, body := send(t, c, req{method: "DELETE", url: pc.URL + "/api/admin/themes/octo/paper", hdr: api}); res.StatusCode != 204 {
+		t.Fatalf("remove: %d %s", res.StatusCode, body)
+	}
+	_, body = send(t, c, req{method: "GET", url: pc.URL + "/api/themes"})
+	if !strings.Contains(body, `"current":"notebook"`) || strings.Contains(body, "octo/paper") {
+		t.Errorf("after removal: %s", body)
+	}
+	apptest.WaitFor(t, "the theme gone from the laptop", func() bool {
+		res, _ := send(t, nil, req{method: "GET", url: laptop.URL + css})
+		return res.StatusCode == 404
+	})
 }

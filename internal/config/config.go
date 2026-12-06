@@ -15,17 +15,19 @@ import (
 
 // Server configures `syncem serve`.
 type Server struct {
-	Addr          string
-	Root          string
-	StateDir      string
-	User          string // with Password, imported as the first admin on a fresh install
-	Password      string
-	AllowHTTP     bool
-	ACMEDirectory string
-	CAFile        string
-	Join          string
-	Advertise     []string
-	Debug         bool
+	Addr           string
+	Root           string
+	StateDir       string
+	User           string // with Password, imported as the first admin on a fresh install
+	Password       string
+	AllowHTTP      bool
+	ACMEDirectory  string
+	CAFile         string
+	GitHubAPI      string // where themes are looked up, for testing
+	GitHubCodeload string // where theme archives are downloaded, for testing
+	Join           string
+	Advertise      []string
+	Debug          bool
 }
 
 // LoadServer reads flags first, then SYNCEM_* environment variables, then defaults.
@@ -50,6 +52,8 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 	fs.StringVar(&c.StateDir, "state-dir", env("SYNCEM_STATE_DIR", stateDefault), "accounts, keys and certificates (SYNCEM_STATE_DIR)")
 	fs.BoolVar(&c.AllowHTTP, "allow-http", getenv("SYNCEM_ALLOW_HTTP") == "1", "accept plain HTTP from any address, behind your own TLS proxy (SYNCEM_ALLOW_HTTP=1)")
 	fs.StringVar(&c.ACMEDirectory, "acme-directory", getenv("SYNCEM_ACME_DIRECTORY"), "ACME server URL, Let's Encrypt by default (SYNCEM_ACME_DIRECTORY)")
+	fs.StringVar(&c.GitHubAPI, "github-api", env("SYNCEM_GITHUB_API", "https://api.github.com"), "GitHub API URL for installing themes, for testing (SYNCEM_GITHUB_API)")
+	fs.StringVar(&c.GitHubCodeload, "github-codeload", env("SYNCEM_GITHUB_CODELOAD", "https://codeload.github.com"), "GitHub archive URL for installing themes, for testing (SYNCEM_GITHUB_CODELOAD)")
 	fs.StringVar(&c.CAFile, "ca-file", getenv("SYNCEM_CA_FILE"), "extra CA certificates to trust, PEM (SYNCEM_CA_FILE)")
 	fs.StringVar(&c.Join, "join", getenv("SYNCEM_JOIN"), "join code used on the first start (SYNCEM_JOIN)")
 	fs.BoolVar(&c.Debug, "debug", getenv("SYNCEM_DEBUG") == "1", "log every request (SYNCEM_DEBUG=1)")

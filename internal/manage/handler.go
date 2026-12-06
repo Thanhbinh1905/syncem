@@ -31,11 +31,12 @@ type Handler struct {
 	log     *slog.Logger
 	version string
 	urls    func() []string // control URLs, for member nodes
+	themes  Themes
 }
 
 // New wires the handler. controlURLs lists where the control is reached from a member node.
-func New(a *auth.Authenticator, rt *node.Runtime, pages *web.Pages, log *slog.Logger, version string, controlURLs func() []string) *Handler {
-	return &Handler{a: a, rt: rt, pages: pages, log: log, version: version, urls: controlURLs}
+func New(a *auth.Authenticator, rt *node.Runtime, pages *web.Pages, log *slog.Logger, version string, controlURLs func() []string, themes Themes) *Handler {
+	return &Handler{a: a, rt: rt, pages: pages, log: log, version: version, urls: controlURLs, themes: themes}
 }
 
 func (h *Handler) ctrl() *control.Service { return h.a.Control() }
@@ -75,6 +76,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	mux.Handle("GET /api/node/access", g(h.nodeAdmin(h.access)))
 	mux.Handle("PUT /api/node/access", g(h.nodeAdmin(h.setAccess)))
 	mux.Handle("POST /api/node/check", g(h.nodeAdmin(h.check)))
+	h.registerThemes(mux, g)
 }
 
 // --- helpers ---
