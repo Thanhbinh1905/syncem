@@ -2,7 +2,7 @@
 
 A theme changes how every syncem page looks: the file list, the account and admin pages, sign-in, invite, setup and the hand-off page. It holds CSS, fonts and pictures only. It cannot change the HTML or run code, so a theme from a stranger is safe to install.
 
-This folder is a working theme called Starter. Copy it, change it, publish it as a public GitHub repository, and any syncem admin can install it by typing `your-name/your-repo`.
+This folder is a working theme called Starter. Copy it, replace this README with your own and `preview.png` with a screenshot of your theme, change the rest, publish it as a public GitHub repository, and any syncem admin can install it by typing `your-name/your-repo`.
 
 Contents:
 
@@ -86,7 +86,22 @@ A rule outside a layer always beats a rule inside one, whatever the selectors. T
 - You can restyle anything with a simple selector: `.btn { border-radius: 0; }` wins over syncem's `.btn.primary`.
 - For the same reason, when you change a property on a base class, set it on its variants too. If you write `.btn { background: navy; }`, primary buttons turn navy as well, so add `.btn.primary { background: var(--accent); }`.
 
-Start by setting [tokens](#tokens): colors, fonts and shapes change everywhere at once. Then restyle [components](#css-hooks) where tokens are not enough. The built-in themes in [`themes/`](..) are complete examples: Notebook sets mostly tokens, Pixel Paper and Arcade restyle nearly every component.
+Start by setting [tokens](#tokens): colors, fonts and shapes change everywhere at once. Then restyle [components](#css-hooks) where tokens are not enough. The built-in themes in [`themes/`](..) are complete examples: Notebook sets mostly tokens, Pixel Paper and Arcade restyle nearly every component. What you override is syncem's core style, in [`web/ui/index.css`](../../web/ui/index.css), [`manage.css`](../../web/ui/manage.css) and [`auth.css`](../../web/ui/auth.css); open the browser's inspector to see which core rule paints an element.
+
+Within your own file the usual cascade applies: of two rules with equal specificity, the later wins. Write the base rule first, then its states, then the variants and their states:
+
+```css
+.btn { background: var(--surface); }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); }        /* would lose to .btn:hover if written before it */
+.btn.primary:hover { background: var(--accent-hover); }
+```
+
+States syncem uses: `:hover`, `:active`, `:focus-visible` (core draws a dashed `--info` outline), `[disabled]` (core lowers the opacity) and the classes listed under [CSS hooks](#css-hooks). Variants combine, for example `.btn.primary.small`.
+
+Animations: syncem stops every animation and transition for people who ask for reduced motion, with `!important` inside its layer, which beats any theme rule. You do not need to guard your own animations, but the page must still look right without them.
+
+Comments in theme.css are ignored by the checks, so a `url(` inside a comment is fine. `color-scheme` comes from theme.json; setting it in CSS too is harmless.
 
 The page tells you where you are:
 
@@ -109,18 +124,18 @@ Set these on `:root`. syncem's defaults are plain and neutral, so set every one.
 | `--bg` | page background color |
 | `--bg-image` | page background image (any CSS image list, `none` for flat) |
 | `--surface` | cards, sheets, inputs |
-| `--text` | main text |
+| `--text` | main text, also on `--surface`, `--hover`, `--note` and `--marker` |
 | `--text-2` | secondary text: summaries, descriptions |
 | `--text-3` | quiet text: sizes, dates, labels |
-| `--line` | borders, frames, hard shadows |
+| `--line` | borders, frames, and the hard offset shadow of buttons (`3px 3px 0 var(--line)`) |
 | `--line-soft` | separators between rows |
 | `--shade` | RGB triplet such as `28 36 33`, used as `rgb(var(--shade) / .2)` for soft shadows and dimming |
 | `--shadow` | box shadow of cards and tiles |
-| `--accent`, `--accent-hover` | primary buttons, counts, current marks |
+| `--accent`, `--accent-hover` | primary buttons, counts |
 | `--accent-2` | lighter accent: hand-drawn lines and rings |
-| `--on-accent` | text on `--accent` and `--danger` |
-| `--hover` | background of hovered rows, current tabs, chips |
-| `--tint`, `--tint-2` | quiet colored backgrounds: tabs, folder icons, progress stripes |
+| `--on-accent` | text on `--accent` and `--danger`, so pick both to be readable under it |
+| `--hover` | background of hovered rows, chips and buttons; the current tab |
+| `--tint`, `--tint-2` | quiet colored backgrounds: tabs that are not current, folder icons, icon badges, progress stripes |
 | `--info` | focus outlines, progress |
 | `--link` | links |
 | `--marker` | highlighter: hovered titles, focused fields, text selection |
@@ -130,10 +145,23 @@ Set these on `:root`. syncem's defaults are plain and neutral, so set every one.
 | `--font` | all text |
 | `--font-mono` | tokens, codes, the text editor |
 | `--r1` … `--r4` | border radii: `--r1` large frames, `--r2` primary buttons, `--r3`/`--r4` small boxes. Any `border-radius` value. |
-| `--tilt` | multiplies every hand-drawn rotation; `0` keeps everything straight |
+| `--tilt` | a number that multiplies every hand-drawn rotation; `0` keeps everything straight |
 | `--tape` | color of the tape strips on cards and sheets; `transparent` hides them |
-| `--lines` | ruled lines behind the text editor; `none` for none |
-| `--gutter`, `--gutter-wide` | left margin of the page on phones and on wide sign-in pages (Notebook's red margin line) |
+| `--lines` | a background image (ruled lines) behind the text editor; `none` for none |
+| `--gutter`, `--gutter-wide` | lengths with a unit, such as `0px`: left margin of the page on phones and on wide sign-in pages (Notebook's red margin line) |
+
+Some core rules keep fixed light colors from Notebook. On a dark theme, restyle them:
+
+| Selector | Fixed color |
+| --- | --- |
+| `.thumb` and `.thumb.img`, `.vid`, `.doc`, `.zip`, `.aud` | `--c` and `--bg` per type (generic files use `.thumb` itself) |
+| `.ico.green` | light green background |
+| `.mbox.host`, `.mbox.off` | light yellow and light grey backgrounds |
+| `.toast.error`, `[data-page=auth] .error` | light red / dark red |
+| `.up.done .bar > i`, `.up.fail .bar > i` | light green and light red stripes |
+| `.polaroid` | off-white photo frame |
+| `.f input::placeholder` | grey placeholder |
+| `.trail` | grey dashes |
 
 You may add your own custom properties; prefix them with your theme name to keep them apart.
 
@@ -172,13 +200,14 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.viewer`, `.viewer-bar`, `.polaroid`, `.viewer-hint` | photo and video viewer |
 | `.editor textarea` | text editor |
 
-`.thumb` sets `--c` (icon color) and `--bg` (background) per file type; override those on `.thumb.dir` and friends.
+`.thumb` sets two custom properties of its own, `--c` (the icon's color, used as `color`) and `--bg` (its background; this `--bg` applies inside `.thumb` only). Override them on `.thumb` for generic files and on `.thumb.dir` and the other types. Photos and videos with a preview show an `<img>` that covers the thumb. `.row-main:focus-visible` is the row with keyboard focus.
 
 **Account and admin pages** (`[data-page=manage]`)
 
 | Selector | What |
 | --- | --- |
-| `.manage .tab` | page tabs |
+| `.manage` | the page's main container |
+| `.manage .tab`, `.manage .tab.current` | page tabs |
 | `.section`, `.section h2`, `.fold`, `.fold > summary`, `.fold-body`, `.fold .chev` | sections, some folding |
 | `.hero`, `.avatar` | greeting |
 | `.tiles`, `.tile`, `.tile-t`, `.tile-s` | shortcut tiles |
@@ -187,15 +216,18 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.f`, `.f > span`, `.f input`, `.f select`, `.f textarea`, `.tick` | form fields |
 | `.lead`, `.hint`, `.warn-note`, `.secret`, `.link-btn`, `.savebar` | text, notes, one-time secrets |
 | `.diagram`, `.mbox`, `.mbox.host`, `.mbox.off`, `.mbox.relay`, `.mbox.ghost`, `.wire`, `.wire-flow`, `.lane-label`, `.rchip` | machine map |
-| `.theme-list`, `.theme-card`, `.theme-card.showing`, `.theme-pick`, `.theme-shot`, `.theme-name`, `.theme-meta`, `.theme-found` | theme picker |
+| `.theme-list`, `.theme-card` | theme picker grid and one entry |
+| `.theme-pick`, `.theme-card.showing .theme-pick` | the button that tries a theme; `.showing` marks the theme the page wears now, tried or saved |
+| `.theme-shot`, `.theme-name`, `.theme-meta` | preview picture, name, author and version |
+| `.theme-found` | repository details shown before an admin confirms an install |
 
 **Sign-in pages** (`[data-page=auth]`, `[data-page=handoff]`)
 
 | Selector | What |
 | --- | --- |
 | `.card`, `.card.shake` | the card; `shake` after a wrong password |
-| `.brand`, `h1`, `.underline`, `.sub` | title and subtitle |
-| `form`, `.field`, `.field > span`, `.line`, `.line input`, `.eye` | fields |
+| `.brand`, `h1`, `.underline`, `.sub` | title and subtitle; `.underline` is an SVG stroke |
+| `form`, `.field`, `.field > span`, `.line`, `.line input`, `.field:focus-within .line`, `.eye` | fields; `.line` is the box or underline around an input |
 | `.check`, `.check input:checked + svg` | "remember me" box |
 | `.go` | submit button |
 | `.error` | wrong password and other errors |
@@ -225,7 +257,7 @@ Every icon is an `<svg data-icon="slot">` (the logo on the files page is a `<spa
 [data-icon="upload"] > * { display: none; }
 ```
 
-Icons you leave alone keep syncem's line drawings, which also follow the text color.
+Icons you leave alone keep syncem's line drawings, which also follow the text color. Core sets each icon's size (22 px by default, smaller in chips and tiles); a picture or mask is centered and scaled to fit (`contain`), so square artwork works best. The files-page logo is 32 × 32 px.
 
 | Slot | Where |
 | --- | --- |
@@ -342,10 +374,10 @@ You are making a syncem theme. Work in a copy of this folder and follow these ru
 1. Output only `theme.json`, `theme.css`, `preview.png`, and font and picture files. Never write `.js`, `.html` or other script files anywhere in the repository; one such file makes syncem refuse the theme.
 2. Every `url()` is a relative path to a file you ship. No `@import`, no `http`, no `data:` URLs, no web fonts from a CDN. Download fonts (with their license) into `fonts/`.
 3. Set every [token](#tokens) on `:root` first. Restyle components only with the selectors in [CSS hooks](#css-hooks); you cannot change HTML.
-4. Your rules beat syncem's whatever the specificity. When you set a property on `.btn`, `.tab`, `.chip` or `.card`, also set it on their variants and states (`.btn.primary`, `.btn.danger`, `:hover`, `:active`, `.tab.current`) or they inherit yours.
+4. Your rules beat syncem's whatever the specificity. When you set a property on `.btn` or `.tab`, also set it on their variants and states (`.btn.primary`, `.btn.danger`, `:hover`, `:active`, `.tab.current`) or they take yours, and write states after the base rule.
 5. Scope sign-in rules with `[data-page=auth]` and `[data-page=handoff]`; `.card`, `.sub`, `.hint` and `.tabs` also exist on the app pages.
-6. For dark themes set `"color_scheme": "dark"` and a dark `theme_color`, and check text contrast (4.5:1 for small text).
-7. Keep motion behind `@media (prefers-reduced-motion: no-preference)`, or make sure syncem's reduced-motion rule (which stops animations) leaves the page usable.
+6. For dark themes set `"color_scheme": "dark"` and a dark `theme_color`, restyle the [fixed colors](#tokens), and check text contrast (4.5:1 for small text).
+7. syncem stops all animation for people who ask for reduced motion; make sure the page still looks right without yours.
 8. Run `syncem serve --theme-dir <folder>` and fix every error it prints. Then take screenshots of the pages listed in [Preview locally](#preview-locally) at 390 px and 1280 px wide, and compare them with your design.
 9. Make `preview.png` from a screenshot of the file list, 480 × 360.
 10. Publish as described in [Publish and install](#publish-and-install), then open the README pull request.

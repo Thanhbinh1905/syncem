@@ -134,7 +134,7 @@ body { font-size: 21px; background-size: 64px 64px, 64px 64px, 16px 16px, 16px 1
 .sheet::before, .note::before, .polaroid::before { display: none; }
 
 /* Top bar */
-.topbar, .crumbs { background: var(--bg) var(--bg-image); background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px; background-attachment: fixed; }
+.topbar, .crumbs { background-color: var(--bg); background-image: var(--bg-image); background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px; background-attachment: fixed; }
 .topbar::after { display: none; }
 .brand-name { font-family: var(--font-pixel); font-size: 26px; letter-spacing: 2px; text-transform: uppercase; }
 .search {
