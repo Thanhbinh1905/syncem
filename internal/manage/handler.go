@@ -82,13 +82,16 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 type apiError struct {
 	status int
 	msg    string
+	params []any
 }
 
 func (e *apiError) Error() string { return e.msg }
 
-func fail(status int, msg string) error { return &apiError{status: status, msg: msg} }
+func fail(status int, msg string, params ...any) error {
+	return &apiError{status: status, msg: msg, params: params}
+}
 
-var errNotControl = fail(http.StatusConflict, "Việc này làm trên máy điều khiển.")
+var errNotControl = fail(http.StatusConflict, "errors.controlOnly")
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -97,10 +100,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// respond writes v, or the error with a message the UI can show as is.
-func respond(w http.ResponseWriter, v any, err error) {
+// respond writes v or renders the error in the request language.
+func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	if err != nil {
-		status, msg := errorOf(err)
+		status, msg, params := errorOf(err)
+		msg = web.T(web.LanguageFromRequest(r), msg, params...)
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
@@ -111,43 +115,43 @@ func respond(w http.ResponseWriter, v any, err error) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-func errorOf(err error) (int, string) {
+func errorOf(err error) (int, string, []any) {
 	var ae *apiError
 	switch {
 	case errors.As(err, &ae):
-		return ae.status, ae.msg
+		return ae.status, ae.msg, ae.params
 	case errors.Is(err, control.ErrNotFound):
-		return http.StatusNotFound, "Không tìm thấy."
+		return http.StatusNotFound, "errors.notFound", nil
 	case errors.Is(err, control.ErrExists):
-		return http.StatusConflict, "Tên này đã có người dùng."
+		return http.StatusConflict, "errors.userExists", nil
 	case errors.Is(err, control.ErrLastAdmin):
-		return http.StatusConflict, "Phải còn ít nhất một admin không bị khoá."
+		return http.StatusConflict, "errors.lastAdmin", nil
 	case errors.Is(err, control.ErrBadCredentials):
-		return http.StatusForbidden, "Mật khẩu hiện tại chưa đúng."
+		return http.StatusForbidden, "errors.currentPassword", nil
 	case errors.Is(err, control.ErrBadCode):
-		return http.StatusBadRequest, "Mã không đúng hoặc đã hết hạn."
+		return http.StatusBadRequest, "errors.codeExpired", nil
 	case errors.Is(err, control.ErrInvalid):
 		msg := err.Error()
 		switch {
 		case strings.Contains(msg, "password"):
-			return http.StatusBadRequest, "Mật khẩu cần ít nhất 8 ký tự."
+			return http.StatusBadRequest, "errors.passwordLength", nil
 		case strings.Contains(msg, "user name"):
-			return http.StatusBadRequest, "Tên đăng nhập gồm 1-32 chữ thường không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới."
+			return http.StatusBadRequest, "errors.userName", nil
 		case strings.Contains(msg, "unknown machine"):
-			return http.StatusBadRequest, "Máy được chọn không còn trong hệ thống."
+			return http.StatusBadRequest, "errors.deviceUnknown", nil
 		case strings.Contains(msg, "no address"):
-			return http.StatusBadRequest, "Máy điều khiển chưa có địa chỉ nào để máy khác kết nối tới."
+			return http.StatusBadRequest, "errors.controlNoAddress", nil
 		case strings.Contains(msg, "cannot remove itself"):
-			return http.StatusBadRequest, "Không gỡ được chính máy điều khiển."
+			return http.StatusBadRequest, "errors.cannotRemoveControl", nil
 		}
-		return http.StatusBadRequest, "Thông tin chưa hợp lệ."
+		return http.StatusBadRequest, "errors.invalidData", nil
 	}
-	return http.StatusInternalServerError, "Có lỗi xảy ra, thử lại nhé."
+	return http.StatusInternalServerError, "errors.requestFailed", []any{err.Error()}
 }
 
 func decode(r *http.Request, v any) error {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
-		return fail(http.StatusBadRequest, "Dữ liệu gửi lên không đọc được.")
+		return fail(http.StatusBadRequest, "errors.unreadableData")
 	}
 	return nil
 }
@@ -160,12 +164,12 @@ func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)
 		p := principal(r)
 		switch {
 		case p == nil || !p.Admin():
-			respond(w, nil, fail(http.StatusForbidden, "Chỉ admin mới làm được việc này."))
+			respond(w, r, nil, fail(http.StatusForbidden, "errors.adminOnly"))
 		case h.ctrl() == nil:
-			respond(w, nil, errNotControl)
+			respond(w, r, nil, errNotControl)
 		default:
 			v, err := fn(w, r)
-			respond(w, v, err)
+			respond(w, r, v, err)
 		}
 	}
 }
@@ -175,7 +179,7 @@ func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)
 func (h *Handler) account(fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if p := principal(r); p == nil || p.Session.Scope != nil {
-			respond(w, nil, fail(http.StatusForbidden, "Token giới hạn thư mục không quản lý được tài khoản."))
+			respond(w, r, nil, fail(http.StatusForbidden, "errors.scopedToken"))
 			return
 		}
 		fn(w, r)
@@ -186,11 +190,11 @@ func (h *Handler) account(fn http.HandlerFunc) http.HandlerFunc {
 func (h *Handler) nodeAdmin(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if p := principal(r); p == nil || !p.Admin() {
-			respond(w, nil, fail(http.StatusForbidden, "Chỉ admin mới làm được việc này."))
+			respond(w, r, nil, fail(http.StatusForbidden, "errors.adminOnly"))
 			return
 		}
 		v, err := fn(w, r)
-		respond(w, v, err)
+		respond(w, r, v, err)
 	}
 }
 
@@ -209,12 +213,12 @@ func (h *Handler) ping(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 	if h.ctrl() == nil {
-		respond(w, nil, errNotControl)
+		respond(w, r, nil, errNotControl)
 		return
 	}
 	var req cluster.JoinRequest
 	if err := decode(r, &req); err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	ip := auth.ClientIP(r)
@@ -225,11 +229,11 @@ func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 	}, control.ErrBadCode)
 	if err != nil {
 		h.log.Warn("join refused", "ip", ip, "err", err)
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	h.log.Info("machine joined", "name", req.Name, "node", j.NodeID, "ip", ip)
-	respond(w, j, nil)
+	respond(w, r, j, nil)
 }
 
 // nodeAuth checks the "Authorization: Node <id>:<secret>" header.
@@ -273,10 +277,10 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	var hb cluster.Heartbeat
 	if err := decode(r, &hb); err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
-	respond(w, nil, h.ctrl().Heartbeat(id, hb.Name, hb.Addrs, hb.Version))
+	respond(w, r, nil, h.ctrl().Heartbeat(id, hb.Name, hb.Addrs, hb.Version))
 }
 
 // endSessionFromNode ends the session a user logged out of on a member node.
@@ -289,16 +293,16 @@ func (h *Handler) endSessionFromNode(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 	if err := decode(r, &req); err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	// The node shows the token it was given, so it can end only a session it holds.
 	claims, err := token.Verify(h.ctrl().Policy().ControlKey, req.Token)
 	if err != nil || claims.Cluster != h.ctrl().ClusterID() {
-		respond(w, nil, fail(http.StatusBadRequest, "token không hợp lệ"))
+		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidToken"))
 		return
 	}
-	respond(w, nil, h.ctrl().EndSession(claims.Session, ""))
+	respond(w, r, nil, h.ctrl().EndSession(claims.Session, ""))
 }
 
 // --- signed-in users ---
@@ -324,7 +328,7 @@ func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	d := pageData{User: p.User.Name, UserID: p.User.ID, Admin: p.Admin(), Scoped: p.Session.Scope != nil,
 		Node: h.a.NodeID(), NodeName: h.rt.Name(), Control: h.ctrl() != nil, ControlNode: pol.ControlNode,
 		ControlURLs: h.urls(), Version: h.version, Origin: auth.Origin(r), Addrs: h.rt.Addresses()}
-	if err := h.pages.Manage(w, http.StatusOK, d); err != nil {
+	if err := h.pages.Manage(w, r, http.StatusOK, d); err != nil {
 		h.log.Error("manage page", "err", err)
 	}
 }
@@ -357,19 +361,19 @@ func (h *Handler) nodes(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	respond(w, map[string]any{"nodes": out, "self": h.a.NodeID(), "control": pol.ControlNode}, nil)
+	respond(w, r, map[string]any{"nodes": out, "self": h.a.NodeID(), "control": pol.ControlNode}, nil)
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
-	respond(w, map[string]any{"id": p.User.ID, "name": p.User.Name, "role": p.User.Role, "session": p.Session.ID,
+	respond(w, r, map[string]any{"id": p.User.ID, "name": p.User.Name, "role": p.User.Role, "session": p.Session.ID,
 		"scope": p.Session.Scope, "node": h.a.NodeID()}, nil)
 }
 
 func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	if h.ctrl() == nil {
-		respond(w, nil, errNotControl)
+		respond(w, r, nil, errNotControl)
 		return
 	}
 	var req struct {
@@ -377,13 +381,13 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
 		New string `json:"new"`
 	}
 	if err := decode(r, &req); err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	ip := auth.ClientIP(r)
 	err := h.a.Throttle(ip, func() error { return h.ctrl().ChangePassword(p.User.ID, req.Old, req.New) }, control.ErrBadCredentials)
 	if err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	h.log.Info("password changed", "user", p.User.Name, "ip", ip)
@@ -393,9 +397,9 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
 		if p.Session.Expires != 0 && time.Until(time.Unix(p.Session.Expires, 0)) > auth.SessionTTL+time.Hour {
 			ttl = auth.RememberTTL
 		}
-		tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindBrowser, auth.DeviceName(r.UserAgent()), ttl, nil, ip)
+		tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindBrowser, auth.DeviceName(r.UserAgent(), web.LanguageFromRequest(r)), ttl, nil, ip)
 		if err != nil {
-			respond(w, nil, err)
+			respond(w, r, nil, err)
 			return
 		}
 		ck := &http.Cookie{Name: auth.CookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(r)}
@@ -405,24 +409,24 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
 		}
 		http.SetCookie(w, ck)
 	}
-	respond(w, nil, nil)
+	respond(w, r, nil, nil)
 }
 
 func (h *Handler) mySessions(w http.ResponseWriter, r *http.Request) {
 	if h.ctrl() == nil {
-		respond(w, nil, errNotControl)
+		respond(w, r, nil, errNotControl)
 		return
 	}
 	p := principal(r)
-	respond(w, map[string]any{"sessions": h.ctrl().Sessions(p.User.ID), "current": p.Session.ID}, nil)
+	respond(w, r, map[string]any{"sessions": h.ctrl().Sessions(p.User.ID), "current": p.Session.ID}, nil)
 }
 
 func (h *Handler) endMySession(w http.ResponseWriter, r *http.Request) {
 	if h.ctrl() == nil {
-		respond(w, nil, errNotControl)
+		respond(w, r, nil, errNotControl)
 		return
 	}
-	respond(w, nil, h.ctrl().EndSession(r.PathValue("id"), principal(r).User.ID))
+	respond(w, r, nil, h.ctrl().EndSession(r.PathValue("id"), principal(r).User.ID))
 }
 
 type tokenRequest struct {
@@ -433,20 +437,20 @@ type tokenRequest struct {
 
 func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 	if h.ctrl() == nil {
-		respond(w, nil, errNotControl)
+		respond(w, r, nil, errNotControl)
 		return
 	}
 	p := principal(r)
 	var req tokenRequest
 	if err := decode(r, &req); err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = "Agent"
 		if req.Expect == "mount" {
-			name = "Ổ đĩa"
+			name = web.T(web.LanguageFromRequest(r), "manage.drive")
 		}
 	}
 	scope := req.Scope
@@ -458,11 +462,11 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, 0, scope, auth.ClientIP(r))
 	if err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	h.log.Info("token created", "user", p.User.Name, "name", name, "scoped", scope != nil)
-	respond(w, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name}, nil)
+	respond(w, r, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name}, nil)
 }
 
 // --- admin ---
@@ -481,7 +485,7 @@ func (h *Handler) updateUser(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (h *Handler) deleteUser(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if r.PathValue("id") == principal(r).User.ID {
-		return nil, fail(http.StatusBadRequest, "Không tự xoá chính mình được.")
+		return nil, fail(http.StatusBadRequest, "errors.cannotDeleteSelf")
 	}
 	return nil, h.ctrl().DeleteUser(r.PathValue("id"))
 }
@@ -587,28 +591,29 @@ func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	saved, err := h.rt.UpdateFrom(req.Base, req.Settings)
 	if errors.Is(err, node.ErrStale) {
-		return nil, fail(http.StatusConflict, "Cài đặt vừa được đổi ở nơi khác. Tải lại để xem bản mới trước khi lưu.")
+		return nil, fail(http.StatusConflict, "errors.staleSettings")
 	}
 	if err != nil {
-		return nil, fail(http.StatusBadRequest, accessError(err))
+		key, params := accessError(err)
+		return nil, fail(http.StatusBadRequest, key, params...)
 	}
 	h.log.Info("access settings changed", "name", saved.Name, "domain", saved.Domain, "relay", saved.RelayHost)
 	return h.access(nil, r)
 }
 
-func accessError(err error) string {
+func accessError(err error) (string, []any) {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "needs a name"):
-		return "Máy cần có tên."
+		return "errors.deviceNeedsName", nil
 	case strings.Contains(msg, "go together"):
-		return "Tên miền và cổng TLS phải đi cùng nhau."
+		return "errors.domainTLS", nil
 	case strings.Contains(msg, "relay needs"):
-		return "Relay cần cả pairing code và tên miền."
+		return "errors.relayPairing", nil
 	case strings.Contains(msg, "not a URL"):
-		return "Địa chỉ khác phải bắt đầu bằng https:// hoặc http://."
+		return "errors.addressScheme", nil
 	}
-	return msg
+	return "errors.accessSettings", []any{msg}
 }
 
 func (h *Handler) check(_ http.ResponseWriter, r *http.Request) (any, error) {

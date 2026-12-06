@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Thanhbinh1905/syncem/internal/auth"
+	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/files"
 	"github.com/Thanhbinh1905/syncem/internal/manage"
 	"github.com/Thanhbinh1905/syncem/internal/transport"
@@ -38,7 +39,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle(web.AssetsPrefix, assets)
 	mux.Handle("GET /apple-touch-icon.png", assets)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
-	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, _ *http.Request) { _ = d.Pages.Handoff(w) })
+	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })
 	mux.Handle("/login", h(login.Login))
 	mux.Handle("/logout", h(login.Logout))
 	mux.Handle("/setup", h(login.Setup))
@@ -81,7 +82,8 @@ func handle(log *slog.Logger, fn func(http.ResponseWriter, *http.Request) error)
 			if errors.As(err, &throttled) {
 				w.Header().Set("Retry-After", strconv.Itoa(int(throttled.Wait.Seconds())+1))
 			}
-			http.Error(w, message(err, status), status)
+			key, params := message(err, status)
+			http.Error(w, web.T(web.LanguageFromRequest(r), key, params...), status)
 		}
 	})
 }
@@ -115,20 +117,48 @@ func statusOf(err error) int {
 }
 
 // message keeps internal details (file system paths) out of 500 responses.
-func message(err error, status int) string {
+func message(err error, status int) (string, []any) {
+	var throttled *auth.ThrottledError
+	if errors.As(err, &throttled) {
+		return "errors.rateLimit", []any{strconv.Itoa(int(throttled.Wait.Seconds()) + 1)}
+	}
 	switch {
 	case status == http.StatusInternalServerError:
-		return "internal error"
-	case errors.Is(err, files.ErrNotFound):
-		return files.ErrNotFound.Error()
-	case errors.Is(err, files.ErrExists):
-		return files.ErrExists.Error()
+		return "errors.internal", nil
+	case errors.Is(err, files.ErrNotFound), errors.Is(err, control.ErrNotFound):
+		return "errors.notFound", nil
+	case errors.Is(err, files.ErrExists), errors.Is(err, control.ErrExists):
+		return "errors.exists", nil
 	case errors.Is(err, files.ErrInvalidPath):
-		return files.ErrInvalidPath.Error()
+		return "errors.invalidPath", nil
+	case errors.Is(err, files.ErrIsDir):
+		return "errors.isDirectory", nil
+	case errors.Is(err, files.ErrMethod), errors.Is(err, auth.ErrMethodNotAllowed):
+		return "errors.methodNotAllowed", nil
 	case errors.Is(err, files.ErrQuota):
-		return files.ErrQuota.Error()
+		return "errors.quota", nil
+	case errors.Is(err, files.ErrForbidden), errors.Is(err, auth.ErrForbidden):
+		return "errors.forbidden", nil
+	case errors.Is(err, auth.ErrUnauthorized):
+		return "errors.unauthorized", nil
+	case errors.Is(err, auth.ErrNotControl):
+		return "errors.notControl", nil
+	case errors.Is(err, auth.ErrBadCredentials):
+		return "errors.wrongCredentials", nil
+	case errors.Is(err, control.ErrBadCode):
+		return "errors.badCode", nil
+	case errors.Is(err, control.ErrInvalid):
+		return "errors.invalidInput", nil
+	case errors.Is(err, control.ErrNodeUnknown):
+		return "errors.unknownNode", nil
+	case errors.Is(err, control.ErrSetupDone):
+		return "errors.setupDone", nil
+	case errors.Is(err, control.ErrLastAdmin):
+		return "errors.lastAdmin", nil
+	case errors.As(err, new(*http.MaxBytesError)):
+		return "errors.requestTooLarge", nil
 	}
-	return err.Error()
+	return "errors.requestFailed", []any{err.Error()}
 }
 
 func secure(next http.Handler) http.Handler {

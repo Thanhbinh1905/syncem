@@ -51,6 +51,7 @@ func NewPages() (*Pages, error) {
 			return nil, err
 		}
 		b = bytes.ReplaceAll(b, []byte("__ASSETS_PREFIX__"), []byte(prefix))
+		b = bytes.ReplaceAll(b, []byte("__LANG_CATALOG__"), catalogData)
 		return bytes.ReplaceAll(b, []byte("__PATH_PREFIX__"), []byte("/")), nil
 	}
 	p := &Pages{assets: assets, version: version}
@@ -84,28 +85,29 @@ func NewPages() (*Pages, error) {
 }
 
 // Index writes the file browser page with data embedded as base64 JSON.
-func (p *Pages) Index(w http.ResponseWriter, status int, data any) error {
-	return writeData(w, status, p.index, "__INDEX_DATA__", data)
+func (p *Pages) Index(w http.ResponseWriter, r *http.Request, status int, data any) error {
+	return writeData(w, r, status, p.index, "__INDEX_DATA__", data)
 }
 
 // Manage writes the account and administration page.
-func (p *Pages) Manage(w http.ResponseWriter, status int, data any) error {
-	return writeData(w, status, p.manage, "__MANAGE_DATA__", data)
+func (p *Pages) Manage(w http.ResponseWriter, r *http.Request, status int, data any) error {
+	return writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
 }
 
 // Handoff writes the page that receives a login from another node.
-func (p *Pages) Handoff(w http.ResponseWriter) error {
+func (p *Pages) Handoff(w http.ResponseWriter, r *http.Request) error {
 	writeHTML(w, http.StatusOK)
-	_, err := w.Write(p.handoff)
+	_, err := w.Write(withLanguage(p.handoff, LanguageFromRequest(r)))
 	return err
 }
 
-func writeData(w http.ResponseWriter, status int, page []byte, marker string, data any) error {
+func writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, marker string, data any) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	out := bytes.Replace(page, []byte(marker), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
+	out = withLanguage(out, LanguageFromRequest(r))
 	writeHTML(w, status)
 	_, err = w.Write(out)
 	return err
@@ -113,44 +115,60 @@ func writeData(w http.ResponseWriter, status int, page []byte, marker string, da
 
 // AuthView is what the login, setup, invite and notice pages show.
 type AuthView struct {
-	Mode        string // login, remote, setup, invite, notice
-	Error       string
-	User        string
-	Next        string
-	To          string
-	Remember    bool
-	Code        string
-	Tab         string // setup: create or join
-	CanJoin     bool
-	JoinCode    string
-	InviteName  string
-	Reset       bool
-	ControlName string
-	ControlURLs []string
-	Title       string
-	Message     string
-	Refresh     string
+	Lang          string
+	Mode          string // login, remote, setup, invite, notice
+	Error         string
+	ErrorParams   []any
+	User          string
+	Next          string
+	To            string
+	Remember      bool
+	Code          string
+	Tab           string // setup: create or join
+	CanJoin       bool
+	JoinCode      string
+	InviteName    string
+	Reset         bool
+	ControlName   string
+	ControlURLs   []string
+	Title         string
+	Message       string
+	MessageParams []any
+	Refresh       string
 }
 
 // PageTitle is the window title for the mode.
+func (v AuthView) T(key string, params ...any) string { return T(v.Lang, key, params...) }
+
 func (v AuthView) PageTitle() string {
 	switch v.Mode {
 	case "setup":
-		return "Thiết lập"
+		return T(v.Lang, "page.setup")
 	case "invite":
-		return "Lời mời"
+		return T(v.Lang, "page.invite")
 	case "notice":
 		return v.Title
+	default:
+		return T(v.Lang, "page.login")
 	}
-	return "Đăng nhập"
 }
 
 // Auth writes one of the sign-in pages.
-func (p *Pages) Auth(w http.ResponseWriter, status int, v AuthView) error {
+func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthView) error {
+	v.Lang = LanguageFromRequest(r)
+	if v.Error != "" {
+		v.Error = T(v.Lang, v.Error, v.ErrorParams...)
+	}
+	if v.Mode == "notice" {
+		v.Title = T(v.Lang, v.Title)
+		v.Message = T(v.Lang, v.Message, v.MessageParams...)
+	}
 	var buf bytes.Buffer
 	if err := p.auth.Execute(&buf, v); err != nil {
 		return err
 	}
+	buf = *bytes.NewBuffer(bytes.ReplaceAll(buf.Bytes(), []byte("__LANG_CATALOG__"), catalogData))
+	buf = *bytes.NewBuffer(localizeHTML(buf.Bytes(), v.Lang))
 	writeHTML(w, status)
 	_, err := buf.WriteTo(w)
 	return err
@@ -179,6 +197,19 @@ func (p *Pages) Assets() http.Handler {
 		r2.URL.Path = "/" + name
 		files.ServeHTTP(w, r2)
 	})
+}
+
+func withLanguage(page []byte, lang string) []byte {
+	page = bytes.Replace(page, []byte(`<html lang="vi">`), []byte(`<html lang="`+lang+`">`), 1)
+	return localizeHTML(page, lang)
+}
+
+func localizeHTML(page []byte, lang string) []byte {
+	for key := range catalogs["vi"] {
+		marker := []byte("__MSG_" + key + "__")
+		page = bytes.ReplaceAll(page, marker, []byte(template.HTMLEscapeString(T(lang, key))))
+	}
+	return page
 }
 
 func writeHTML(w http.ResponseWriter, status int) {

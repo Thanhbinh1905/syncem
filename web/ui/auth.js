@@ -6,7 +6,7 @@ document.querySelectorAll(".eye").forEach((eye) => {
     const show = pw.type === "password";
     pw.type = show ? "text" : "password";
     eye.setAttribute("aria-pressed", show);
-    eye.setAttribute("aria-label", show ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+    eye.setAttribute("aria-label", show ? i18n("auth.hidePassword") : i18n("auth.showPassword"));
     pw.focus();
   });
 });
@@ -35,8 +35,8 @@ if (status) {
       return;
     }
     status.textContent = urls.length
-      ? "Chưa kết nối được tới máy điều khiển. Thử một trong các địa chỉ sau:"
-      : "Máy này chưa nhận được thông tin từ máy điều khiển. Đợi vài giây rồi tải lại trang nhé.";
+      ? i18n("ui.049")
+      : i18n("ui.133");
     const list = document.getElementById("remote-routes");
     for (const u of urls) {
       const li = document.createElement("li");

@@ -40,10 +40,10 @@ const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const TABS = [
-  { id: "account", label: "Tài khoản", icon: "user", control: true },
-  { id: "users", label: "Người dùng", icon: "users", admin: true, control: true },
-  { id: "machines", label: "Máy", icon: "network", admin: true, control: true },
-  { id: "access", label: "Truy cập", icon: "globe", admin: true },
+  { id: "account", label: i18n("ui.213"), icon: "user", control: true },
+  { id: "users", label: i18n("ui.154"), icon: "users", admin: true, control: true },
+  { id: "machines", label: i18n("ui.128"), icon: "network", admin: true, control: true },
+  { id: "access", label: i18n("ui.205"), icon: "globe", admin: true },
 ];
 const allowed = (t) => !t.admin || D.admin;
 const local = (t) => !t.control || D.control;
@@ -60,15 +60,15 @@ async function call(method, url, body) {
   try {
     r = await fetch(url, opts);
   } catch {
-    throw new Error("Không kết nối được tới máy, thử lại nhé.");
+    throw new Error(i18n("ui.096"));
   }
   if (r.status === 401) {
     location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
-    throw new Error("Phiên đăng nhập đã hết hạn.");
+    throw new Error(i18n("ui.164"));
   }
   if (r.status === 204) return null;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `Lỗi ${r.status}`);
+  if (!r.ok) throw new Error(data.error || `${i18n("ui.123")} ${r.status}`);
   return data;
 }
 
@@ -91,21 +91,21 @@ function fmtSize(n) {
 }
 
 function fmtAgo(unix) {
-  if (!unix) return "chưa bao giờ";
+  if (!unix) return i18n("ui.257");
   const s = Math.round(Date.now() / 1000 - unix);
-  if (s < 60) return "vừa xong";
-  if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
-  if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
-  if (s < 30 * 86400) return `${Math.floor(s / 86400)} ngày trước`;
-  return new Date(unix * 1000).toLocaleDateString("vi-VN");
+  if (s < 60) return i18n("ui.318");
+  if (s < 3600) return `${Math.floor(s / 60)}${i18n("ui.012")}`;
+  if (s < 86400) return `${Math.floor(s / 3600)}${i18n("ui.007")}`;
+  if (s < 30 * 86400) return `${Math.floor(s / 86400)}${i18n("ui.011")}`;
+  return new Date(unix * 1000).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 
 function fmtLeft(unix) {
   const s = unix - Date.now() / 1000;
-  if (s <= 0) return "đã hết hạn";
-  if (s < 3600) return `còn ${Math.max(1, Math.floor(s / 60))} phút`;
-  if (s < 86400) return `còn ${Math.round(s / 3600)} giờ`;
-  return `còn ${Math.round(s / 86400)} ngày`;
+  if (s <= 0) return i18n("ui.372");
+  if (s < 3600) return `${i18n("ui.263")}${Math.max(1, Math.floor(s / 60))}${i18n("ui.extra08")}`;
+  if (s < 86400) return `${i18n("ui.263")}${Math.round(s / 3600)}${i18n("ui.extra09")}`;
+  return `${i18n("ui.263")}${Math.round(s / 86400)}${i18n("ui.extra10")}`;
 }
 
 const isLoopback = (u) => /^https?:\/\/(127\.|localhost|\[::1\])/.test(u);
@@ -123,19 +123,19 @@ async function copyText(text) {
     document.execCommand("copy");
     ta.remove();
   }
-  toast("Đã sao chép");
+  toast(i18n("ui.338"));
 }
 
 const copyBox = (value, label) => `
   <div class="copy">
     <div class="secret" data-copy-value>${esc(value)}</div>
-    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="Sao chép ${esc(label)}" title="Sao chép">${svg("copy")}</button>
+    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="${i18n("ui.172")} ${esc(label)}" title="${i18n("ui.172")}">${svg("copy")}</button>
   </div>`;
 
 const copyRow = (label, value) => `
   <div class="crow">
     <div class="crow-main"><span class="crow-l">${esc(label)}</span><span class="crow-v">${esc(value)}</span></div>
-    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="Sao chép ${esc(label)}" title="Sao chép">${svg("copy")}</button>
+    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="${i18n("ui.172")} ${esc(label)}" title="${i18n("ui.172")}">${svg("copy")}</button>
   </div>`;
 
 const count = (n) => `<span class="count${n ? "" : " zero"}">${n}</span>`;
@@ -220,7 +220,7 @@ function confirmSheet({ title, desc, confirm, danger = true }) {
       <h3>${esc(title)}</h3>
       <p class="desc">${esc(desc)}</p>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>Thôi</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
         <button type="button" class="btn ${danger ? "danger" : "primary"}" data-yes>${esc(confirm)}</button>
       </div>`, { onClose: () => resolve(yes) });
     $("[data-yes]", sheet).onclick = () => {
@@ -251,11 +251,11 @@ async function best(addrs, nodeID) {
 
 async function goControl(tab) {
   const view = $("#view");
-  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>Đang chuyển sang máy điều khiển...</p></section>`;
+  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.322")}</p></section>`;
   const b = await best(D.control_urls || [], D.control_node);
   if (!b) {
-    view.innerHTML = `<section class="section card"><h2>Không tới được máy điều khiển</h2>
-      <p class="lead">Tài khoản, người dùng và danh sách máy được quản lý trên máy điều khiển. Máy đó đang tắt hoặc không có đường nào tới được từ đây.</p>
+    view.innerHTML = `<section class="section card"><h2>${i18n("ui.105")}</h2>
+      <p class="lead">${i18n("ui.215")}</p>
       ${(D.control_urls || []).length ? `<ul class="items">${D.control_urls.map((u) => `<li class="item"><a class="link-btn" href="${esc(u)}/__syncem/manage#${tab}">${esc(u)}</a></li>`).join("")}</ul>` : ""}</section>`;
     return;
   }
@@ -280,7 +280,7 @@ function render() {
   $(".crumbs").innerHTML = TABS.filter(allowed).map((t) => {
     const far = !local(t);
     const cls = "tab" + (t.id === tab.id ? " current" : "");
-    return `<a class="${cls}" href="#${t.id}" aria-label="${esc(t.label)}${far ? " (mở trên máy điều khiển)" : ""}"${far ? ` data-far="${t.id}" title="Mở trên máy điều khiển"` : ""}${t.id === tab.id ? ' aria-current="page"' : ""}>${svg(t.icon)}<span class="tab-l">${esc(t.label)}</span>${far ? svg("out", "far") : ""}</a>`;
+    return `<a class="${cls}" href="#${t.id}" aria-label="${esc(t.label)}${far ? i18n("ui.extra11") : ""}"${far ? ` data-far="${t.id}" title="${i18n("ui.extra12")}${i18n("ui.281")}"` : ""}${t.id === tab.id ? ' aria-current="page"' : ""}>${svg(t.icon)}<span class="tab-l">${esc(t.label)}</span>${far ? svg("out", "far") : ""}</a>`;
   }).join("");
   $$("[data-far]").forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
@@ -296,48 +296,48 @@ function render() {
   const view = document.createElement("div");
   view.className = "view-in";
   $("#view").replaceChildren(view);
-  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>Đang tải...</p></section>`;
+  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.331")}</p></section>`;
   PAGES[tab.id](view).catch((err) => {
-    view.innerHTML = `<section class="section card"><h2>Không tải được</h2><p class="lead">${esc(err.message)}</p></section>`;
+    view.innerHTML = `<section class="section card"><h2>${i18n("ui.101")}</h2><p class="lead">${esc(err.message)}</p></section>`;
   });
 }
 
 /* ---------- account ---------- */
 
-const kindName = (s) => (s.kind === "browser" ? "Trình duyệt" : s.scope ? "Token giới hạn" : "Token");
+const kindName = (s) => (s.kind === "browser" ? i18n("ui.207") : s.scope ? i18n("ui.200") : "Token");
 
 async function pageAccount(view) {
   const [mine, nodes] = await Promise.all([call("GET", "/api/me/sessions"), call("GET", "/api/nodes")]);
   const browsers = mine.sessions.filter((s) => s.kind === "browser");
   const tokens = mine.sessions.filter((s) => s.kind !== "browser");
-  const nodeName = (id) => nodes.nodes.find((n) => n.id === id)?.name || "máy đã gỡ";
+  const nodeName = (id) => nodes.nodes.find((n) => n.id === id)?.name || i18n("ui.282");
   const sessionItem = (s) => `
     <li class="item">
       <div class="item-main">
-        <div class="item-title">${esc(s.name || kindName(s))}${s.id === mine.current ? ' <span class="badge ok">phiên này</span>' : ""}</div>
-        <div class="item-sub">${esc(kindName(s))}${s.scope ? ` · ${esc(nodeName(s.scope.node_id))}: /${esc(s.scope.path === "." ? "" : s.scope.path)} (${s.scope.access === "read" ? "chỉ đọc" : "đọc và ghi"})` : ""}</div>
-        <div class="item-sub">Dùng ${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}${s.expires ? " · " + esc(fmtLeft(s.expires)) : ""}</div>
+        <div class="item-title">${esc(s.name || kindName(s))}${s.id === mine.current ? ` <span class="badge ok">${i18n("ui.299")}</span>` : ""}</div>
+        <div class="item-sub">${esc(kindName(s))}${s.scope ? ` · ${esc(nodeName(s.scope.node_id))}: /${esc(s.scope.path === "." ? "" : s.scope.path)} (${s.scope.access === "read" ? i18n("ui.262") : i18n("ui.381")})` : ""}</div>
+        <div class="item-sub">${i18n("ui.064")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}${s.expires ? " · " + esc(fmtLeft(s.expires)) : ""}</div>
       </div>
-      <button type="button" class="link-btn danger" data-end="${esc(s.id)}">${s.id === mine.current ? "Đăng xuất" : s.kind === "browser" ? "Đăng xuất" : "Thu hồi"}</button>
+      <button type="button" class="link-btn danger" data-end="${esc(s.id)}">${s.id === mine.current ? i18n("ui.351") : s.kind === "browser" ? i18n("ui.351") : i18n("ui.183")}</button>
     </li>`;
   view.innerHTML = `
     <section class="section card hero">
-      <span class="avatar" aria-hidden="true">${esc([...D.user][0] || "?")}</span>
+      <span class="avatar" aria-hidden="true">${esc([...D.user][0] || i18n("ui.024"))}</span>
       <div class="hero-main">
-        <h2>Xin chào, ${esc(D.user)} ${D.admin ? '<span class="badge admin">admin</span>' : ""}</h2>
-        <p class="lead">${D.admin ? "Bạn thấy mọi máy và mọi thư mục." : "Bạn thấy những thư mục admin đã chia sẻ cho bạn."}</p>
+        <h2>${i18n("ui.248")}${esc(D.user)} ${D.admin ? '<span class="badge admin">admin</span>' : ""}</h2>
+        <p class="lead">${D.admin ? i18n("ui.030") : i18n("ui.031")}</p>
       </div>
     </section>
 
     <div class="tiles">
-      <button type="button" class="tile" id="pw-open"><span class="ico">${svg("key")}</span><span class="tile-t"><span class="hl">Đổi mật khẩu</span></span><span class="tile-s">Mọi phiên khác bị đăng xuất</span></button>
-      <button type="button" class="tile" id="new-mount"><span class="ico yellow">${svg("drive")}</span><span class="tile-t"><span class="hl">Gắn ổ đĩa</span></span><span class="tile-s">Finder, File Explorer, Files</span></button>
-      <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">Token cho agent</span></span><span class="tile-s">Cho CLI và script</span></button>
+      <button type="button" class="tile" id="pw-open"><span class="ico">${svg("key")}</span><span class="tile-t"><span class="hl">${i18n("ui.363")}</span></span><span class="tile-s">${i18n("ui.144")}</span></button>
+      <button type="button" class="tile" id="new-mount"><span class="ico yellow">${svg("drive")}</span><span class="tile-t"><span class="hl">${i18n("ui.075")}</span></span><span class="tile-s">Finder, File Explorer, Files</span></button>
+      <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">${i18n("ui.197")}</span></span><span class="tile-s">${i18n("ui.extra15")}</span></button>
     </div>
 
-    ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: "Token đang dùng", meta: count(tokens.length),
-      body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : '<p class="empty-line">Chưa có token nào.</p>' })}
-    ${fold({ id: "acc-devices", icon: "phone", title: "Thiết bị đang đăng nhập", meta: count(browsers.length), open: true,
+    ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.201"), meta: count(tokens.length),
+      body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : `<p class="empty-line">${i18n("ui.046")}</p>` })}
+    ${fold({ id: "acc-devices", icon: "phone", title: i18n("ui.181"), meta: count(browsers.length), open: true,
       body: `<ul class="items">${browsers.map(sessionItem).join("")}</ul>` })}`;
 
   $("#pw-open").onclick = passwordSheet;
@@ -345,9 +345,9 @@ async function pageAccount(view) {
     const s = mine.sessions.find((x) => x.id === b.dataset.end);
     const self = s.id === mine.current;
     const ok = await confirmSheet({
-      title: self ? "Đăng xuất khỏi trình duyệt này?" : s.kind === "browser" ? "Đăng xuất thiết bị này?" : "Thu hồi token này?",
-      desc: s.kind === "browser" ? "Thiết bị sẽ phải đăng nhập lại." : "Agent hoặc ổ đĩa đang dùng token này sẽ mất quyền ngay.",
-      confirm: self || s.kind === "browser" ? "Đăng xuất" : "Thu hồi",
+      title: self ? i18n("ui.352") : s.kind === "browser" ? i18n("ui.extra16") : i18n("ui.extra17"),
+      desc: s.kind === "browser" ? i18n("ui.180") : i18n("ui.extra18"),
+      confirm: self || s.kind === "browser" ? i18n("ui.351") : i18n("ui.183"),
     });
     if (!ok) return;
     busy(b, async () => {
@@ -362,26 +362,26 @@ async function pageAccount(view) {
 
 function passwordSheet() {
   const sheet = openSheet(`
-    <h3>Đổi mật khẩu</h3>
-    <p class="desc">Mọi phiên khác sẽ bị đăng xuất, kể cả token.</p>
+    <h3>${i18n("ui.363")}</h3>
+    <p class="desc">${i18n("ui.145")}</p>
     <form>
       <input type="text" name="username" value="${esc(D.user)}" autocomplete="username" hidden>
-      <label class="f"><span>mật khẩu hiện tại</span><input type="password" name="old" autocomplete="current-password" required></label>
-      <label class="f"><span>mật khẩu mới (ít nhất 8 ký tự)</span><input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
-      <label class="f"><span>nhập lại</span><input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+      <label class="f"><span>${i18n("ui.290")}</span><input type="password" name="old" autocomplete="current-password" required></label>
+      <label class="f"><span>${i18n("ui.291")}</span><input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+      <label class="f"><span>${i18n("ui.296")}</span><input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>Thôi</button>
-        <button type="submit" class="btn primary">Đổi</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.362")}</button>
       </div>
     </form>`);
   const f = $("form", sheet);
   f.old.focus();
   f.onsubmit = (e) => {
     e.preventDefault();
-    if (f.new.value !== f.confirm.value) return toast("Hai mật khẩu mới chưa giống nhau.", true);
+    if (f.new.value !== f.confirm.value) return toast(i18n("ui.082"), true);
     busy($("button[type=submit]", f), async () => {
       await call("POST", "/api/me/password", { old: f.old.value, new: f.new.value });
-      toast("Đã đổi mật khẩu");
+      toast(i18n("ui.344"));
       closeSheet();
       render();
     });
@@ -396,19 +396,19 @@ function tokenSheet(kind, nodes) {
   const mount = kind === "mount";
   const self = nodes.find((n) => n.self) || nodes[0];
   const sheet = openSheet(`
-    <h3>${mount ? "Gắn ổ đĩa" : "Token cho agent"}</h3>
-    <p class="desc">${mount ? "Tạo một mật khẩu riêng cho ổ đĩa. Thu hồi lúc nào cũng được mà không đổi mật khẩu chính." : "Agent dùng token này thay cho mật khẩu của bạn."}</p>
+    <h3>${mount ? i18n("ui.075") : i18n("ui.197")}</h3>
+    <p class="desc">${mount ? i18n("ui.231") : i18n("ui.027")}</p>
     <form>
-      <label class="f"><span>tên gợi nhớ</span><input name="name" placeholder="${mount ? "MacBook Finder" : "Agent của tôi"}" autocomplete="off"></label>
-      <label class="f"><span>máy</span><select name="node">${nodeOptions(nodes, self?.id)}</select></label>
-      <label class="tick"><input type="checkbox" name="limit"> Chỉ cho dùng một thư mục</label>
+      <label class="f"><span>${i18n("ui.310")}</span><input name="name" placeholder="${mount ? i18n("ui.127") : i18n("ui.026")}" autocomplete="off"></label>
+      <label class="f"><span>${i18n("ui.278")}</span><select name="node">${nodeOptions(nodes, self?.id)}</select></label>
+      <label class="tick"><input type="checkbox" name="limit"> ${i18n("ui.052")}</label>
       <div class="cols" data-limit hidden>
-        <label class="f"><span>thư mục</span><input name="path" placeholder="/Photos" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="f"><span>quyền</span><select name="access"><option value="write">Đọc và ghi</option><option value="read">Chỉ đọc</option></select></label>
+        <label class="f"><span>${i18n("ui.306")}</span><input name="path" placeholder="/Photos" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="f"><span>${i18n("ui.302")}</span><select name="access"><option value="write">${i18n("ui.361")}</option><option value="read">${i18n("ui.053")}</option></select></label>
       </div>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>Thôi</button>
-        <button type="submit" class="btn primary">Tạo</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.225")}</button>
       </div>
     </form>`);
   const f = $("form", sheet);
@@ -431,35 +431,35 @@ function showToken(kind, res, node) {
   const list = (secure.length ? secure : addrs.length ? addrs : node?.addrs || []);
   if (kind === "mount") {
     const sheet = openSheet(`
-      <h3>Ổ đĩa của ${esc(node?.name || "máy này")}</h3>
-      <div class="warn-note">Token chỉ hiện một lần. Lưu vào trình quản lý mật khẩu hoặc gắn ổ ngay.</div>
-      <p class="kv">địa chỉ</p>
+      <h3>${i18n("manage.drive")} ${i18n("ui.extra63")}${esc(node?.name || i18n("ui.extra19"))}</h3>
+      <div class="warn-note">${i18n("ui.199")}</div>
+      <p class="kv">${i18n("ui.377")}</p>
       ${list.length > 1 ? `<label class="f"><select name="addr">${list.map((a) => `<option value="${esc(a.url)}">${esc(P.label(a.kind))}: ${esc(a.url)}</option>`).join("")}</select></label>` : ""}
-      <div data-url>${copyBox((list[0]?.url || location.origin) + "/dav/", "địa chỉ")}</div>
-      <p class="kv">tên đăng nhập</p>${copyBox(res.user, "tên đăng nhập")}
-      <p class="kv">mật khẩu</p>${copyBox(res.token, "token")}
+      <div data-url>${copyBox((list[0]?.url || location.origin) + "/dav/", i18n("ui.377"))}</div>
+      <p class="kv">${i18n("ui.313")}</p>${copyBox(res.user, i18n("ui.313"))}
+      <p class="kv">${i18n("ui.288")}</p>${copyBox(res.token, "token")}
       <ul class="steps">
-        <li><b>macOS:</b> Finder → Go → Connect to Server (⌘K), dán địa chỉ.</li>
-        <li><b>Windows:</b> File Explorer → This PC → Map network drive → "Connect to a Web site", dán địa chỉ.</li>
-        <li><b>iPhone, iPad:</b> app Files chỉ gắn được SMB; dùng một app có WebDAV (như Documents hay FE File Explorer) và thêm địa chỉ này.</li>
-        <li><b>Linux:</b> Files → Other Locations, gõ <code>davs://</code> thay cho <code>https://</code>.</li>
+        <li><b>macOS:</b> ${i18n("ui.extra65")}${i18n("ui.377")}.</li>
+        <li><b>Windows:</b> ${i18n("ui.extra67")}${i18n("ui.377")}.</li>
+        <li>${i18n("ui.extra68")}${i18n("ui.377")}${i18n("ui.extra69")}</li>
+        <li>${i18n("ui.extra70")}</li>
       </ul>
-      <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>Xong</button></div>`, { wide: true, onClose: render });
+      <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true, onClose: render });
     const sel = $("select[name=addr]", sheet);
     if (sel) sel.onchange = () => {
-      $("[data-url]", sheet).innerHTML = copyBox(sel.value + "/dav/", "địa chỉ");
+      $("[data-url]", sheet).innerHTML = copyBox(sel.value + "/dav/", i18n("ui.377"));
       bindCopy(sheet);
     };
     return;
   }
   const server = list[0]?.url || location.origin;
   openSheet(`
-    <h3>Token cho agent</h3>
-    <div class="warn-note">Token chỉ hiện một lần.</div>
+    <h3>${i18n("ui.197")}</h3>
+    <div class="warn-note">${i18n("ui.198")}</div>
     ${copyBox(res.token, "token")}
-    <p class="kv">dùng với syncem CLI hoặc skill của agent:</p>
-    ${copyBox(`export SYNCEM_SERVER=${shq(server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, "biến môi trường")}
-    <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>Xong</button></div>`, { wide: true, onClose: render });
+    <p class="kv">${i18n("ui.extra20")}</p>
+    ${copyBox(`export SYNCEM_SERVER=${shq(server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, i18n("ui.extra21"))}
+    <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true, onClose: render });
 }
 
 /* ---------- users ---------- */
@@ -479,16 +479,16 @@ function grantRow(g, nodes) {
   const [qv, qu] = quotaParts(g.quota);
   return `
     <div class="grant" data-quota="${g.quota || 0}" data-qv="${esc(qv)}" data-qu="${qu}">
-      <label class="f g-node"><span>máy</span><select name="node">${nodeOptions(nodes, g.node_id)}</select></label>
-      <label class="f g-path"><span>thư mục</span><input name="path" value="${esc(g.path && g.path !== "." ? "/" + g.path : "/")}" placeholder="/ (cả ổ)" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <label class="f g-access"><span>quyền</span><select name="access"><option value="read"${g.access === "read" ? " selected" : ""}>Đọc</option><option value="write"${g.access !== "read" ? " selected" : ""}>Ghi</option></select></label>
-      <label class="f g-quota"><span>giới hạn</span><span class="quota"><input name="quota" type="number" min="0" step="any" inputmode="decimal" value="${esc(qv)}" placeholder="∞" title="Để trống là không giới hạn"><select name="unit" aria-label="Đơn vị">${Object.keys(UNITS).map((u) => `<option${u === qu ? " selected" : ""}>${u}</option>`).join("")}</select></span></label>
-      <button type="button" class="icon-btn" data-drop aria-label="Bỏ quyền này" title="Bỏ quyền này">${svg("close")}</button>
+      <label class="f g-node"><span>${i18n("ui.278")}</span><select name="node">${nodeOptions(nodes, g.node_id)}</select></label>
+      <label class="f g-path"><span>${i18n("ui.306")}</span><input name="path" value="${esc(g.path && g.path !== "." ? "/" + g.path : "/")}" placeholder="/${i18n("ui.extra22")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="f g-access"><span>${i18n("ui.302")}</span><select name="access"><option value="read"${g.access === "read" ? " selected" : ""}>${i18n("ui.extra23")}</option><option value="write"${g.access !== "read" ? " selected" : ""}>${i18n("ui.extra24")}</option></select></label>
+      <label class="f g-quota"><span>${i18n("ui.270")}</span><span class="quota"><input name="quota" type="number" min="0" step="any" inputmode="decimal" value="${esc(qv)}" placeholder="∞" title="${i18n("ui.extra25")}${i18n("ui.270")}"><select name="unit" aria-label="${i18n("ui.extra26")}">${Object.keys(UNITS).map((u) => `<option${u === qu ? " selected" : ""}>${u}</option>`).join("")}</select></span></label>
+      <button type="button" class="icon-btn" data-drop aria-label="${i18n("ui.035")}" title="${i18n("ui.035")}">${svg("close")}</button>
     </div>`;
 }
 
 function grantsEditor(box, grants, nodes) {
-  box.innerHTML = `<div class="grants"></div><button type="button" class="link-btn" data-add>+ Thêm thư mục</button>`;
+  box.innerHTML = `<div class="grants"></div><button type="button" class="link-btn" data-add>${i18n("ui.019")}</button>`;
   const list = $(".grants", box);
   const add = (g) => {
     list.insertAdjacentHTML("beforeend", grantRow(g, nodes));
@@ -517,7 +517,7 @@ function grantsEditor(box, grants, nodes) {
 
 function grantText(g, nodes) {
   const n = nodes.find((x) => x.id === g.node_id);
-  return `${n ? n.name : "máy đã gỡ"}: /${g.path === "." ? "" : g.path} (${g.access === "read" ? "đọc" : "ghi"}${g.quota ? ", tối đa " + fmtSize(g.quota) : ""})`;
+  return `${n ? n.name : i18n("ui.282")}: /${g.path === "." ? "" : g.path} (${g.access === "read" ? i18n("ui.380") : i18n("ui.269")}${g.quota ? `, ${i18n("ui.extra27")}` + fmtSize(g.quota) : ""})`;
 }
 
 // inviteBases lists where an invitee can open the link, best guess first.
@@ -534,24 +534,24 @@ function showLink(title, desc, token) {
   const sheet = openSheet(`
     <h3>${esc(title)}</h3>
     <p class="desc">${esc(desc)}</p>
-    ${bases.length > 1 ? `<label class="f"><span>người nhận mở bằng địa chỉ</span><select name="base">${bases.map((b) => `<option value="${esc(b.url)}">${esc(b.kind === "current" ? "Địa chỉ đang mở" : P.label(b.kind))}: ${esc(b.url)}</option>`).join("")}</select></label>` : ""}
-    <div data-link>${copyBox(link(bases[0].url), "đường link")}</div>
+    ${bases.length > 1 ? `<label class="f"><span>${i18n("ui.295")}</span><select name="base">${bases.map((b) => `<option value="${esc(b.url)}">${esc(b.kind === "current" ? i18n("ui.360") : P.label(b.kind))}: ${esc(b.url)}</option>`).join("")}</select></label>` : ""}
+    <div data-link>${copyBox(link(bases[0].url), i18n("ui.375"))}</div>
     <p class="hint" data-reach></p>
     <div class="sheet-buttons">
-      ${navigator.share ? `<button type="button" class="btn" data-share>${svg("share")}Gửi</button>` : ""}
-      <button type="button" class="btn primary" data-cancel>Xong</button>
+      ${navigator.share ? `<button type="button" class="btn" data-share>${svg("share")}${i18n("ui.078")}</button>` : ""}
+      <button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button>
     </div>`, { wide: true, onClose: render });
   const sel = $("select[name=base]", sheet);
   const reach = (url) => {
     const kind = bases.find((b) => b.url === url)?.kind;
-    $("[data-reach]", sheet).textContent = "Dùng được một lần, hết hạn sau 7 ngày. " + (
-      kind === "tailscale" ? "Người nhận phải cùng tailnet với bạn mới mở được."
-        : kind === "extra" || kind === "current" ? "Người nhận phải tới được địa chỉ này."
-          : "Người nhận không cần cài Tailscale, nhưng phải tới được địa chỉ này. Kiểm tra ở tab Truy cập.");
+    $("[data-reach]", sheet).textContent = i18n("ui.068") + (
+      kind === "tailscale" ? i18n("ui.157")
+        : kind === "extra" || kind === "current" ? i18n("ui.158")
+          : i18n("ui.156"));
   };
   reach(bases[0].url);
   if (sel) sel.onchange = () => {
-    $("[data-link]", sheet).innerHTML = copyBox(link(sel.value), "đường link");
+    $("[data-link]", sheet).innerHTML = copyBox(link(sel.value), i18n("ui.375"));
     bindCopy(sheet);
     reach(sel.value);
   };
@@ -568,33 +568,33 @@ async function pageUsers(view) {
   const userItem = (u) => `
     <li class="item">
       <div class="item-main">
-        <div class="item-title">${esc(u.name)}${u.id === D.user_id ? ' <span class="badge me">bạn</span>' : ""}${u.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}${u.locked ? ' <span class="badge warn">đã khoá</span>' : ""}</div>
-        ${u.role === "admin" ? '<div class="item-sub">Mọi máy, mọi thư mục</div>' : u.grants.length ? u.grants.map((g) => `<div class="item-sub">${esc(grantText(g, N))}</div>`).join("") : '<div class="item-sub">Chưa được chia sẻ thư mục nào</div>'}
+        <div class="item-title">${esc(u.name)}${u.id === D.user_id ? ` <span class="badge me">${i18n("ui.256")}</span>` : ""}${u.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}${u.locked ? ` <span class="badge warn">${i18n("ui.373")}</span>` : ""}</div>
+        ${u.role === "admin" ? `<div class="item-sub">${i18n("ui.143")}</div>` : u.grants.length ? u.grants.map((g) => `<div class="item-sub">${esc(grantText(g, N))}</div>`).join("") : `<div class="item-sub">${i18n("ui.051")}</div>`}
       </div>
-      <button type="button" class="icon-btn" data-user="${esc(u.id)}" aria-label="Tuỳ chọn cho ${esc(u.name)}">${svg("more")}</button>
+      <button type="button" class="icon-btn" data-user="${esc(u.id)}" aria-label="${i18n("ui.212")}${esc(u.name)}">${svg("more")}</button>
     </li>`;
   view.innerHTML = `
     <section class="section card">
-      ${head("users", "Người dùng", `<button type="button" class="btn primary small" id="invite">${svg("plus")}Mời người</button>`)}
+      ${head("users", i18n("ui.154"), `<button type="button" class="btn primary small" id="invite">${svg("plus")}${i18n("ui.148")}</button>`)}
       <ul class="items">${users.users.map(userItem).join("")}</ul>
     </section>
-    ${fold({ id: "users-invites", icon: "mail", tint: "yellow", title: "Lời mời đang chờ", meta: count(invites.invites.length), open: invites.invites.length > 0,
+    ${fold({ id: "users-invites", icon: "mail", tint: "yellow", title: i18n("ui.126"), meta: count(invites.invites.length), open: invites.invites.length > 0,
       body: invites.invites.length ? `<ul class="items">${invites.invites.map((i) => `
         <li class="item">
           <div class="item-main">
-            <div class="item-title">${esc(i.name)}${i.user_id ? ' <span class="badge">đặt lại mật khẩu</span>' : i.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}</div>
-            <div class="item-sub">Tạo ${esc(fmtAgo(i.created))} · ${esc(fmtLeft(i.expires))}</div>
+            <div class="item-title">${esc(i.name)}${i.user_id ? ` <span class="badge">${i18n("ui.376")}</span>` : i.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}</div>
+            <div class="item-sub">${i18n("ui.226")}${esc(fmtAgo(i.created))} · ${esc(fmtLeft(i.expires))}</div>
           </div>
-          <button type="button" class="link-btn danger" data-uninvite="${esc(i.id)}">Huỷ</button>
-        </li>`).join("")}</ul>` : '<p class="empty-line">Không có lời mời nào.</p>' })}
-    ${fold({ id: "users-sessions", icon: "clock", title: "Mọi phiên đăng nhập", meta: count(sessions.sessions.length),
+          <button type="button" class="link-btn danger" data-uninvite="${esc(i.id)}">${i18n("ui.086")}</button>
+        </li>`).join("")}</ul>` : `<p class="empty-line">${i18n("ui.094")}</p>` })}
+    ${fold({ id: "users-sessions", icon: "clock", title: i18n("ui.146"), meta: count(sessions.sessions.length),
       body: `<ul class="items">${sessions.sessions.map((s) => `
         <li class="item">
           <div class="item-main">
             <div class="item-title">${esc(s.user_name)} · ${esc(s.name || kindName(s))}</div>
-            <div class="item-sub">${esc(kindName(s))} · dùng ${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}</div>
+            <div class="item-sub">${esc(kindName(s))} ·${i18n("ui.extra34")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}</div>
           </div>
-          <button type="button" class="link-btn danger" data-kill="${esc(s.id)}">Kết thúc</button>
+          <button type="button" class="link-btn danger" data-kill="${esc(s.id)}">${i18n("ui.114")}</button>
         </li>`).join("")}</ul>` })}`;
 
   $("#invite").onclick = () => inviteSheet(N);
@@ -605,7 +605,7 @@ async function pageUsers(view) {
   })));
   $$("[data-kill]", view).forEach((b) => (b.onclick = async () => {
     const s = sessions.sessions.find((x) => x.id === b.dataset.kill);
-    const ok = await confirmSheet({ title: `Kết thúc phiên của ${s.user_name}?`, desc: "Thiết bị hoặc agent đó sẽ mất quyền ngay, trên mọi máy.", confirm: "Kết thúc" });
+    const ok = await confirmSheet({ title: `${i18n("ui.114")}${i18n("ui.extra64")}${s.user_name}?`, desc: i18n("ui.extra35"), confirm: i18n("ui.114") });
     if (ok) busy(b, async () => {
       await call("DELETE", "/api/admin/sessions/" + encodeURIComponent(s.id));
       render();
@@ -615,17 +615,17 @@ async function pageUsers(view) {
 
 function inviteSheet(nodes) {
   const sheet = openSheet(`
-    <h3>Mời người</h3>
-    <p class="desc">Tạo đường link để họ tự đặt mật khẩu.</p>
+    <h3>${i18n("ui.148")}</h3>
+    <p class="desc">${i18n("ui.233")}</p>
     <form>
       <div class="cols">
-        <label class="f"><span>tên đăng nhập</span><input name="name" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="em.yeu" pattern="[a-z0-9._\\-]{1,32}" title="Chữ thường không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới"></label>
-        <label class="f"><span>vai trò</span><select name="role"><option value="member">Thành viên</option><option value="admin">Admin (thấy mọi thứ)</option></select></label>
+        <label class="f"><span>${i18n("ui.313")}</span><input name="name" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="em.yeu" pattern="[a-z0-9._\\-]{1,32}" title="${i18n("ui.057")}"></label>
+        <label class="f"><span>${i18n("ui.317")}</span><select name="role"><option value="member">${i18n("ui.184")}</option><option value="admin">${i18n("ui.025")}</option></select></label>
       </div>
-      <div data-grants-wrap><p class="kv">thư mục được chia sẻ</p><div data-grants></div></div>
+      <div data-grants-wrap><p class="kv">${i18n("ui.307")}</p><div data-grants></div></div>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>Thôi</button>
-        <button type="submit" class="btn primary">Tạo link</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.228")}</button>
       </div>
     </form>`, { wide: true });
   const f = $("form", sheet);
@@ -636,7 +636,7 @@ function inviteSheet(nodes) {
     e.preventDefault();
     busy($("button[type=submit]", f), async () => {
       const res = await call("POST", "/api/admin/invites", { name: f.name.value.trim(), role: f.role.value, grants: f.role.value === "admin" ? [] : read() });
-      showLink(`Link mời ${res.invite.name}`, "Gửi link này cho người được mời.", res.token);
+      showLink(`${i18n("ui.115")}${res.invite.name}`, i18n("ui.080"), res.token);
     });
   };
 }
@@ -644,26 +644,26 @@ function inviteSheet(nodes) {
 function userMenu(u, nodes) {
   const me = u.id === D.user_id;
   const items = [];
-  if (u.role !== "admin") items.push({ label: "Sửa thư mục được chia sẻ", run: () => grantsSheet(u, nodes) });
-  items.push({ label: "Tạo link đặt lại mật khẩu", run: async () => {
+  if (u.role !== "admin") items.push({ label: i18n("ui.176"), run: () => grantsSheet(u, nodes) });
+  items.push({ label: i18n("ui.229"), run: async () => {
     try {
       const res = await call("POST", "/api/admin/invites", { user_id: u.id });
-      showLink(`Đặt lại mật khẩu cho ${u.name}`, "Gửi link này cho họ. Mật khẩu cũ vẫn dùng được tới khi họ đặt mật khẩu mới.", res.token);
+      showLink(`${i18n("ui.355")}${u.name}`, i18n("ui.extra36"), res.token);
     } catch (err) {
       toast(err.message, true);
     }
   } });
   if (!me) {
-    items.push({ label: u.role === "admin" ? "Chuyển thành thành viên" : "Cho làm admin", run: () => patchUser(u, { role: u.role === "admin" ? "member" : "admin" }, u.role === "admin" ? "Đã chuyển thành thành viên" : "Đã cho làm admin") });
-    items.push({ label: u.locked ? "Mở khoá" : "Khoá tài khoản", run: async () => {
-      if (!u.locked && !(await confirmSheet({ title: `Khoá ${u.name}?`, desc: "Họ bị đăng xuất khỏi mọi thiết bị và không đăng nhập được tới khi mở khoá.", confirm: "Khoá" }))) return;
-      patchUser(u, { locked: !u.locked }, u.locked ? "Đã mở khoá" : "Đã khoá");
+    items.push({ label: u.role === "admin" ? i18n("ui.040") : i18n("ui.039"), run: () => patchUser(u, { role: u.role === "admin" ? "member" : "admin" }, u.role === "admin" ? i18n("ui.extra37") : i18n("ui.extra38")) });
+    items.push({ label: u.locked ? i18n("ui.152") : i18n("ui.091"), run: async () => {
+      if (!u.locked && !(await confirmSheet({ title: `${i18n("ui.090")}${u.name}?`, desc: i18n("ui.087"), confirm: i18n("ui.extra39") }))) return;
+      patchUser(u, { locked: !u.locked }, u.locked ? i18n("ui.337") : i18n("ui.335"));
     } });
-    items.push({ label: "Xoá tài khoản", danger: true, run: async () => {
-      if (!(await confirmSheet({ title: `Xoá ${u.name}?`, desc: "Tài khoản, quyền và mọi phiên đăng nhập của họ bị xoá. File trên ổ vẫn giữ nguyên.", confirm: "Xoá" }))) return;
+    items.push({ label: i18n("ui.251"), danger: true, run: async () => {
+      if (!(await confirmSheet({ title: `${i18n("ui.250")}${u.name}?`, desc: i18n("ui.216"), confirm: i18n("ui.extra40") }))) return;
       try {
         await call("DELETE", "/api/admin/users/" + encodeURIComponent(u.id));
-        toast("Đã xoá");
+        toast(i18n("ui.342"));
         render();
       } catch (err) {
         toast(err.message, true);
@@ -685,13 +685,13 @@ async function patchUser(u, body, msg) {
 
 function grantsSheet(u, nodes) {
   const sheet = openSheet(`
-    <h3>Thư mục của ${esc(u.name)}</h3>
-    <p class="desc">Thư mục con nằm trong thư mục được chia sẻ cũng thấy được. Không còn dòng nào nghĩa là không thấy gì.</p>
+    <h3>${i18n("ui.193")}${esc(u.name)}</h3>
+    <p class="desc">${i18n("ui.192")}</p>
     <form>
       <div data-grants></div>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>Thôi</button>
-        <button type="submit" class="btn primary">Lưu</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.117")}</button>
       </div>
     </form>`, { wide: true });
   const read = grantsEditor($("[data-grants]", sheet), u.grants, nodes);
@@ -699,7 +699,7 @@ function grantsSheet(u, nodes) {
     e.preventDefault();
     busy($("button[type=submit]", e.target), async () => {
       await call("PUT", `/api/admin/users/${encodeURIComponent(u.id)}/grants`, { grants: read() });
-      toast("Đã lưu");
+      toast(i18n("ui.336"));
       closeSheet();
       render();
     });
@@ -718,7 +718,7 @@ function relaysOf(nodes) {
     for (const a of n.addrs) {
       if (a.kind !== "relay") continue;
       // Members older than v2.1 do not say which server their relay is on.
-      const key = a.via || "?" + hostPort(a.url);
+      const key = a.via || i18n("ui.024") + hostPort(a.url);
       if (!m.has(key)) m.set(key, { key, via: a.via || "", users: [] });
       m.get(key).users.push({ node: n, url: a.url });
     }
@@ -729,23 +729,23 @@ function relaysOf(nodes) {
 function nodeBox(n) {
   const host = n.id === D.control_node;
   const kinds = [...new Set(n.addrs.filter((a) => !isLoopback(a.url)).map((a) => a.kind))];
-  const state = n.online ? "đang bật" : "tắt, " + fmtAgo(n.last_seen);
+  const state = n.online ? i18n("ui.366") : i18n("ui.extra41") + fmtAgo(n.last_seen);
   return `
-    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? " (đang kết nối)" : ""}: ${esc(state)}. Xem chi tiết">
-      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? "điều khiển" : "tham gia"}</span><span class="dot${n.online ? " on" : ""}"></span></span>
+    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.extra42") : ""}: ${esc(state)}. ${i18n("ui.247")}">
+      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.371") : "tham gia"}</span><span class="dot${n.online ? " on" : ""}"></span></span>
       <span class="mbox-name">${esc(n.name)}</span>
       <span class="mbox-sub">${esc(state)}</span>
-      ${n.self ? '<span class="badge me">đang kết nối</span>' : ""}
+      ${n.self ? `<span class="badge me">${i18n("ui.368")}</span>` : ""}
       ${kinds.length ? `<span class="mbox-routes">${kinds.map((k) => `<span class="rchip" title="${esc(P.label(k))}">${svg(ROUTE_ICON[k] || "pin")}</span>`).join("")}</span>` : ""}
     </button>`;
 }
 
 function relayBox(r, i) {
   return `
-    <button type="button" class="mbox relay" data-relay="${i}" aria-label="Relay ${esc(r.via ? shortVia(r.via) : "")}: ${r.users.length} máy. Xem chi tiết">
+    <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.168")} ${esc(r.via ? shortVia(r.via) : "")}: ${r.users.length} ${i18n("ui.278")}. ${i18n("ui.247")}">
       <span class="mbox-top"><span class="ico">${svg("server")}</span><span class="mbox-role">relay</span></span>
-      <span class="mbox-name">${esc(r.via ? shortVia(r.via) : "chưa rõ")}</span>
-      <span class="mbox-sub">${r.users.length} máy</span>
+      <span class="mbox-name">${esc(r.via ? shortVia(r.via) : i18n("ui.261"))}</span>
+      <span class="mbox-sub">${r.users.length} ${i18n("ui.278")}</span>
     </button>`;
 }
 
@@ -804,16 +804,16 @@ async function pageMachines(view) {
     const relays = relaysOf(nodes);
     view.innerHTML = `
       <section class="section card">
-        ${head("network", "Máy", `<button type="button" class="btn primary small" id="add-node">${svg("plus")}Thêm máy</button>`)}
-        <div class="diagram${first ? "" : " calm"}" role="group" aria-label="Sơ đồ các máy">
+        ${head("network", i18n("ui.128"), `<button type="button" class="btn primary small" id="add-node">${svg("plus")}${i18n("ui.186")}</button>`)}
+        <div class="diagram${first ? "" : " calm"}" role="group" aria-label="${i18n("ui.174")}">
           <svg class="wires" aria-hidden="true"></svg>
           <div class="lane">
-            <span class="lane-label">máy điều khiển</span>
+            <span class="lane-label">${i18n("ui.281")}</span>
             <div class="lane-boxes">${host ? nodeBox(host) : ""}</div>
           </div>
           <div class="lane">
-            <span class="lane-label">máy tham gia</span>
-            <div class="lane-boxes">${members.length ? members.map(nodeBox).join("") : `<button type="button" class="mbox ghost" id="ghost-add">${svg("plus")}<span>Thêm máy đầu tiên</span></button>`}</div>
+            <span class="lane-label">${i18n("ui.280")}</span>
+            <div class="lane-boxes">${members.length ? members.map(nodeBox).join("") : `<button type="button" class="mbox ghost" id="ghost-add">${svg("plus")}<span>${i18n("ui.187")}</span></button>`}</div>
           </div>
           ${relays.length ? `
           <div class="lane">
@@ -821,9 +821,9 @@ async function pageMachines(view) {
             <div class="lane-boxes">${relays.map(relayBox).join("")}</div>
           </div>` : ""}
         </div>
-        <ul class="legend" aria-label="Chú thích">
-          <li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire" d="M2 5c10-3 20 3 30 0"/></svg>đồng bộ tài khoản, quyền</li>
-          ${relays.length ? `<li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire relay" d="M2 5c10-3 20 3 30 0"/></svg>qua relay</li>` : ""}
+        <ul class="legend" aria-label="${i18n("ui.043")}">
+          <li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.382")}</li>
+          ${relays.length ? `<li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire relay" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.301")}relay</li>` : ""}
           ${Object.entries(ROUTE_ICON).filter(([k]) => nodes.some((n) => n.addrs.some((a) => a.kind === k))).map(([k, ic]) => `<li><span class="rchip">${svg(ic)}</span>${esc(P.label(k))}</li>`).join("")}
         </ul>
       </section>`;
@@ -860,30 +860,30 @@ function nodeSheet(n) {
   const sheet = openSheet(`
     <div class="sheet-head">
       <span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span>
-      <div class="sheet-title"><div class="name">${esc(n.name)}</div><div class="meta">${host ? "Máy điều khiển" : "Máy tham gia"}${n.self ? " · đang kết nối" : ""}</div></div>
+      <div class="sheet-title"><div class="name">${esc(n.name)}</div><div class="meta">${host ? i18n("ui.137") : i18n("ui.136")}${n.self ? ` · ${i18n("ui.368")}` : ""}</div></div>
     </div>
     <dl class="facts">
-      <div><dt>trạng thái</dt><dd><span class="dot${n.online ? " on" : ""}"></span> ${n.online ? "Đang bật" : "Tắt, lần cuối thấy " + esc(fmtAgo(n.last_seen))}</dd></div>
-      <div><dt>phiên bản</dt><dd>${esc(n.version || "chưa rõ")}</dd></div>
+      <div><dt>${i18n("ui.309")}</dt><dd><span class="dot${n.online ? " on" : ""}"></span> ${n.online ? i18n("ui.320") : i18n("ui.243") + esc(fmtAgo(n.last_seen))}</dd></div>
+      <div><dt>${i18n("ui.298")}</dt><dd>${esc(n.version || i18n("ui.261"))}</dd></div>
       <div><dt>tham gia</dt><dd>${esc(fmtAgo(n.joined))}</dd></div>
     </dl>
-    ${copyRow("mã máy", n.id)}
-    <p class="kv">địa chỉ</p>
-    ${addrs.length ? addrs.map((a) => copyRow(P.label(a.kind) + (a.via ? " · " + shortVia(a.via) : ""), a.url)).join("") : '<p class="empty-line">Chưa có địa chỉ nào ngoài chính máy đó.</p>'}
+    ${copyRow(i18n("ui.283"), n.id)}
+    <p class="kv">${i18n("ui.377")}</p>
+    ${addrs.length ? addrs.map((a) => copyRow(P.label(a.kind) + (a.via ? " · " + shortVia(a.via) : ""), a.url)).join("") : `<p class="empty-line">${i18n("ui.047")}</p>`}
     <div class="sheet-buttons">
-      <button type="button" class="btn" data-access>${svg("globe")}Truy cập</button>
-      ${n.self ? `<button type="button" class="btn" data-cancel>Xong</button>` : `<button type="button" class="btn" data-files>${svg("folder")}Mở file</button>`}
+      <button type="button" class="btn" data-access>${svg("globe")}${i18n("ui.205")}</button>
+      ${n.self ? `<button type="button" class="btn" data-cancel>${i18n("ui.249")}</button>` : `<button type="button" class="btn" data-${i18n("ui.268")}s>${svg("folder")}${i18n("ui.151")}</button>`}
     </div>
-    ${host ? "" : `<button type="button" class="link-btn danger sheet-danger" data-remove>${svg("trash")}Gỡ khỏi hệ thống</button>`}`, { wide: true });
+    ${host ? "" : `<button type="button" class="link-btn danger sheet-danger" data-remove>${svg("trash")}${i18n("ui.077")}</button>`}`, { wide: true });
   $("[data-access]", sheet).onclick = () => (n.self ? (closeSheet(), (location.hash = "access")) : openNode(n, "/__syncem/manage#access"));
   const files = $("[data-files]", sheet);
   if (files) files.onclick = () => openNode(n, "/");
   const remove = $("[data-remove]", sheet);
   if (remove) remove.onclick = async () => {
-    if (!(await confirmSheet({ title: `Gỡ ${n.name}?`, desc: "Máy đó ngừng nhận tài khoản và quyền ngay. File trên ổ của nó vẫn giữ nguyên. Muốn thêm lại thì cần mã tham gia mới.", confirm: "Gỡ" }))) return;
+    if (!(await confirmSheet({ title: `${i18n("ui.076")}${n.name}?`, desc: i18n("ui.138"), confirm: i18n("ui.extra45") }))) return;
     try {
       await call("DELETE", "/api/admin/nodes/" + encodeURIComponent(n.id));
-      toast("Đã gỡ");
+      toast(i18n("ui.334"));
       render();
     } catch (err) {
       toast(err.message, true);
@@ -895,33 +895,33 @@ function relaySheet(r) {
   openSheet(`
     <div class="sheet-head">
       <span class="ico">${svg("server")}</span>
-      <div class="sheet-title"><div class="name">Relay ${esc(r.via ? shortVia(r.via) : "")}</div><div class="meta">Chuyển tiếp TLS, không giải mã</div></div>
+      <div class="sheet-title"><div class="name">${i18n("ui.168")} ${esc(r.via ? shortVia(r.via) : "")}</div><div class="meta">${i18n("ui.041")}</div></div>
     </div>
-    ${r.via ? copyRow("địa chỉ relay", r.via) : '<p class="hint">Máy chạy bản cũ chưa báo địa chỉ relay.</p>'}
-    <p class="kv">máy dùng relay này</p>
-    ${r.users.map((u) => copyRow(`${u.node.name} · ${u.node.online ? "đang bật" : "tắt"}`, u.url)).join("")}
-    <p class="hint">DNS của các tên miền trên cần trỏ về relay này.</p>
-    <div class="sheet-buttons"><button type="button" class="btn" data-cancel>Xong</button></div>`, { wide: true });
+    ${r.via ? copyRow(i18n("ui.379"), r.via) : `<p class="hint">${i18n("ui.129")}</p>`}
+    <p class="kv">${i18n("ui.279")}</p>
+    ${r.users.map((u) => copyRow(`${u.node.name} · ${u.node.online ? i18n("ui.366") : i18n("ui.316")}`, u.url)).join("")}
+    <p class="hint">${i18n("ui.062")}</p>
+    <div class="sheet-buttons"><button type="button" class="btn" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true });
 }
 
 async function openNode(n, next) {
-  toast("Đang tìm đường nhanh nhất...");
+  toast(i18n("ui.328"));
   const b = await best(n.addrs, n.id);
-  if (!b) return toast(`Không tới được ${n.name} từ thiết bị này.`, true);
+  if (!b) return toast(`${i18n("ui.104")}${n.name}${i18n("ui.015")}`, true);
   P.handoff(b.url, next);
 }
 
 function joinSheet() {
   const addrs = D.addrs || [];
   const sheet = openSheet(`
-    <h3>Thêm máy</h3>
-    <p class="desc">Máy mới tới máy điều khiển qua các địa chỉ:</p>
+    <h3>${i18n("ui.186")}</h3>
+    <p class="desc">${i18n("ui.132")}</p>
     <form>
       ${addrs.map((a) => `<label class="tick"><input type="checkbox" name="url" value="${esc(a.url)}"${isLoopback(a.url) ? "" : " checked"}> ${esc(P.label(a.kind))}: ${esc(a.url)}</label>`).join("")}
-      <label class="f"><span>địa chỉ khác (nếu có)</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="f"><span>${i18n("ui.378")}</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>Thôi</button>
-        <button type="submit" class="btn primary">Tạo mã</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.230")}</button>
       </div>
     </form>`, { wide: true });
   const f = $("form", sheet);
@@ -929,22 +929,22 @@ function joinSheet() {
     e.preventDefault();
     const urls = $$("input[name=url]:checked", f).map((i) => i.value);
     if (f.other.value.trim()) urls.push(f.other.value.trim());
-    if (!urls.length) return toast("Chọn ít nhất một địa chỉ.", true);
+    if (!urls.length) return toast(i18n("ui.055"), true);
     busy($("button[type=submit]", f), async () => {
       const res = await call("POST", "/api/admin/join-codes", { urls });
       openSheet(`
-        <h3>Mã tham gia</h3>
-        ${copyBox(res.code, "mã tham gia")}
-        <p class="hint">Dùng một lần, ${esc(fmtLeft(res.expires))}.</p>
+        <h3>${i18n("ui.140")}</h3>
+        ${copyBox(res.code, i18n("ui.extra47"))}
+        <p class="hint">${i18n("ui.066")}${esc(fmtLeft(res.expires))}.</p>
         <ol class="steps">
-          <li>Cài syncem trên máy mới kèm mã này:</li>
+          <li>${i18n("ui.058")}</li>
         </ol>
-        ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, "lệnh cài")}
+        ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, i18n("ui.extra48"))}
         <ol class="steps" start="2">
-          <li>Hoặc nếu đã cài: mở trang syncem của máy mới, chọn "Tham gia hệ thống" và dán mã.</li>
-          <li>Máy mới hiện ở đây sau vài giây. Sau đó vào Người dùng để chia sẻ thư mục trên máy đó.</li>
+          <li>${i18n("ui.085")}</li>
+          <li>${i18n("ui.131")}</li>
         </ol>
-        <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>Xong</button></div>`, { wide: true, onClose: render });
+        <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true, onClose: render });
     });
   };
 }
@@ -957,31 +957,31 @@ const offCmd = (url, port) => {
   const p = httpsPort(url);
   return `tailscale funnel --https=${p} off && tailscale serve --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
 };
-const tsBadge = (a) => !a.tailscale ? '<span class="badge">chưa bật</span>'
-  : a.funnel ? '<span class="badge ok">công khai qua Funnel</span>' : '<span class="badge ok">trong tailnet</span>';
+const tsBadge = (a) => !a.tailscale ? `<span class="badge">${i18n("ui.258")}</span>`
+  : a.funnel ? `<span class="badge ok">${i18n("ui.265")}</span>` : '<span class="badge ok">trong tailnet</span>';
 
 function tailscaleBody(a, name) {
   const port = a.port || "7460";
   if (!a.tailscale) {
     return `
-      <p class="lead">Nếu ${esc(name)} có Tailscale, chạy lệnh này để thiết bị cùng tailnet vào bằng HTTPS. syncem tự nhận ra trong vòng một phút.</p>
-      ${copyBox(`tailscale serve --bg ${port}`, "lệnh bật Tailscale Serve")}`;
+      <p class="lead">${i18n("ui.162")}${esc(name)}${i18n("ui.003")}</p>
+      ${copyBox(`tailscale serve --bg ${port}`, i18n("ui.275"))}`;
   }
   if (a.funnel) {
     return `
-      <p class="lead">Ai có địa chỉ <code>${esc(a.tailscale)}</code> cũng mở được, không cần cài Tailscale.</p>
-      <div class="warn-note">Trang đăng nhập đang mở ra cả Internet. Dùng mật khẩu mạnh cho mọi tài khoản.</div>
-      <h3>Tắt Funnel ở địa chỉ này</h3>
-      ${a.foreground ? `<p class="hint">Funnel này chạy từ một lệnh <code>tailscale serve</code> hoặc <code>tailscale funnel</code> đang mở trong terminal. Dừng lệnh đó (Ctrl+C) để tắt.</p>` : copyBox(offCmd(a.tailscale, port), "lệnh tắt Funnel")}`;
+      <p class="lead">${i18n("ui.028")}<code>${esc(a.tailscale)}</code>${i18n("ui.004")}</p>
+      <div class="warn-note">${i18n("ui.204")}</div>
+      <h3>${i18n("ui.242")}</h3>
+      ${a.foreground ? `<p class="hint">${i18n("ui.073")}<code>${i18n("ui.extra71")}</code>${i18n("ui.018")}</p>` : copyBox(offCmd(a.tailscale, port), i18n("ui.276"))}`;
   }
   return `
-    <p class="lead">Thiết bị cùng tailnet vào được qua <code>${esc(a.tailscale)}</code>.</p>
-    <h3>Mở ra Internet bằng Funnel</h3>
-    <p class="hint">Người không dùng Tailscale cũng vào được. Máy chủ Funnel chỉ chuyển tiếp dữ liệu đã mã hoá, Tailscale trên ${esc(name)} giải mã rồi chuyển cho syncem.</p>
-    ${!a.funnel_port ? `<div class="warn-note">Funnel chỉ dùng cổng 443, 8443 hoặc 10000, và cả ba đều đang có dịch vụ khác. Giải phóng một cổng để mở riêng syncem, vì Funnel công khai mọi đường dẫn trên cổng đó.</div>`
-      : `<p class="hint">Funnel công khai mọi đường dẫn trên một cổng và chỉ dùng cổng 443, 8443 hoặc 10000. Ngay trước khi chạy, kiểm tra bằng <code>tailscale serve status</code> rằng cổng ${esc(a.funnel_port)} chưa dùng hoặc chỉ phục vụ syncem.</p>
-    ${copyBox(onCmd(a.funnel_port, port), "lệnh bật Funnel")}`}
-    <p class="hint">Lần đầu, lệnh có thể in ra một link để cho phép Funnel trong admin console của Tailscale. DNS công khai cần vài phút mới nhận địa chỉ. Trang tự cập nhật khi syncem nhận ra thay đổi.</p>`;
+    <p class="lead">${i18n("ui.179")}<code>${esc(a.tailscale)}</code>.</p>
+    <h3>${i18n("ui.153")}</h3>
+    <p class="hint">${i18n("ui.155")}${esc(name)}${i18n("ui.006")}</p>
+    ${!a.funnel_port ? `<div class="warn-note">${i18n("ui.071")}</div>`
+      : `<p class="hint">${i18n("ui.072")}<code>tailscale serve status</code>${i18n("ui.013")}${esc(a.funnel_port)}${i18n("ui.002")}</p>
+    ${copyBox(onCmd(a.funnel_port, port), i18n("ui.274"))}`}
+    <p class="hint">${i18n("ui.122")}</p>`;
 }
 
 const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
@@ -991,8 +991,8 @@ const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
       <div class="item-sub">${esc(P.label(x.kind))} <span class="res" data-res="${esc(x.url)}"></span></div>
       <div class="item-title url">${esc(x.url)}</div>
     </div>
-    <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="Sao chép ${esc(x.url)}" title="Sao chép">${svg("copy")}</button>
-  </li>`).join("") : '<li class="empty-line">Chưa có địa chỉ nào ngoài loopback.</li>';
+    <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="${i18n("ui.172")} ${esc(x.url)}" title="${i18n("ui.172")}">${svg("copy")}</button>
+  </li>`).join("") : `<li class="empty-line">${i18n("ui.048")}</li>`;
 
 async function pageAccess(view, pre) {
   clearInterval(view.poll);
@@ -1001,61 +1001,61 @@ async function pageAccess(view, pre) {
   if (!view.isConnected) return;
   const s = a.settings;
   const st = a.status;
-  const advancedOn = [s.domain && "tên miền", s.relay_host && "relay", (s.extra || []).length && "địa chỉ khác"].filter(Boolean);
+  const advancedOn = [s.domain && i18n("ui.extra56"), s.relay_host && "relay", (s.extra || []).length && i18n("ui.extra57")].filter(Boolean);
   const advancedWarn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
   const live = (st) => {
     const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
     const warn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
     return {
-      "adv-badge": warn ? '<span class="badge warn">cần xem</span>' : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
-      "domain-badge": s.domain ? (st.tls_error ? '<span class="badge warn">lỗi</span>' : st.tls_addr ? '<span class="badge ok">đang chạy</span>' : "") : '<span class="badge">chưa bật</span>',
-      "relay-badge": s.relay_host ? (st.relay_up ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge warn">chưa kết nối</span>') : '<span class="badge">chưa bật</span>',
-      "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc("Không mở được cổng: " + st.tls_error) : hasCert(s.domain) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên."}</p>` : "",
-      "relay-state": s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? "Đã có chứng chỉ." : "Chứng chỉ được cấp ở lần truy cập đầu tiên.") : esc(st.relay_error || "Đang kết nối...")}</p>` : "",
+      "adv-badge": warn ? `<span class="badge warn">${i18n("ui.266")}</span>` : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
+      "domain-badge": s.domain ? (st.tls_error ? `<span class="badge warn">${i18n("ui.277")}</span>` : st.tls_addr ? `<span class="badge ok">${i18n("ui.367")}</span>` : "") : `<span class="badge">${i18n("ui.258")}</span>`,
+      "relay-badge": s.relay_host ? (st.relay_up ? `<span class="badge ok">${i18n("ui.374")}</span>` : `<span class="badge warn">${i18n("ui.260")}</span>`) : `<span class="badge">${i18n("ui.258")}</span>`,
+      "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc(i18n("ui.097") + st.tls_error) : hasCert(s.domain) ? i18n("ui.333") : i18n("ui.056")}</p>` : "",
+      "relay-state": s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? i18n("ui.333") : i18n("ui.056")) : esc(st.relay_error || i18n("ui.326"))}</p>` : "",
     };
   };
   const L = live(st);
   view.innerHTML = `
     <form id="access">
       <section class="section card">
-        ${head("globe", `Truy cập ${esc(s.name)}`)}
-        <p class="lead">Các cách để thiết bị khác tới được ${esc(s.name)}. Trình duyệt đo các địa chỉ và chuyển sang địa chỉ nhanh hơn hẳn. Tailscale, tên miền riêng và relay đều mã hoá.</p>
-        <label class="f"><span>tên máy</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
+        ${head("globe", `${i18n("ui.206")}${esc(s.name)}`)}
+        <p class="lead">${i18n("ui.060")}${esc(s.name)}${i18n("ui.021")}</p>
+        <label class="f"><span>${i18n("ui.312")}</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
       </section>
 
-      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `Địa chỉ của ${s.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
-        <p class="hint">Kiểm tra gọi thử từng địa chỉ qua mạng thật, đi qua cả relay.</p>
+      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `${i18n("ui.357")}${s.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
+        <p class="hint">${i18n("ui.111")}</p>
         <ul class="items" id="addrs">${addrRows(a.addrs)}</ul>
-        <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}Kiểm tra</button></div>` })}
+        <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}${i18n("ui.110")}</button></div>` })}
 
       ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, s.name)}</div>` })}
 
-      ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: "Nâng cao",
+      ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: i18n("ui.161"),
         meta: `<span id="adv-badge">${L["adv-badge"]}</span>`,
         open: !!advancedWarn, body: `
         <div class="sub">
-          <h3><span class="ico small">${svg("link")}</span><span class="grow">Tên miền riêng</span><span id="domain-badge">${L["domain-badge"]}</span></h3>
-          <p class="hint">Trỏ DNS của tên miền về IP công khai của ${esc(s.name)} và mở cổng trên router. syncem tự xin chứng chỉ Let's Encrypt (TLS-ALPN-01), nên cổng 443 từ Internet phải tới được cổng HTTPS dưới đây.</p>
+          <h3><span class="ico small">${svg("link")}</span><span class="grow">${i18n("ui.220")}</span><span id="domain-badge">${L["domain-badge"]}</span></h3>
+          <p class="hint">${i18n("ui.210")}${esc(s.name)}${i18n("ui.016")}</p>
           <div class="cols">
-            <label class="f"><span>tên miền</span><input name="domain" value="${esc(s.domain || "")}" placeholder="files.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-            <label class="f"><span>cổng HTTPS trên ${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
+            <label class="f"><span>${i18n("ui.extra56")}</span><input name="domain" value="${esc(s.domain || "")}" placeholder="${i18n("ui.268")}s.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="f"><span>${i18n("ui.267")}${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
           </div>
           <div id="domain-state">${L["domain-state"]}</div>
         </div>
         <div class="sub">
-          <h3><span class="ico small">${svg("server")}</span><span class="grow">Relay</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
-          <p class="hint">Khi ${esc(s.name)} không mở được cổng ra Internet. Chạy <code>syncem relay</code> trên một VPS để lấy pairing code, rồi trỏ DNS của tên miền dưới đây về IP của VPS. Relay chỉ đọc tên miền để định tuyến, chuyển tiếp TLS mà không giải mã.</p>
+          <h3><span class="ico small">${svg("server")}</span><span class="grow">${i18n("ui.168")}</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
+          <p class="hint">${i18n("ui.089")}${esc(s.name)}${i18n("ui.008")}<code>syncem relay</code>${i18n("ui.014")}</p>
           <label class="f"><span>pairing code</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <label class="f"><span>tên miền trỏ về VPS</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <label class="f"><span>${i18n("ui.311")}</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <div id="relay-state">${L["relay-state"]}</div>
         </div>
         <div class="sub">
-          <h3><span class="ico small">${svg("pin")}</span><span class="grow">Địa chỉ khác</span></h3>
-          <p class="hint">Những địa chỉ khác dẫn tới ${esc(s.name)}, ví dụ trong mạng LAN hoặc qua một proxy. Mỗi dòng một địa chỉ.</p>
-          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="Địa chỉ khác" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
+          <h3><span class="ico small">${svg("pin")}</span><span class="grow">${i18n("ui.358")}</span></h3>
+          <p class="hint">${i18n("ui.160")}${esc(s.name)}${i18n("ui.020")}</p>
+          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="${i18n("ui.358")}" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
         </div>` })}
 
-      <div class="savebar" hidden><p class="warn-note" id="stale" hidden>Cài đặt vừa được đổi ở nơi khác. Tải lại để xem bản mới trước khi lưu. <button type="button" class="link-btn" id="reload">Tải lại</button></p><button type="submit" class="btn primary">Lưu thay đổi</button></div>
+      <div class="savebar" hidden><p class="warn-note" id="stale" hidden>${i18n("ui.059")} <button type="button" class="link-btn" id="reload">${i18n("ui.238")}</button></p><button type="submit" class="btn primary">${i18n("ui.119")}</button></div>
     </form>`;
 
   const f = $("#access", view);
@@ -1074,7 +1074,7 @@ async function pageAccess(view, pre) {
         extra: f.extra.value.split("\n").map((x) => x.trim()).filter(Boolean),
         base: s,
       });
-      toast("Đã lưu");
+      toast(i18n("ui.336"));
       D.node_name = f.name.value.trim();
       await pageAccess(view);
     });
@@ -1131,9 +1131,9 @@ const PAGES = { account: pageAccount, users: pageUsers, machines: pageMachines, 
 
 /* ---------- start ---------- */
 
-$("#logout").title = `Đăng xuất (${D.user})`;
+$("#logout").title = `${i18n("ui.351")} (${D.user})`;
 $("#logout").onclick = () => (location.href = "/logout");
-$("#foot").textContent = `${D.node_name}${D.control ? " · máy điều khiển" : ""} · syncem ${D.version}`;
+$("#foot").textContent = `${D.node_name}${D.control ? ` · ${i18n("ui.281")}` : ""} · syncem ${D.version}`;
 window.addEventListener("hashchange", render);
 render();
 
