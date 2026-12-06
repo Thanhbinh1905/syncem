@@ -26,7 +26,7 @@ a { color: var(--info); }
   padding: 30px 22px 24px;
   background: var(--surface);
   border: 2.5px solid var(--line);
-  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  border-radius: var(--r1);
   box-shadow: 5px 6px 0 rgb(var(--shade) / .16);
   transform: rotate(calc(-1deg * var(--tilt)));
   animation: pop .6s ease-out both;
@@ -74,7 +74,7 @@ form { display: flex; flex-direction: column; gap: 16px; }
 .go {
   margin-top: 6px; height: 56px; font: inherit; font-size: 24px; color: var(--on-accent);
   background: var(--accent); border: 2.5px solid var(--line);
-  border-radius: 15px 225px 15px 255px / 255px 15px 225px 15px;
+  border-radius: var(--r2);
   box-shadow: 4px 4px 0 var(--line); cursor: pointer;
   display: flex; align-items: center; justify-content: center; gap: 10px;
   transition: transform .1s, box-shadow .1s;

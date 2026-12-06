@@ -383,7 +383,7 @@ async function themesSection(box) {
             <span class="theme-meta">${t.builtin ? i18n("theme.builtin") : esc(i18n("theme.by", { 0: t.author || t.repo }))}${t.version ? ` · ${esc(t.version)}` : ""}</span>
             ${t.id === data.current ? `<span class="badge ok">${i18n("theme.current")}</span>` : ""}
           </button>
-          ${!t.builtin && data.can_install ? `<button type="button" class="icon-btn more" data-menu="${i}" aria-label="${esc(t.name)}" title="${esc(t.name)}">${svg("more")}</button>` : ""}
+          ${t.repo && data.can_install ? `<button type="button" class="icon-btn more" data-menu="${i}" aria-label="${esc(t.name)}" title="${esc(t.name)}">${svg("more")}</button>` : ""}
         </li>`).join("")}
       </ul>
       ${data.can_install ? `<div class="actions"><button type="button" class="btn small" data-install>${svg("plus")}${i18n("theme.install")}</button></div>` : ""}`;
