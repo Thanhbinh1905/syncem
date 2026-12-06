@@ -25,9 +25,9 @@
     } catch {}
     await new Promise((ok) => setTimeout(ok, wait));
   }
-  msg.textContent = i18n("ui.092");
+  msg.textContent = i18n("ui.could-not-transfer-the-sign-in-to-this-device");
   const a = document.createElement("a");
   a.href = "/login?next=" + encodeURIComponent(next);
-  a.textContent = i18n("ui.348");
+  a.textContent = i18n("ui.sign-in-again");
   msg.after(a);
 })();

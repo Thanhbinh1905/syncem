@@ -41,10 +41,10 @@ const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const TABS = [
-  { id: "account", label: i18n("ui.213"), icon: "user", control: true },
-  { id: "users", label: i18n("ui.154"), icon: "users", admin: true, control: true },
-  { id: "machines", label: i18n("ui.128"), icon: "network", admin: true, control: true },
-  { id: "access", label: i18n("ui.205"), icon: "globe", admin: true },
+  { id: "account", label: i18n("ui.account"), icon: "user", control: true },
+  { id: "users", label: i18n("ui.users"), icon: "users", admin: true, control: true },
+  { id: "machines", label: i18n("ui.devices"), icon: "network", admin: true, control: true },
+  { id: "access", label: i18n("ui.access"), icon: "globe", admin: true },
 ];
 const allowed = (t) => !t.admin || D.admin;
 const local = (t) => !t.control || D.control;
@@ -61,15 +61,15 @@ async function call(method, url, body) {
   try {
     r = await fetch(url, opts);
   } catch {
-    throw new Error(i18n("ui.096"));
+    throw new Error(i18n("ui.could-not-connect-to-the-device-try-again"));
   }
   if (r.status === 401) {
     location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
-    throw new Error(i18n("ui.164"));
+    throw new Error(i18n("ui.your-session-has-expired"));
   }
   if (r.status === 204) return null;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `${i18n("ui.123")} ${r.status}`);
+  if (!r.ok) throw new Error(data.error || `${i18n("ui.error")} ${r.status}`);
   return data;
 }
 
@@ -92,21 +92,21 @@ function fmtSize(n) {
 }
 
 function fmtAgo(unix) {
-  if (!unix) return i18n("ui.257");
+  if (!unix) return i18n("ui.never");
   const s = Math.round(Date.now() / 1000 - unix);
-  if (s < 60) return i18n("ui.318");
-  if (s < 3600) return `${Math.floor(s / 60)}${i18n("ui.012")}`;
-  if (s < 86400) return `${Math.floor(s / 3600)}${i18n("ui.007")}`;
-  if (s < 30 * 86400) return `${Math.floor(s / 86400)}${i18n("ui.011")}`;
+  if (s < 60) return i18n("ui.just-now");
+  if (s < 3600) return `${Math.floor(s / 60)}${i18n("ui.minutes-ago")}`;
+  if (s < 86400) return `${Math.floor(s / 3600)}${i18n("ui.hours-ago")}`;
+  if (s < 30 * 86400) return `${Math.floor(s / 86400)}${i18n("ui.days-ago")}`;
   return new Date(unix * 1000).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 
 function fmtLeft(unix) {
   const s = unix - Date.now() / 1000;
-  if (s <= 0) return i18n("ui.372");
-  if (s < 3600) return `${i18n("ui.263")}${Math.max(1, Math.floor(s / 60))}${i18n("ui.extra08")}`;
-  if (s < 86400) return `${i18n("ui.263")}${Math.round(s / 3600)}${i18n("ui.extra09")}`;
-  return `${i18n("ui.263")}${Math.round(s / 86400)}${i18n("ui.extra10")}`;
+  if (s <= 0) return i18n("ui.expired");
+  if (s < 3600) return `${i18n("ui.in")}${Math.max(1, Math.floor(s / 60))}${i18n("ui.minutes")}`;
+  if (s < 86400) return `${i18n("ui.in")}${Math.round(s / 3600)}${i18n("ui.hours")}`;
+  return `${i18n("ui.in")}${Math.round(s / 86400)}${i18n("ui.days")}`;
 }
 
 const isLoopback = (u) => /^https?:\/\/(127\.|localhost|\[::1\])/.test(u);
@@ -124,19 +124,19 @@ async function copyText(text) {
     document.execCommand("copy");
     ta.remove();
   }
-  toast(i18n("ui.338"));
+  toast(i18n("ui.copied"));
 }
 
 const copyBox = (value, label) => `
   <div class="copy">
     <div class="secret" data-copy-value>${esc(value)}</div>
-    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="${i18n("ui.172")} ${esc(label)}" title="${i18n("ui.172")}">${svg("copy")}</button>
+    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="${i18n("ui.copy")} ${esc(label)}" title="${i18n("ui.copy")}">${svg("copy")}</button>
   </div>`;
 
 const copyRow = (label, value) => `
   <div class="crow">
     <div class="crow-main"><span class="crow-l">${esc(label)}</span><span class="crow-v">${esc(value)}</span></div>
-    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="${i18n("ui.172")} ${esc(label)}" title="${i18n("ui.172")}">${svg("copy")}</button>
+    <button type="button" class="icon-btn" data-copy="${esc(value)}" aria-label="${i18n("ui.copy")} ${esc(label)}" title="${i18n("ui.copy")}">${svg("copy")}</button>
   </div>`;
 
 const count = (n) => `<span class="count${n ? "" : " zero"}">${n}</span>`;
@@ -221,7 +221,7 @@ function confirmSheet({ title, desc, confirm, danger = true }) {
       <h3>${esc(title)}</h3>
       <p class="desc">${esc(desc)}</p>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
         <button type="button" class="btn ${danger ? "danger" : "primary"}" data-yes>${esc(confirm)}</button>
       </div>`, { onClose: () => resolve(yes) });
     $("[data-yes]", sheet).onclick = () => {
@@ -252,11 +252,11 @@ async function best(addrs, nodeID) {
 
 async function goControl(tab) {
   const view = $("#view");
-  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.322")}</p></section>`;
+  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.transferring-to-the-control-device")}</p></section>`;
   const b = await best(D.control_urls || [], D.control_node);
   if (!b) {
-    view.innerHTML = `<section class="section card"><h2>${i18n("ui.105")}</h2>
-      <p class="lead">${i18n("ui.215")}</p>
+    view.innerHTML = `<section class="section card"><h2>${i18n("ui.can-t-reach-the-control-device")}</h2>
+      <p class="lead">${i18n("ui.accounts-users-and-devices-are-managed-on-the-control")}</p>
       ${(D.control_urls || []).length ? `<ul class="items">${D.control_urls.map((u) => `<li class="item"><a class="link-btn" href="${esc(u)}/__syncem/manage#${tab}">${esc(u)}</a></li>`).join("")}</ul>` : ""}</section>`;
     return;
   }
@@ -281,7 +281,7 @@ function render() {
   $(".crumbs").innerHTML = TABS.filter(allowed).map((t) => {
     const far = !local(t);
     const cls = "tab" + (t.id === tab.id ? " current" : "");
-    return `<a class="${cls}" href="#${t.id}" aria-label="${esc(t.label)}${far ? i18n("ui.extra11") : ""}"${far ? ` data-far="${t.id}" title="${i18n("ui.extra12")}${i18n("ui.281")}"` : ""}${t.id === tab.id ? ' aria-current="page"' : ""}>${svg(t.icon)}<span class="tab-l">${esc(t.label)}</span>${far ? svg("out", "far") : ""}</a>`;
+    return `<a class="${cls}" href="#${t.id}" aria-label="${esc(t.label)}${far ? i18n("ui.open-on-control-device") : ""}"${far ? ` data-far="${t.id}" title="${i18n("ui.open-on")}${i18n("ui.device.control")}"` : ""}${t.id === tab.id ? ' aria-current="page"' : ""}>${svg(t.icon)}<span class="tab-l">${esc(t.label)}</span>${far ? svg("out", "far") : ""}</a>`;
   }).join("");
   $$("[data-far]").forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
@@ -297,50 +297,50 @@ function render() {
   const view = document.createElement("div");
   view.className = "view-in";
   $("#view").replaceChildren(view);
-  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.331")}</p></section>`;
+  view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.loading")}</p></section>`;
   PAGES[tab.id](view).catch((err) => {
-    view.innerHTML = `<section class="section card"><h2>${i18n("ui.101")}</h2><p class="lead">${esc(err.message)}</p></section>`;
+    view.innerHTML = `<section class="section card"><h2>${i18n("ui.could-not-load")}</h2><p class="lead">${esc(err.message)}</p></section>`;
   });
 }
 
 /* ---------- account ---------- */
 
-const kindName = (s) => (s.kind === "browser" ? i18n("ui.207") : s.scope ? i18n("ui.200") : "Token");
+const kindName = (s) => (s.kind === "browser" ? i18n("ui.browser") : s.scope ? i18n("ui.scoped-token") : "Token");
 
 async function pageAccount(view) {
   const [mine, nodes] = await Promise.all([call("GET", "/api/me/sessions"), call("GET", "/api/nodes")]);
   const browsers = mine.sessions.filter((s) => s.kind === "browser");
   const tokens = mine.sessions.filter((s) => s.kind !== "browser");
-  const nodeName = (id) => nodes.nodes.find((n) => n.id === id)?.name || i18n("ui.282");
+  const nodeName = (id) => nodes.nodes.find((n) => n.id === id)?.name || i18n("ui.removed-device");
   const sessionItem = (s) => `
     <li class="item">
       <div class="item-main">
-        <div class="item-title">${esc(s.name || kindName(s))}${s.id === mine.current ? ` <span class="badge ok">${i18n("ui.299")}</span>` : ""}</div>
-        <div class="item-sub">${esc(kindName(s))}${s.scope ? ` · ${esc(nodeName(s.scope.node_id))}: /${esc(s.scope.path === "." ? "" : s.scope.path)} (${s.scope.access === "read" ? i18n("ui.262") : i18n("ui.381")})` : ""}</div>
-        <div class="item-sub">${i18n("ui.064")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}${s.expires ? " · " + esc(fmtLeft(s.expires)) : ""}</div>
+        <div class="item-title">${esc(s.name || kindName(s))}${s.id === mine.current ? ` <span class="badge ok">${i18n("ui.this-session")}</span>` : ""}</div>
+        <div class="item-sub">${esc(kindName(s))}${s.scope ? ` · ${esc(nodeName(s.scope.node_id))}: /${esc(s.scope.path === "." ? "" : s.scope.path)} (${s.scope.access === "read" ? i18n("ui.permission.readOnly") : i18n("ui.permission.readWrite")})` : ""}</div>
+        <div class="item-sub">${i18n("ui.used")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}${s.expires ? " · " + esc(fmtLeft(s.expires)) : ""}</div>
       </div>
-      <button type="button" class="link-btn danger" data-end="${esc(s.id)}">${s.id === mine.current ? i18n("ui.351") : s.kind === "browser" ? i18n("ui.351") : i18n("ui.183")}</button>
+      <button type="button" class="link-btn danger" data-end="${esc(s.id)}">${s.id === mine.current ? i18n("ui.sign-out") : s.kind === "browser" ? i18n("ui.sign-out") : i18n("ui.revoke")}</button>
     </li>`;
   view.innerHTML = `
     <section class="section card hero">
-      <span class="avatar" aria-hidden="true">${esc([...D.user][0] || i18n("ui.024"))}</span>
+      <span class="avatar" aria-hidden="true">${esc([...D.user][0] || i18n("ui.message"))}</span>
       <div class="hero-main">
-        <h2>${i18n("ui.248")}${esc(D.user)} ${D.admin ? '<span class="badge admin">admin</span>' : ""}</h2>
-        <p class="lead">${D.admin ? i18n("ui.030") : i18n("ui.031")}</p>
+        <h2>${i18n("ui.hello")}${esc(D.user)} ${D.admin ? '<span class="badge admin">admin</span>' : ""}</h2>
+        <p class="lead">${D.admin ? i18n("ui.you-can-access-every-device-and-folder") : i18n("ui.you-can-access-folders-shared-by-an-admin")}</p>
       </div>
     </section>
 
     <div class="tiles">
-      <button type="button" class="tile" id="pw-open"><span class="ico">${svg("key")}</span><span class="tile-t"><span class="hl">${i18n("ui.363")}</span></span><span class="tile-s">${i18n("ui.144")}</span></button>
-      <button type="button" class="tile" id="new-mount"><span class="ico yellow">${svg("drive")}</span><span class="tile-t"><span class="hl">${i18n("ui.075")}</span></span><span class="tile-s">Finder, File Explorer, Files</span></button>
-      <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">${i18n("ui.197")}</span></span><span class="tile-s">${i18n("ui.extra15")}</span></button>
+      <button type="button" class="tile" id="pw-open"><span class="ico">${svg("key")}</span><span class="tile-t"><span class="hl">${i18n("ui.change-password")}</span></span><span class="tile-s">${i18n("ui.other-sessions-will-be-signed-out")}</span></button>
+      <button type="button" class="tile" id="new-mount"><span class="ico yellow">${svg("drive")}</span><span class="tile-t"><span class="hl">${i18n("ui.mount-a-drive")}</span></span><span class="tile-s">Finder, File Explorer, Files</span></button>
+      <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">${i18n("ui.agent-token")}</span></span><span class="tile-s">${i18n("ui.for-cli-and-scripts")}</span></button>
     </div>
 
     ${fold({ id: "acc-theme", icon: "palette", tint: "yellow", title: i18n("theme.title"), open: true,
-      body: `<p class="hint">${i18n("theme.hint")}</p><div class="themes" data-themes><p class="lead"><span class="spin"></span>${i18n("ui.331")}</p></div>` })}
-    ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.201"), meta: count(tokens.length),
-      body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : `<p class="empty-line">${i18n("ui.046")}</p>` })}
-    ${fold({ id: "acc-devices", icon: "phone", title: i18n("ui.181"), meta: count(browsers.length), open: true,
+      body: `<p class="hint">${i18n("theme.hint")}</p><div class="themes" data-themes><p class="lead"><span class="spin"></span>${i18n("ui.loading")}</p></div>` })}
+    ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.active-tokens"), meta: count(tokens.length),
+      body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : `<p class="empty-line">${i18n("ui.no-tokens-yet")}</p>` })}
+    ${fold({ id: "acc-devices", icon: "phone", title: i18n("ui.signed-in-devices"), meta: count(browsers.length), open: true,
       body: `<ul class="items">${browsers.map(sessionItem).join("")}</ul>` })}`;
 
   $("#pw-open").onclick = passwordSheet;
@@ -348,9 +348,9 @@ async function pageAccount(view) {
     const s = mine.sessions.find((x) => x.id === b.dataset.end);
     const self = s.id === mine.current;
     const ok = await confirmSheet({
-      title: self ? i18n("ui.352") : s.kind === "browser" ? i18n("ui.extra16") : i18n("ui.extra17"),
-      desc: s.kind === "browser" ? i18n("ui.180") : i18n("ui.extra18"),
-      confirm: self || s.kind === "browser" ? i18n("ui.351") : i18n("ui.183"),
+      title: self ? i18n("ui.sign-out-of-this-browser") : s.kind === "browser" ? i18n("ui.sign-out-this-device") : i18n("ui.revoke-this-token"),
+      desc: s.kind === "browser" ? i18n("ui.the-device-will-need-to-sign-in-again") : i18n("ui.the-agent-or-drive-using-this-token-will-lose-access-i"),
+      confirm: self || s.kind === "browser" ? i18n("ui.sign-out") : i18n("ui.revoke"),
     });
     if (!ok) return;
     busy(b, async () => {
@@ -424,7 +424,7 @@ function installSheet(repo) {
     <form class="theme-repo">
       <label class="f"><span>${i18n("theme.repo")}</span><input name="repo" value="${esc(repo)}" placeholder="owner/syncem-theme" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
         <button type="submit" class="btn primary">${i18n("theme.check")}</button>
       </div>
     </form>
@@ -466,7 +466,7 @@ function showCandidate(box, c) {
     <p class="hint">${i18n("theme.safe")}</p>
     ${c.up_to_date ? `<div class="warn-note">${esc(i18n("theme.upToDate", { 0: c.name }))}</div>` : `
     <div class="sheet-buttons">
-      <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+      <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
       <button type="button" class="btn primary" data-go>${c.update ? i18n("theme.update") : i18n("theme.confirm")}</button>
     </div>`}`;
   $$("[data-cancel]", box).forEach((b) => (b.onclick = closeSheet));
@@ -482,26 +482,26 @@ function showCandidate(box, c) {
 
 function passwordSheet() {
   const sheet = openSheet(`
-    <h3>${i18n("ui.363")}</h3>
-    <p class="desc">${i18n("ui.145")}</p>
+    <h3>${i18n("ui.change-password")}</h3>
+    <p class="desc">${i18n("ui.all-other-sessions-including-tokens-will-be-signed-out")}</p>
     <form>
       <input type="text" name="username" value="${esc(D.user)}" autocomplete="username" hidden>
-      <label class="f"><span>${i18n("ui.290")}</span><input type="password" name="old" autocomplete="current-password" required></label>
-      <label class="f"><span>${i18n("ui.291")}</span><input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
-      <label class="f"><span>${i18n("ui.296")}</span><input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+      <label class="f"><span>${i18n("ui.current-password")}</span><input type="password" name="old" autocomplete="current-password" required></label>
+      <label class="f"><span>${i18n("ui.new-password-at-least-8-characters")}</span><input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+      <label class="f"><span>${i18n("ui.confirm-password")}</span><input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
-        <button type="submit" class="btn primary">${i18n("ui.362")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.change")}</button>
       </div>
     </form>`);
   const f = $("form", sheet);
   f.old.focus();
   f.onsubmit = (e) => {
     e.preventDefault();
-    if (f.new.value !== f.confirm.value) return toast(i18n("ui.082"), true);
+    if (f.new.value !== f.confirm.value) return toast(i18n("ui.the-new-passwords-do-not-match"), true);
     busy($("button[type=submit]", f), async () => {
       await call("POST", "/api/me/password", { old: f.old.value, new: f.new.value });
-      toast(i18n("ui.344"));
+      toast(i18n("ui.password-changed"));
       closeSheet();
       render();
     });
@@ -516,19 +516,19 @@ function tokenSheet(kind, nodes) {
   const mount = kind === "mount";
   const self = nodes.find((n) => n.self) || nodes[0];
   const sheet = openSheet(`
-    <h3>${mount ? i18n("ui.075") : i18n("ui.197")}</h3>
-    <p class="desc">${mount ? i18n("ui.231") : i18n("ui.027")}</p>
+    <h3>${mount ? i18n("ui.mount-a-drive") : i18n("ui.agent-token")}</h3>
+    <p class="desc">${mount ? i18n("ui.create-a-separate-password-for-the-drive-revoke-it-any") : i18n("ui.the-agent-uses-this-token-instead-of-your-password")}</p>
     <form>
-      <label class="f"><span>${i18n("ui.310")}</span><input name="name" placeholder="${mount ? i18n("ui.127") : i18n("ui.026")}" autocomplete="off"></label>
-      <label class="f"><span>${i18n("ui.278")}</span><select name="node">${nodeOptions(nodes, self?.id)}</select></label>
-      <label class="tick"><input type="checkbox" name="limit"> ${i18n("ui.052")}</label>
+      <label class="f"><span>${i18n("ui.label")}</span><input name="name" placeholder="${mount ? i18n("ui.macbook-finder") : i18n("ui.my-agent")}" autocomplete="off"></label>
+      <label class="f"><span>${i18n("ui.device")}</span><select name="node">${nodeOptions(nodes, self?.id)}</select></label>
+      <label class="tick"><input type="checkbox" name="limit"> ${i18n("ui.limit-to-one-folder")}</label>
       <div class="cols" data-limit hidden>
-        <label class="f"><span>${i18n("ui.306")}</span><input name="path" placeholder="/Photos" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="f"><span>${i18n("ui.302")}</span><select name="access"><option value="write">${i18n("ui.361")}</option><option value="read">${i18n("ui.053")}</option></select></label>
+        <label class="f"><span>${i18n("ui.folder.label")}</span><input name="path" placeholder="/Photos" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="f"><span>${i18n("ui.permission")}</span><select name="access"><option value="write">${i18n("ui.read-and-write")}</option><option value="read">${i18n("ui.read-only")}</option></select></label>
       </div>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
-        <button type="submit" class="btn primary">${i18n("ui.225")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.create")}</button>
       </div>
     </form>`);
   const f = $("form", sheet);
@@ -551,35 +551,35 @@ function showToken(kind, res, node) {
   const list = (secure.length ? secure : addrs.length ? addrs : node?.addrs || []);
   if (kind === "mount") {
     const sheet = openSheet(`
-      <h3>${i18n("manage.drive")} ${i18n("ui.extra63")}${esc(node?.name || i18n("ui.extra19"))}</h3>
-      <div class="warn-note">${i18n("ui.199")}</div>
-      <p class="kv">${i18n("ui.377")}</p>
+      <h3>${i18n("manage.drive")} ${i18n("ui.of")}${esc(node?.name || i18n("ui.this-device"))}</h3>
+      <div class="warn-note">${i18n("ui.this-token-is-shown-only-once-save-it-in-a-password-ma")}</div>
+      <p class="kv">${i18n("ui.address")}</p>
       ${list.length > 1 ? `<label class="f"><select name="addr">${list.map((a) => `<option value="${esc(a.url)}">${esc(P.label(a.kind))}: ${esc(a.url)}</option>`).join("")}</select></label>` : ""}
-      <div data-url>${copyBox((list[0]?.url || location.origin) + "/dav/", i18n("ui.377"))}</div>
-      <p class="kv">${i18n("ui.313")}</p>${copyBox(res.user, i18n("ui.313"))}
-      <p class="kv">${i18n("ui.288")}</p>${copyBox(res.token, "token")}
+      <div data-url>${copyBox((list[0]?.url || location.origin) + "/dav/", i18n("ui.address"))}</div>
+      <p class="kv">${i18n("ui.username")}</p>${copyBox(res.user, i18n("ui.username"))}
+      <p class="kv">${i18n("ui.password")}</p>${copyBox(res.token, "token")}
       <ul class="steps">
-        <li><b>macOS:</b> ${i18n("ui.extra65")}${i18n("ui.377")}.</li>
-        <li><b>Windows:</b> ${i18n("ui.extra67")}${i18n("ui.377")}.</li>
-        <li>${i18n("ui.extra68")}${i18n("ui.377")}${i18n("ui.extra69")}</li>
-        <li>${i18n("ui.extra70")}</li>
+        <li><b>macOS:</b> ${i18n("ui.macos-finder-go-connect-to-server-k-paste")}${i18n("ui.address")}.</li>
+        <li><b>Windows:</b> ${i18n("ui.windows-file-explorer-this-pc-map-network-drive-connec")}${i18n("ui.address")}.</li>
+        <li>${i18n("ui.iphone-and-ipad-files-only-supports-smb-use-an-app-wit")}${i18n("ui.address")}${i18n("ui.for-this-device")}</li>
+        <li>${i18n("ui.linux-files-other-locations-enter-davs-instead-of-http")}</li>
       </ul>
-      <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true, onClose: render });
+      <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true, onClose: render });
     const sel = $("select[name=addr]", sheet);
     if (sel) sel.onchange = () => {
-      $("[data-url]", sheet).innerHTML = copyBox(sel.value + "/dav/", i18n("ui.377"));
+      $("[data-url]", sheet).innerHTML = copyBox(sel.value + "/dav/", i18n("ui.address"));
       bindCopy(sheet);
     };
     return;
   }
   const server = list[0]?.url || location.origin;
   openSheet(`
-    <h3>${i18n("ui.197")}</h3>
-    <div class="warn-note">${i18n("ui.198")}</div>
+    <h3>${i18n("ui.agent-token")}</h3>
+    <div class="warn-note">${i18n("ui.this-token-is-shown-only-once")}</div>
     ${copyBox(res.token, "token")}
-    <p class="kv">${i18n("ui.extra20")}</p>
-    ${copyBox(`export SYNCEM_SERVER=${shq(server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, i18n("ui.extra21"))}
-    <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true, onClose: render });
+    <p class="kv">${i18n("ui.for-use-with-the-syncem-cli-or-agent-skill")}</p>
+    ${copyBox(`export SYNCEM_SERVER=${shq(server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, i18n("ui.environment-variables"))}
+    <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true, onClose: render });
 }
 
 /* ---------- users ---------- */
@@ -599,16 +599,16 @@ function grantRow(g, nodes) {
   const [qv, qu] = quotaParts(g.quota);
   return `
     <div class="grant" data-quota="${g.quota || 0}" data-qv="${esc(qv)}" data-qu="${qu}">
-      <label class="f g-node"><span>${i18n("ui.278")}</span><select name="node">${nodeOptions(nodes, g.node_id)}</select></label>
-      <label class="f g-path"><span>${i18n("ui.306")}</span><input name="path" value="${esc(g.path && g.path !== "." ? "/" + g.path : "/")}" placeholder="/${i18n("ui.extra22")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <label class="f g-access"><span>${i18n("ui.302")}</span><select name="access"><option value="read"${g.access === "read" ? " selected" : ""}>${i18n("ui.extra23")}</option><option value="write"${g.access !== "read" ? " selected" : ""}>${i18n("ui.extra24")}</option></select></label>
-      <label class="f g-quota"><span>${i18n("ui.270")}</span><span class="quota"><input name="quota" type="number" min="0" step="any" inputmode="decimal" value="${esc(qv)}" placeholder="∞" title="${i18n("ui.extra25")}${i18n("ui.270")}"><select name="unit" aria-label="${i18n("ui.extra26")}">${Object.keys(UNITS).map((u) => `<option${u === qu ? " selected" : ""}>${u}</option>`).join("")}</select></span></label>
-      <button type="button" class="icon-btn" data-drop aria-label="${i18n("ui.035")}" title="${i18n("ui.035")}">${svg("close")}</button>
+      <label class="f g-node"><span>${i18n("ui.device")}</span><select name="node">${nodeOptions(nodes, g.node_id)}</select></label>
+      <label class="f g-path"><span>${i18n("ui.folder.label")}</span><input name="path" value="${esc(g.path && g.path !== "." ? "/" + g.path : "/")}" placeholder="/${i18n("ui.all-storage")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="f g-access"><span>${i18n("ui.permission")}</span><select name="access"><option value="read"${g.access === "read" ? " selected" : ""}>${i18n("ui.read.action")}</option><option value="write"${g.access !== "read" ? " selected" : ""}>${i18n("ui.write.action")}</option></select></label>
+      <label class="f g-quota"><span>${i18n("ui.limit")}</span><span class="quota"><input name="quota" type="number" min="0" step="any" inputmode="decimal" value="${esc(qv)}" placeholder="∞" title="${i18n("ui.leave-blank-for-unlimited")}${i18n("ui.limit")}"><select name="unit" aria-label="${i18n("ui.unit")}">${Object.keys(UNITS).map((u) => `<option${u === qu ? " selected" : ""}>${u}</option>`).join("")}</select></span></label>
+      <button type="button" class="icon-btn" data-drop aria-label="${i18n("ui.remove-this-permission")}" title="${i18n("ui.remove-this-permission")}">${svg("close")}</button>
     </div>`;
 }
 
 function grantsEditor(box, grants, nodes) {
-  box.innerHTML = `<div class="grants"></div><button type="button" class="link-btn" data-add>${i18n("ui.019")}</button>`;
+  box.innerHTML = `<div class="grants"></div><button type="button" class="link-btn" data-add>${i18n("ui.add-folder")}</button>`;
   const list = $(".grants", box);
   const add = (g) => {
     list.insertAdjacentHTML("beforeend", grantRow(g, nodes));
@@ -637,7 +637,7 @@ function grantsEditor(box, grants, nodes) {
 
 function grantText(g, nodes) {
   const n = nodes.find((x) => x.id === g.node_id);
-  return `${n ? n.name : i18n("ui.282")}: /${g.path === "." ? "" : g.path} (${g.access === "read" ? i18n("ui.380") : i18n("ui.269")}${g.quota ? `, ${i18n("ui.extra27")}` + fmtSize(g.quota) : ""})`;
+  return `${n ? n.name : i18n("ui.removed-device")}: /${g.path === "." ? "" : g.path} (${g.access === "read" ? i18n("ui.read") : i18n("ui.write")}${g.quota ? `, ${i18n("ui.up-to")}` + fmtSize(g.quota) : ""})`;
 }
 
 // inviteBases lists where an invitee can open the link, best guess first.
@@ -654,24 +654,24 @@ function showLink(title, desc, token) {
   const sheet = openSheet(`
     <h3>${esc(title)}</h3>
     <p class="desc">${esc(desc)}</p>
-    ${bases.length > 1 ? `<label class="f"><span>${i18n("ui.295")}</span><select name="base">${bases.map((b) => `<option value="${esc(b.url)}">${esc(b.kind === "current" ? i18n("ui.360") : P.label(b.kind))}: ${esc(b.url)}</option>`).join("")}</select></label>` : ""}
-    <div data-link>${copyBox(link(bases[0].url), i18n("ui.375"))}</div>
+    ${bases.length > 1 ? `<label class="f"><span>${i18n("ui.recipient-opens-with-address")}</span><select name="base">${bases.map((b) => `<option value="${esc(b.url)}">${esc(b.kind === "current" ? i18n("ui.current-address") : P.label(b.kind))}: ${esc(b.url)}</option>`).join("")}</select></label>` : ""}
+    <div data-link>${copyBox(link(bases[0].url), i18n("ui.link"))}</div>
     <p class="hint" data-reach></p>
     <div class="sheet-buttons">
-      ${navigator.share ? `<button type="button" class="btn" data-share>${svg("share")}${i18n("ui.078")}</button>` : ""}
-      <button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button>
+      ${navigator.share ? `<button type="button" class="btn" data-share>${svg("share")}${i18n("ui.send")}</button>` : ""}
+      <button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button>
     </div>`, { wide: true, onClose: render });
   const sel = $("select[name=base]", sheet);
   const reach = (url) => {
     const kind = bases.find((b) => b.url === url)?.kind;
-    $("[data-reach]", sheet).textContent = i18n("ui.068") + (
-      kind === "tailscale" ? i18n("ui.157")
-        : kind === "extra" || kind === "current" ? i18n("ui.158")
-          : i18n("ui.156"));
+    $("[data-reach]", sheet).textContent = i18n("ui.this-link-works-once-and-expires-after-7-days") + (
+      kind === "tailscale" ? i18n("ui.the-recipient-must-be-on-your-tailnet-to-open-it")
+        : kind === "extra" || kind === "current" ? i18n("ui.the-recipient-must-be-able-to-reach-this-address")
+          : i18n("ui.the-recipient-does-not-need-tailscale-but-must-be-able"));
   };
   reach(bases[0].url);
   if (sel) sel.onchange = () => {
-    $("[data-link]", sheet).innerHTML = copyBox(link(sel.value), i18n("ui.375"));
+    $("[data-link]", sheet).innerHTML = copyBox(link(sel.value), i18n("ui.link"));
     bindCopy(sheet);
     reach(sel.value);
   };
@@ -688,33 +688,33 @@ async function pageUsers(view) {
   const userItem = (u) => `
     <li class="item">
       <div class="item-main">
-        <div class="item-title">${esc(u.name)}${u.id === D.user_id ? ` <span class="badge me">${i18n("ui.256")}</span>` : ""}${u.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}${u.locked ? ` <span class="badge warn">${i18n("ui.373")}</span>` : ""}</div>
-        ${u.role === "admin" ? `<div class="item-sub">${i18n("ui.143")}</div>` : u.grants.length ? u.grants.map((g) => `<div class="item-sub">${esc(grantText(g, N))}</div>`).join("") : `<div class="item-sub">${i18n("ui.051")}</div>`}
+        <div class="item-title">${esc(u.name)}${u.id === D.user_id ? ` <span class="badge me">${i18n("ui.you")}</span>` : ""}${u.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}${u.locked ? ` <span class="badge warn">${i18n("ui.locked")}</span>` : ""}</div>
+        ${u.role === "admin" ? `<div class="item-sub">${i18n("ui.all-devices-and-folders")}</div>` : u.grants.length ? u.grants.map((g) => `<div class="item-sub">${esc(grantText(g, N))}</div>`).join("") : `<div class="item-sub">${i18n("ui.no-folders-shared")}</div>`}
       </div>
-      <button type="button" class="icon-btn" data-user="${esc(u.id)}" aria-label="${i18n("ui.212")}${esc(u.name)}">${svg("more")}</button>
+      <button type="button" class="icon-btn" data-user="${esc(u.id)}" aria-label="${i18n("ui.options-for")}${esc(u.name)}">${svg("more")}</button>
     </li>`;
   view.innerHTML = `
     <section class="section card">
-      ${head("users", i18n("ui.154"), `<button type="button" class="btn primary small" id="invite">${svg("plus")}${i18n("ui.148")}</button>`)}
+      ${head("users", i18n("ui.users"), `<button type="button" class="btn primary small" id="invite">${svg("plus")}${i18n("ui.invite-user")}</button>`)}
       <ul class="items">${users.users.map(userItem).join("")}</ul>
     </section>
-    ${fold({ id: "users-invites", icon: "mail", tint: "yellow", title: i18n("ui.126"), meta: count(invites.invites.length), open: invites.invites.length > 0,
+    ${fold({ id: "users-invites", icon: "mail", tint: "yellow", title: i18n("ui.pending-invitations"), meta: count(invites.invites.length), open: invites.invites.length > 0,
       body: invites.invites.length ? `<ul class="items">${invites.invites.map((i) => `
         <li class="item">
           <div class="item-main">
-            <div class="item-title">${esc(i.name)}${i.user_id ? ` <span class="badge">${i18n("ui.376")}</span>` : i.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}</div>
-            <div class="item-sub">${i18n("ui.226")}${esc(fmtAgo(i.created))} · ${esc(fmtLeft(i.expires))}</div>
+            <div class="item-title">${esc(i.name)}${i.user_id ? ` <span class="badge">${i18n("ui.reset-password")}</span>` : i.role === "admin" ? ' <span class="badge admin">admin</span>' : ""}</div>
+            <div class="item-sub">${i18n("ui.created")}${esc(fmtAgo(i.created))} · ${esc(fmtLeft(i.expires))}</div>
           </div>
-          <button type="button" class="link-btn danger" data-uninvite="${esc(i.id)}">${i18n("ui.086")}</button>
-        </li>`).join("")}</ul>` : `<p class="empty-line">${i18n("ui.094")}</p>` })}
-    ${fold({ id: "users-sessions", icon: "clock", title: i18n("ui.146"), meta: count(sessions.sessions.length),
+          <button type="button" class="link-btn danger" data-uninvite="${esc(i.id)}">${i18n("ui.cancel")}</button>
+        </li>`).join("")}</ul>` : `<p class="empty-line">${i18n("ui.no-invitations")}</p>` })}
+    ${fold({ id: "users-sessions", icon: "clock", title: i18n("ui.all-sessions"), meta: count(sessions.sessions.length),
       body: `<ul class="items">${sessions.sessions.map((s) => `
         <li class="item">
           <div class="item-main">
             <div class="item-title">${esc(s.user_name)} · ${esc(s.name || kindName(s))}</div>
-            <div class="item-sub">${esc(kindName(s))} ·${i18n("ui.extra34")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}</div>
+            <div class="item-sub">${esc(kindName(s))} ·${i18n("ui.storage.used")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}</div>
           </div>
-          <button type="button" class="link-btn danger" data-kill="${esc(s.id)}">${i18n("ui.114")}</button>
+          <button type="button" class="link-btn danger" data-kill="${esc(s.id)}">${i18n("ui.end")}</button>
         </li>`).join("")}</ul>` })}`;
 
   $("#invite").onclick = () => inviteSheet(N);
@@ -725,7 +725,7 @@ async function pageUsers(view) {
   })));
   $$("[data-kill]", view).forEach((b) => (b.onclick = async () => {
     const s = sessions.sessions.find((x) => x.id === b.dataset.kill);
-    const ok = await confirmSheet({ title: `${i18n("ui.114")}${i18n("ui.extra64")}${s.user_name}?`, desc: i18n("ui.extra35"), confirm: i18n("ui.114") });
+    const ok = await confirmSheet({ title: `${i18n("ui.end")}${i18n("ui.for")}${s.user_name}?`, desc: i18n("ui.the-device-or-agent-will-lose-access-immediately-on-ev"), confirm: i18n("ui.end") });
     if (ok) busy(b, async () => {
       await call("DELETE", "/api/admin/sessions/" + encodeURIComponent(s.id));
       render();
@@ -735,17 +735,17 @@ async function pageUsers(view) {
 
 function inviteSheet(nodes) {
   const sheet = openSheet(`
-    <h3>${i18n("ui.148")}</h3>
-    <p class="desc">${i18n("ui.233")}</p>
+    <h3>${i18n("ui.invite-user")}</h3>
+    <p class="desc">${i18n("ui.create-a-link-so-they-can-choose-their-own-password")}</p>
     <form>
       <div class="cols">
-        <label class="f"><span>${i18n("ui.313")}</span><input name="name" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="em.yeu" pattern="[a-z0-9._\\-]{1,32}" title="${i18n("ui.057")}"></label>
-        <label class="f"><span>${i18n("ui.317")}</span><select name="role"><option value="member">${i18n("ui.184")}</option><option value="admin">${i18n("ui.025")}</option></select></label>
+        <label class="f"><span>${i18n("ui.username")}</span><input name="name" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="em.yeu" pattern="[a-z0-9._\\-]{1,32}" title="${i18n("ui.lowercase-letters-digits-periods-hyphens-or-underscore")}"></label>
+        <label class="f"><span>${i18n("ui.role")}</span><select name="role"><option value="member">${i18n("ui.member")}</option><option value="admin">${i18n("ui.admin-full-access")}</option></select></label>
       </div>
-      <div data-grants-wrap><p class="kv">${i18n("ui.307")}</p><div data-grants></div></div>
+      <div data-grants-wrap><p class="kv">${i18n("ui.shared-folders")}</p><div data-grants></div></div>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
-        <button type="submit" class="btn primary">${i18n("ui.228")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.create-link")}</button>
       </div>
     </form>`, { wide: true });
   const f = $("form", sheet);
@@ -756,7 +756,7 @@ function inviteSheet(nodes) {
     e.preventDefault();
     busy($("button[type=submit]", f), async () => {
       const res = await call("POST", "/api/admin/invites", { name: f.name.value.trim(), role: f.role.value, grants: f.role.value === "admin" ? [] : read() });
-      showLink(`${i18n("ui.115")}${res.invite.name}`, i18n("ui.080"), res.token);
+      showLink(`${i18n("ui.invitation-link-for")}${res.invite.name}`, i18n("ui.send-this-link-to-the-invitee"), res.token);
     });
   };
 }
@@ -764,26 +764,26 @@ function inviteSheet(nodes) {
 function userMenu(u, nodes) {
   const me = u.id === D.user_id;
   const items = [];
-  if (u.role !== "admin") items.push({ label: i18n("ui.176"), run: () => grantsSheet(u, nodes) });
-  items.push({ label: i18n("ui.229"), run: async () => {
+  if (u.role !== "admin") items.push({ label: i18n("ui.edit-shared-folders"), run: () => grantsSheet(u, nodes) });
+  items.push({ label: i18n("ui.create-a-password-reset-link"), run: async () => {
     try {
       const res = await call("POST", "/api/admin/invites", { user_id: u.id });
-      showLink(`${i18n("ui.355")}${u.name}`, i18n("ui.extra36"), res.token);
+      showLink(`${i18n("ui.reset-password-for")}${u.name}`, i18n("ui.send-this-link-to-them-their-old-password-will-work-un"), res.token);
     } catch (err) {
       toast(err.message, true);
     }
   } });
   if (!me) {
-    items.push({ label: u.role === "admin" ? i18n("ui.040") : i18n("ui.039"), run: () => patchUser(u, { role: u.role === "admin" ? "member" : "admin" }, u.role === "admin" ? i18n("ui.extra37") : i18n("ui.extra38")) });
-    items.push({ label: u.locked ? i18n("ui.152") : i18n("ui.091"), run: async () => {
-      if (!u.locked && !(await confirmSheet({ title: `${i18n("ui.090")}${u.name}?`, desc: i18n("ui.087"), confirm: i18n("ui.extra39") }))) return;
-      patchUser(u, { locked: !u.locked }, u.locked ? i18n("ui.337") : i18n("ui.335"));
+    items.push({ label: u.role === "admin" ? i18n("ui.change-to-member") : i18n("ui.make-admin"), run: () => patchUser(u, { role: u.role === "admin" ? "member" : "admin" }, u.role === "admin" ? i18n("ui.changed-to-member") : i18n("ui.made-admin")) });
+    items.push({ label: u.locked ? i18n("ui.unlock-account") : i18n("ui.lock-account"), run: async () => {
+      if (!u.locked && !(await confirmSheet({ title: `${i18n("ui.lock")}${u.name}?`, desc: i18n("ui.they-will-be-signed-out-everywhere-and-cannot-sign-in"), confirm: i18n("ui.lock.action") }))) return;
+      patchUser(u, { locked: !u.locked }, u.locked ? i18n("ui.account-unlocked") : i18n("ui.account-locked"));
     } });
-    items.push({ label: i18n("ui.251"), danger: true, run: async () => {
-      if (!(await confirmSheet({ title: `${i18n("ui.250")}${u.name}?`, desc: i18n("ui.216"), confirm: i18n("ui.extra40") }))) return;
+    items.push({ label: i18n("ui.delete-account"), danger: true, run: async () => {
+      if (!(await confirmSheet({ title: `${i18n("ui.delete")}${u.name}?`, desc: i18n("ui.their-account-permissions-and-sessions-will-be-deleted"), confirm: i18n("ui.delete.confirmAction") }))) return;
       try {
         await call("DELETE", "/api/admin/users/" + encodeURIComponent(u.id));
-        toast(i18n("ui.342"));
+        toast(i18n("ui.deleted"));
         render();
       } catch (err) {
         toast(err.message, true);
@@ -805,13 +805,13 @@ async function patchUser(u, body, msg) {
 
 function grantsSheet(u, nodes) {
   const sheet = openSheet(`
-    <h3>${i18n("ui.193")}${esc(u.name)}</h3>
-    <p class="desc">${i18n("ui.192")}</p>
+    <h3>${i18n("ui.folders-for")}${esc(u.name)}</h3>
+    <p class="desc">${i18n("ui.subfolders-inside-shared-folders-are-visible-too-no-en")}</p>
     <form>
       <div data-grants></div>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
-        <button type="submit" class="btn primary">${i18n("ui.117")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.save")}</button>
       </div>
     </form>`, { wide: true });
   const read = grantsEditor($("[data-grants]", sheet), u.grants, nodes);
@@ -819,7 +819,7 @@ function grantsSheet(u, nodes) {
     e.preventDefault();
     busy($("button[type=submit]", e.target), async () => {
       await call("PUT", `/api/admin/users/${encodeURIComponent(u.id)}/grants`, { grants: read() });
-      toast(i18n("ui.336"));
+      toast(i18n("ui.saved"));
       closeSheet();
       render();
     });
@@ -838,7 +838,7 @@ function relaysOf(nodes) {
     for (const a of n.addrs) {
       if (a.kind !== "relay") continue;
       // Members older than v2.1 do not say which server their relay is on.
-      const key = a.via || i18n("ui.024") + hostPort(a.url);
+      const key = a.via || i18n("ui.message") + hostPort(a.url);
       if (!m.has(key)) m.set(key, { key, via: a.via || "", users: [] });
       m.get(key).users.push({ node: n, url: a.url });
     }
@@ -849,23 +849,23 @@ function relaysOf(nodes) {
 function nodeBox(n) {
   const host = n.id === D.control_node;
   const kinds = [...new Set(n.addrs.filter((a) => !isLoopback(a.url)).map((a) => a.kind))];
-  const state = n.online ? i18n("ui.366") : i18n("ui.extra41") + fmtAgo(n.last_seen);
+  const state = n.online ? i18n("ui.online.status") : i18n("ui.offline.status") + fmtAgo(n.last_seen);
   return `
-    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.extra42") : ""}: ${esc(state)}. ${i18n("ui.247")}">
-      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.371") : "tham gia"}</span><span class="dot${n.online ? " on" : ""}"></span></span>
+    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.connected.parenthetical") : ""}: ${esc(state)}. ${i18n("ui.view-details")}">
+      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.device.controlLabel") : "tham gia"}</span><span class="dot${n.online ? " on" : ""}"></span></span>
       <span class="mbox-name">${esc(n.name)}</span>
       <span class="mbox-sub">${esc(state)}</span>
-      ${n.self ? `<span class="badge me">${i18n("ui.368")}</span>` : ""}
+      ${n.self ? `<span class="badge me">${i18n("ui.connected")}</span>` : ""}
       ${kinds.length ? `<span class="mbox-routes">${kinds.map((k) => `<span class="rchip" title="${esc(P.label(k))}">${svg(ROUTE_ICON[k] || "pin")}</span>`).join("")}</span>` : ""}
     </button>`;
 }
 
 function relayBox(r, i) {
   return `
-    <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.168")} ${esc(r.via ? shortVia(r.via) : "")}: ${r.users.length} ${i18n("ui.278")}. ${i18n("ui.247")}">
+    <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.relay")} ${esc(r.via ? shortVia(r.via) : "")}: ${r.users.length} ${i18n("ui.device")}. ${i18n("ui.view-details")}">
       <span class="mbox-top"><span class="ico">${svg("server")}</span><span class="mbox-role">relay</span></span>
-      <span class="mbox-name">${esc(r.via ? shortVia(r.via) : i18n("ui.261"))}</span>
-      <span class="mbox-sub">${r.users.length} ${i18n("ui.278")}</span>
+      <span class="mbox-name">${esc(r.via ? shortVia(r.via) : i18n("ui.unknown"))}</span>
+      <span class="mbox-sub">${r.users.length} ${i18n("ui.device")}</span>
     </button>`;
 }
 
@@ -924,16 +924,16 @@ async function pageMachines(view) {
     const relays = relaysOf(nodes);
     view.innerHTML = `
       <section class="section card">
-        ${head("network", i18n("ui.128"), `<button type="button" class="btn primary small" id="add-node">${svg("plus")}${i18n("ui.186")}</button>`)}
-        <div class="diagram${first ? "" : " calm"}" role="group" aria-label="${i18n("ui.174")}">
+        ${head("network", i18n("ui.devices"), `<button type="button" class="btn primary small" id="add-node">${svg("plus")}${i18n("ui.add-device")}</button>`)}
+        <div class="diagram${first ? "" : " calm"}" role="group" aria-label="${i18n("ui.device-diagram")}">
           <svg class="wires" aria-hidden="true"></svg>
           <div class="lane">
-            <span class="lane-label">${i18n("ui.281")}</span>
+            <span class="lane-label">${i18n("ui.device.control")}</span>
             <div class="lane-boxes">${host ? nodeBox(host) : ""}</div>
           </div>
           <div class="lane">
-            <span class="lane-label">${i18n("ui.280")}</span>
-            <div class="lane-boxes">${members.length ? members.map(nodeBox).join("") : `<button type="button" class="mbox ghost" id="ghost-add">${svg("plus")}<span>${i18n("ui.187")}</span></button>`}</div>
+            <span class="lane-label">${i18n("ui.device.member")}</span>
+            <div class="lane-boxes">${members.length ? members.map(nodeBox).join("") : `<button type="button" class="mbox ghost" id="ghost-add">${svg("plus")}<span>${i18n("ui.add-the-first-device")}</span></button>`}</div>
           </div>
           ${relays.length ? `
           <div class="lane">
@@ -941,9 +941,9 @@ async function pageMachines(view) {
             <div class="lane-boxes">${relays.map(relayBox).join("")}</div>
           </div>` : ""}
         </div>
-        <ul class="legend" aria-label="${i18n("ui.043")}">
-          <li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.382")}</li>
-          ${relays.length ? `<li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire relay" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.301")}relay</li>` : ""}
+        <ul class="legend" aria-label="${i18n("ui.legend")}">
+          <li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.accounts-and-permissions-sync")}</li>
+          ${relays.length ? `<li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire relay" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.via")}relay</li>` : ""}
           ${Object.entries(ROUTE_ICON).filter(([k]) => nodes.some((n) => n.addrs.some((a) => a.kind === k))).map(([k, ic]) => `<li><span class="rchip">${svg(ic)}</span>${esc(P.label(k))}</li>`).join("")}
         </ul>
       </section>`;
@@ -980,30 +980,30 @@ function nodeSheet(n) {
   const sheet = openSheet(`
     <div class="sheet-head">
       <span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span>
-      <div class="sheet-title"><div class="name">${esc(n.name)}</div><div class="meta">${host ? i18n("ui.137") : i18n("ui.136")}${n.self ? ` · ${i18n("ui.368")}` : ""}</div></div>
+      <div class="sheet-title"><div class="name">${esc(n.name)}</div><div class="meta">${host ? i18n("ui.control-device") : i18n("ui.member-device")}${n.self ? ` · ${i18n("ui.connected")}` : ""}</div></div>
     </div>
     <dl class="facts">
-      <div><dt>${i18n("ui.309")}</dt><dd><span class="dot${n.online ? " on" : ""}"></span> ${n.online ? i18n("ui.320") : i18n("ui.243") + esc(fmtAgo(n.last_seen))}</dd></div>
-      <div><dt>${i18n("ui.298")}</dt><dd>${esc(n.version || i18n("ui.261"))}</dd></div>
-      <div><dt>tham gia</dt><dd>${esc(fmtAgo(n.joined))}</dd></div>
+      <div><dt>${i18n("ui.status")}</dt><dd><span class="dot${n.online ? " on" : ""}"></span> ${n.online ? i18n("ui.online") : i18n("ui.offline-last-seen") + esc(fmtAgo(n.last_seen))}</dd></div>
+      <div><dt>${i18n("ui.version")}</dt><dd>${esc(n.version || i18n("ui.unknown"))}</dd></div>
+      <div><dt>${i18n("manage.nodes.joined")}</dt><dd>${esc(fmtAgo(n.joined))}</dd></div>
     </dl>
-    ${copyRow(i18n("ui.283"), n.id)}
-    <p class="kv">${i18n("ui.377")}</p>
-    ${addrs.length ? addrs.map((a) => copyRow(P.label(a.kind) + (a.via ? " · " + shortVia(a.via) : ""), a.url)).join("") : `<p class="empty-line">${i18n("ui.047")}</p>`}
+    ${copyRow(i18n("ui.device-id"), n.id)}
+    <p class="kv">${i18n("ui.address")}</p>
+    ${addrs.length ? addrs.map((a) => copyRow(P.label(a.kind) + (a.via ? " · " + shortVia(a.via) : ""), a.url)).join("") : `<p class="empty-line">${i18n("ui.no-addresses-are-available-beyond-this-device")}</p>`}
     <div class="sheet-buttons">
-      <button type="button" class="btn" data-access>${svg("globe")}${i18n("ui.205")}</button>
-      ${n.self ? `<button type="button" class="btn" data-cancel>${i18n("ui.249")}</button>` : `<button type="button" class="btn" data-${i18n("ui.268")}s>${svg("folder")}${i18n("ui.151")}</button>`}
+      <button type="button" class="btn" data-access>${svg("globe")}${i18n("ui.access")}</button>
+      ${n.self ? `<button type="button" class="btn" data-cancel>${i18n("ui.done")}</button>` : `<button type="button" class="btn" data-files>${svg("folder")}${i18n("manage.nodes.openFiles")}</button>`}
     </div>
-    ${host ? "" : `<button type="button" class="link-btn danger sheet-danger" data-remove>${svg("trash")}${i18n("ui.077")}</button>`}`, { wide: true });
+    ${host ? "" : `<button type="button" class="link-btn danger sheet-danger" data-remove>${svg("trash")}${i18n("ui.remove-from-system")}</button>`}`, { wide: true });
   $("[data-access]", sheet).onclick = () => (n.self ? (closeSheet(), (location.hash = "access")) : openNode(n, "/__syncem/manage#access"));
   const files = $("[data-files]", sheet);
   if (files) files.onclick = () => openNode(n, "/");
   const remove = $("[data-remove]", sheet);
   if (remove) remove.onclick = async () => {
-    if (!(await confirmSheet({ title: `${i18n("ui.076")}${n.name}?`, desc: i18n("ui.138"), confirm: i18n("ui.extra45") }))) return;
+    if (!(await confirmSheet({ title: `${i18n("ui.remove")}${n.name}?`, desc: i18n("ui.that-device-will-stop-receiving-accounts-and-permissio"), confirm: i18n("ui.remove.action") }))) return;
     try {
       await call("DELETE", "/api/admin/nodes/" + encodeURIComponent(n.id));
-      toast(i18n("ui.334"));
+      toast(i18n("ui.removed"));
       render();
     } catch (err) {
       toast(err.message, true);
@@ -1015,33 +1015,33 @@ function relaySheet(r) {
   openSheet(`
     <div class="sheet-head">
       <span class="ico">${svg("server")}</span>
-      <div class="sheet-title"><div class="name">${i18n("ui.168")} ${esc(r.via ? shortVia(r.via) : "")}</div><div class="meta">${i18n("ui.041")}</div></div>
+      <div class="sheet-title"><div class="name">${i18n("ui.relay")} ${esc(r.via ? shortVia(r.via) : "")}</div><div class="meta">${i18n("ui.tls-forwarding-no-decryption")}</div></div>
     </div>
-    ${r.via ? copyRow(i18n("ui.379"), r.via) : `<p class="hint">${i18n("ui.129")}</p>`}
-    <p class="kv">${i18n("ui.279")}</p>
-    ${r.users.map((u) => copyRow(`${u.node.name} · ${u.node.online ? i18n("ui.366") : i18n("ui.316")}`, u.url)).join("")}
-    <p class="hint">${i18n("ui.062")}</p>
-    <div class="sheet-buttons"><button type="button" class="btn" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true });
+    ${r.via ? copyRow(i18n("ui.relay-address"), r.via) : `<p class="hint">${i18n("ui.this-older-device-has-not-reported-a-relay-address")}</p>`}
+    <p class="kv">${i18n("ui.devices-using-this-relay")}</p>
+    ${r.users.map((u) => copyRow(`${u.node.name} · ${u.node.online ? i18n("ui.online.status") : i18n("ui.offline")}`, u.url)).join("")}
+    <p class="hint">${i18n("ui.dns-for-these-domains-must-point-to-this-relay")}</p>
+    <div class="sheet-buttons"><button type="button" class="btn" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true });
 }
 
 async function openNode(n, next) {
-  toast(i18n("ui.328"));
+  toast(i18n("ui.finding-the-fastest-route"));
   const b = await best(n.addrs, n.id);
-  if (!b) return toast(`${i18n("ui.104")}${n.name}${i18n("ui.015")}`, true);
+  if (!b) return toast(`${i18n("ui.can-t-reach")}${n.name}${i18n("ui.from-this-device")}`, true);
   P.handoff(b.url, next);
 }
 
 function joinSheet() {
   const addrs = D.addrs || [];
   const sheet = openSheet(`
-    <h3>${i18n("ui.186")}</h3>
-    <p class="desc">${i18n("ui.132")}</p>
+    <h3>${i18n("ui.add-device")}</h3>
+    <p class="desc">${i18n("ui.the-new-device-connects-to-the-control-device-at-these")}</p>
     <form>
       ${addrs.map((a) => `<label class="tick"><input type="checkbox" name="url" value="${esc(a.url)}"${isLoopback(a.url) ? "" : " checked"}> ${esc(P.label(a.kind))}: ${esc(a.url)}</label>`).join("")}
-      <label class="f"><span>${i18n("ui.378")}</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="f"><span>${i18n("ui.other-address-if-any")}</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="sheet-buttons">
-        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
-        <button type="submit" class="btn primary">${i18n("ui.230")}</button>
+        <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
+        <button type="submit" class="btn primary">${i18n("ui.create-code")}</button>
       </div>
     </form>`, { wide: true });
   const f = $("form", sheet);
@@ -1049,22 +1049,22 @@ function joinSheet() {
     e.preventDefault();
     const urls = $$("input[name=url]:checked", f).map((i) => i.value);
     if (f.other.value.trim()) urls.push(f.other.value.trim());
-    if (!urls.length) return toast(i18n("ui.055"), true);
+    if (!urls.length) return toast(i18n("ui.select-at-least-one-address"), true);
     busy($("button[type=submit]", f), async () => {
       const res = await call("POST", "/api/admin/join-codes", { urls });
       openSheet(`
-        <h3>${i18n("ui.140")}</h3>
-        ${copyBox(res.code, i18n("ui.extra47"))}
-        <p class="hint">${i18n("ui.066")}${esc(fmtLeft(res.expires))}.</p>
+        <h3>${i18n("ui.join-code")}</h3>
+        ${copyBox(res.code, i18n("ui.joinCode.label"))}
+        <p class="hint">${i18n("ui.one-time-code")}${esc(fmtLeft(res.expires))}.</p>
         <ol class="steps">
-          <li>${i18n("ui.058")}</li>
+          <li>${i18n("ui.install-syncem-on-the-new-device-with-this-code")}</li>
         </ol>
-        ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, i18n("ui.extra48"))}
+        ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, i18n("ui.install-command"))}
         <ol class="steps" start="2">
-          <li>${i18n("ui.085")}</li>
-          <li>${i18n("ui.131")}</li>
+          <li>${i18n("ui.if-syncem-is-already-installed-open-its-page-on-the-ne")}</li>
+          <li>${i18n("ui.the-new-device-will-appear-here-in-a-few-seconds-then")}</li>
         </ol>
-        <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.249")}</button></div>`, { wide: true, onClose: render });
+        <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true, onClose: render });
     });
   };
 }
@@ -1077,31 +1077,31 @@ const offCmd = (url, port) => {
   const p = httpsPort(url);
   return `tailscale funnel --https=${p} off && tailscale serve --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
 };
-const tsBadge = (a) => !a.tailscale ? `<span class="badge">${i18n("ui.258")}</span>`
-  : a.funnel ? `<span class="badge ok">${i18n("ui.265")}</span>` : '<span class="badge ok">trong tailnet</span>';
+const tsBadge = (a) => !a.tailscale ? `<span class="badge">${i18n("ui.not-enabled")}</span>`
+  : a.funnel ? `<span class="badge ok">${i18n("ui.public-via-funnel")}</span>` : '<span class="badge ok">trong tailnet</span>';
 
 function tailscaleBody(a, name) {
   const port = a.port || "7460";
   if (!a.tailscale) {
     return `
-      <p class="lead">${i18n("ui.162")}${esc(name)}${i18n("ui.003")}</p>
-      ${copyBox(`tailscale serve --bg ${port}`, i18n("ui.275"))}`;
+      <p class="lead">${i18n("ui.if")}${esc(name)}${i18n("ui.has-tailscale-run-this-command-to-let-devices-on-the-s")}</p>
+      ${copyBox(`tailscale serve --bg ${port}`, i18n("ui.enable-tailscale-serve-command"))}`;
   }
   if (a.funnel) {
     return `
-      <p class="lead">${i18n("ui.028")}<code>${esc(a.tailscale)}</code>${i18n("ui.004")}</p>
-      <div class="warn-note">${i18n("ui.204")}</div>
-      <h3>${i18n("ui.242")}</h3>
-      ${a.foreground ? `<p class="hint">${i18n("ui.073")}<code>${i18n("ui.extra71")}</code>${i18n("ui.018")}</p>` : copyBox(offCmd(a.tailscale, port), i18n("ui.276"))}`;
+      <p class="lead">${i18n("ui.anyone-with-the-address")}<code>${esc(a.tailscale)}</code>${i18n("ui.can-access-it-without-installing-tailscale")}</p>
+      <div class="warn-note">${i18n("ui.the-sign-in-page-is-public-on-the-internet-use-strong")}</div>
+      <h3>${i18n("ui.turn-off-funnel-at-this-address")}</h3>
+      ${a.foreground ? `<p class="hint">${i18n("ui.this-funnel-runs-from-an-active")}<code>${i18n("ui.tailscale-serve-or-tailscale-funnel")}</code>${i18n("ui.command-in-a-terminal-stop-that-command-ctrl-c-to-turn")}</p>` : copyBox(offCmd(a.tailscale, port), i18n("ui.turn-off-funnel-command"))}`;
   }
   return `
-    <p class="lead">${i18n("ui.179")}<code>${esc(a.tailscale)}</code>.</p>
-    <h3>${i18n("ui.153")}</h3>
-    <p class="hint">${i18n("ui.155")}${esc(name)}${i18n("ui.006")}</p>
-    ${!a.funnel_port ? `<div class="warn-note">${i18n("ui.071")}</div>`
-      : `<p class="hint">${i18n("ui.072")}<code>tailscale serve status</code>${i18n("ui.013")}${esc(a.funnel_port)}${i18n("ui.002")}</p>
-    ${copyBox(onCmd(a.funnel_port, port), i18n("ui.274"))}`}
-    <p class="hint">${i18n("ui.122")}</p>`;
+    <p class="lead">${i18n("ui.devices-on-this-tailnet-can-connect-through")}<code>${esc(a.tailscale)}</code>.</p>
+    <h3>${i18n("ui.open-to-the-internet-with-funnel")}</h3>
+    <p class="hint">${i18n("ui.people-without-tailscale-can-connect-the-funnel-server")}${esc(name)}${i18n("ui.decrypts-it-and-forwards-it-to-syncem")}</p>
+    ${!a.funnel_port ? `<div class="warn-note">${i18n("ui.funnel-only-supports-ports-443-8443-or-10000-and-all-a")}</div>`
+      : `<p class="hint">${i18n("ui.funnel-makes-every-path-on-a-port-public-and-only-supp")}<code>tailscale serve status</code>${i18n("ui.that-port")}${esc(a.funnel_port)}${i18n("ui.is-unused-or-serves-only-syncem")}</p>
+    ${copyBox(onCmd(a.funnel_port, port), i18n("ui.enable-funnel-command"))}`}
+    <p class="hint">${i18n("ui.the-first-run-may-print-a-link-to-enable-funnel-in-the")}</p>`;
 }
 
 const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
@@ -1111,8 +1111,8 @@ const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
       <div class="item-sub">${esc(P.label(x.kind))} <span class="res" data-res="${esc(x.url)}"></span></div>
       <div class="item-title url">${esc(x.url)}</div>
     </div>
-    <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="${i18n("ui.172")} ${esc(x.url)}" title="${i18n("ui.172")}">${svg("copy")}</button>
-  </li>`).join("") : `<li class="empty-line">${i18n("ui.048")}</li>`;
+    <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="${i18n("ui.copy")} ${esc(x.url)}" title="${i18n("ui.copy")}">${svg("copy")}</button>
+  </li>`).join("") : `<li class="empty-line">${i18n("ui.no-addresses-are-available-beyond-loopback")}</li>`;
 
 async function pageAccess(view, pre) {
   clearInterval(view.poll);
@@ -1121,61 +1121,61 @@ async function pageAccess(view, pre) {
   if (!view.isConnected) return;
   const s = a.settings;
   const st = a.status;
-  const advancedOn = [s.domain && i18n("ui.extra56"), s.relay_host && "relay", (s.extra || []).length && i18n("ui.extra57")].filter(Boolean);
+  const advancedOn = [s.domain && i18n("ui.domain.label"), s.relay_host && "relay", (s.extra || []).length && i18n("ui.address.other")].filter(Boolean);
   const advancedWarn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
   const live = (st) => {
     const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
     const warn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
     return {
-      "adv-badge": warn ? `<span class="badge warn">${i18n("ui.266")}</span>` : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
-      "domain-badge": s.domain ? (st.tls_error ? `<span class="badge warn">${i18n("ui.277")}</span>` : st.tls_addr ? `<span class="badge ok">${i18n("ui.367")}</span>` : "") : `<span class="badge">${i18n("ui.258")}</span>`,
-      "relay-badge": s.relay_host ? (st.relay_up ? `<span class="badge ok">${i18n("ui.374")}</span>` : `<span class="badge warn">${i18n("ui.260")}</span>`) : `<span class="badge">${i18n("ui.258")}</span>`,
-      "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc(i18n("ui.097") + st.tls_error) : hasCert(s.domain) ? i18n("ui.333") : i18n("ui.056")}</p>` : "",
-      "relay-state": s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? i18n("ui.333") : i18n("ui.056")) : esc(st.relay_error || i18n("ui.326"))}</p>` : "",
+      "adv-badge": warn ? `<span class="badge warn">${i18n("ui.needs-review")}</span>` : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
+      "domain-badge": s.domain ? (st.tls_error ? `<span class="badge warn">${i18n("ui.error.status")}</span>` : st.tls_addr ? `<span class="badge ok">${i18n("ui.running")}</span>` : "") : `<span class="badge">${i18n("ui.not-enabled")}</span>`,
+      "relay-badge": s.relay_host ? (st.relay_up ? `<span class="badge ok">${i18n("ui.connected.status")}</span>` : `<span class="badge warn">${i18n("ui.disconnected")}</span>`) : `<span class="badge">${i18n("ui.not-enabled")}</span>`,
+      "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc(i18n("ui.could-not-open-port") + st.tls_error) : hasCert(s.domain) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")}</p>` : "",
+      "relay-state": s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")) : esc(st.relay_error || i18n("ui.connecting"))}</p>` : "",
     };
   };
   const L = live(st);
   view.innerHTML = `
     <form id="access">
       <section class="section card">
-        ${head("globe", `${i18n("ui.206")}${esc(s.name)}`)}
-        <p class="lead">${i18n("ui.060")}${esc(s.name)}${i18n("ui.021")}</p>
-        <label class="f"><span>${i18n("ui.312")}</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
+        ${head("globe", `${i18n("ui.access.heading")}${esc(s.name)}`)}
+        <p class="lead">${i18n("ui.ways-for-other-devices-to-reach")}${esc(s.name)}${i18n("ui.the-browser-measures-each-address-and-switches-to-a-cl")}</p>
+        <label class="f"><span>${i18n("ui.device-name")}</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
       </section>
 
-      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `${i18n("ui.357")}${s.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
-        <p class="hint">${i18n("ui.111")}</p>
+      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `${i18n("ui.addresses-for")}${s.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
+        <p class="hint">${i18n("ui.test-each-address-over-the-network-including-through-r")}</p>
         <ul class="items" id="addrs">${addrRows(a.addrs)}</ul>
-        <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}${i18n("ui.110")}</button></div>` })}
+        <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}${i18n("ui.check")}</button></div>` })}
 
       ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, s.name)}</div>` })}
 
-      ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: i18n("ui.161"),
+      ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: i18n("ui.advanced"),
         meta: `<span id="adv-badge">${L["adv-badge"]}</span>`,
         open: !!advancedWarn, body: `
         <div class="sub">
-          <h3><span class="ico small">${svg("link")}</span><span class="grow">${i18n("ui.220")}</span><span id="domain-badge">${L["domain-badge"]}</span></h3>
-          <p class="hint">${i18n("ui.210")}${esc(s.name)}${i18n("ui.016")}</p>
+          <h3><span class="ico small">${svg("link")}</span><span class="grow">${i18n("ui.custom-domain")}</span><span id="domain-badge">${L["domain-badge"]}</span></h3>
+          <p class="hint">${i18n("ui.point-the-domain-s-dns-to-the-public-ip-of")}${esc(s.name)}${i18n("ui.and-open-a-router-port-syncem-requests-a-let-s-encrypt")}</p>
           <div class="cols">
-            <label class="f"><span>${i18n("ui.extra56")}</span><input name="domain" value="${esc(s.domain || "")}" placeholder="${i18n("ui.268")}s.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-            <label class="f"><span>${i18n("ui.267")}${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
+            <label class="f"><span>${i18n("ui.domain.label")}</span><input name="domain" value="${esc(s.domain || "")}" placeholder="${i18n("manage.domain.example")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="f"><span>${i18n("ui.https-port-on")}${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
           </div>
           <div id="domain-state">${L["domain-state"]}</div>
         </div>
         <div class="sub">
-          <h3><span class="ico small">${svg("server")}</span><span class="grow">${i18n("ui.168")}</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
-          <p class="hint">${i18n("ui.089")}${esc(s.name)}${i18n("ui.008")}<code>syncem relay</code>${i18n("ui.014")}</p>
-          <label class="f"><span>pairing code</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <label class="f"><span>${i18n("ui.311")}</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <h3><span class="ico small">${svg("server")}</span><span class="grow">${i18n("ui.relay")}</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
+          <p class="hint">${i18n("ui.when")}${esc(s.name)}${i18n("ui.cannot-open-an-internet-port-run")}<code>syncem relay</code>${i18n("ui.on-a-vps-to-get-a-pairing-code-then-point-the-domain-s")}</p>
+          <label class="f"><span>${i18n("manage.relay.pairingCode")}</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <label class="f"><span>${i18n("ui.domain-pointing-to-the-vps")}</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <div id="relay-state">${L["relay-state"]}</div>
         </div>
         <div class="sub">
-          <h3><span class="ico small">${svg("pin")}</span><span class="grow">${i18n("ui.358")}</span></h3>
-          <p class="hint">${i18n("ui.160")}${esc(s.name)}${i18n("ui.020")}</p>
-          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="${i18n("ui.358")}" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
+          <h3><span class="ico small">${svg("pin")}</span><span class="grow">${i18n("ui.other-addresses")}</span></h3>
+          <p class="hint">${i18n("ui.other-addresses-that-reach")}${esc(s.name)}${i18n("ui.such-as-a-lan-address-or-proxy-enter-one-address-per-l")}</p>
+          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="${i18n("ui.other-addresses")}" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
         </div>` })}
 
-      <div class="savebar" hidden><p class="warn-note" id="stale" hidden>${i18n("ui.059")} <button type="button" class="link-btn" id="reload">${i18n("ui.238")}</button></p><button type="submit" class="btn primary">${i18n("ui.119")}</button></div>
+      <div class="savebar" hidden><p class="warn-note" id="stale" hidden>${i18n("ui.settings-changed-elsewhere-reload-to-get-the-latest-ve")} <button type="button" class="link-btn" id="reload">${i18n("ui.reload")}</button></p><button type="submit" class="btn primary">${i18n("ui.save-changes")}</button></div>
     </form>`;
 
   const f = $("#access", view);
@@ -1194,7 +1194,7 @@ async function pageAccess(view, pre) {
         extra: f.extra.value.split("\n").map((x) => x.trim()).filter(Boolean),
         base: s,
       });
-      toast(i18n("ui.336"));
+      toast(i18n("ui.saved"));
       D.node_name = f.name.value.trim();
       await pageAccess(view);
     });
@@ -1251,9 +1251,9 @@ const PAGES = { account: pageAccount, users: pageUsers, machines: pageMachines, 
 
 /* ---------- start ---------- */
 
-$("#logout").title = `${i18n("ui.351")} (${D.user})`;
+$("#logout").title = `${i18n("ui.sign-out")} (${D.user})`;
 $("#logout").onclick = () => (location.href = "/logout");
-$("#foot").textContent = `${D.node_name}${D.control ? ` · ${i18n("ui.281")}` : ""} · syncem ${D.version}`;
+$("#foot").textContent = `${D.node_name}${D.control ? ` · ${i18n("ui.device.control")}` : ""} · syncem ${D.version}`;
 window.addEventListener("hashchange", render);
 render();
 
