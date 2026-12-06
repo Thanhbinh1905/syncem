@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func bundleOf(t *testing.T, name string) *Bundle {
@@ -159,5 +160,47 @@ func TestRegistryServesThemeFiles(t *testing.T) {
 		if w := get(p); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", p, w.Code)
 		}
+	}
+}
+
+func TestRegistryLocalThemeFollowsItsFolder(t *testing.T) {
+	r, _ := newRegistry(t)
+	dir := t.TempDir()
+	for name, body := range validFiles() {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		os.WriteFile(filepath.Join(dir, name), body, 0o644)
+	}
+	write := func(css string) {
+		os.WriteFile(filepath.Join(dir, "theme.css"), []byte(css), 0o644)
+		later := time.Now().Add(time.Minute)
+		os.Chtimes(filepath.Join(dir, "theme.css"), later, later)
+	}
+	write(`body { color: red; }`)
+	var broken []error
+	if err := r.AddLocal(dir, func(err error) { broken = append(broken, err) }); err != nil {
+		t.Fatal(err)
+	}
+	first := r.Get(LocalID)
+	if first == nil || !strings.Contains(string(first.css), "red") || r.List()[len(r.List())-1].ID != LocalID {
+		t.Fatalf("local theme not listed: %+v", first)
+	}
+
+	write(`body { color: blue; }`)
+	if got := r.Get(LocalID); got.Hash == first.Hash || !strings.Contains(string(got.css), "blue") {
+		t.Fatalf("edit not picked up: %s", got.css)
+	}
+
+	write(`@import url(theme.css);`)
+	if got := r.Get(LocalID); !strings.Contains(string(got.css), "blue") || len(broken) != 1 {
+		t.Fatalf("broken edit replaced the theme or was not reported: %v", broken)
+	}
+	r.Get(LocalID)
+	if len(broken) != 1 {
+		t.Fatalf("the same broken edit was reported again: %v", broken)
+	}
+
+	bad := t.TempDir()
+	if err := r.AddLocal(bad, nil); err == nil {
+		t.Fatal("an empty folder was accepted")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"os"
@@ -22,6 +23,9 @@ const Prefix = "/__syncem/themes/"
 
 // DefaultID is the theme of accounts that chose none.
 const DefaultID = "notebook"
+
+// LocalID names the theme a node loads from a folder on disk, for its author.
+const LocalID = "local"
 
 // AssetCSP keeps a theme file inert when opened on its own: an SVG cannot run
 // a script or load anything.
@@ -61,6 +65,16 @@ type Registry struct {
 	syncMu    sync.Mutex
 	mu        sync.RWMutex
 	installed map[string]*Theme // by ID
+
+	localMu sync.Mutex
+	local   *localTheme
+}
+
+type localTheme struct {
+	dir    string
+	stamp  string
+	theme  *Theme
+	broken func(error)
 }
 
 // NewRegistry opens the store folder. The first built-in is the fallback when
@@ -80,8 +94,68 @@ func newTheme(id string, builtin bool, b *Bundle) *Theme {
 	return &Theme{ID: id, Builtin: builtin, Bundle: b, css: b.Stylesheet()}
 }
 
+// AddLocal serves the theme in dir as LocalID. Each lookup reloads it when a
+// file changed; an edit that breaks it goes to broken, and the last good
+// version stays.
+func (r *Registry) AddLocal(dir string, broken func(error)) error {
+	b, stamp, err := loadDir(dir)
+	if err != nil {
+		return err
+	}
+	if broken == nil {
+		broken = func(error) {}
+	}
+	r.localMu.Lock()
+	r.local = &localTheme{dir: dir, stamp: stamp, theme: newTheme(LocalID, false, b), broken: broken}
+	r.localMu.Unlock()
+	return nil
+}
+
+func (r *Registry) localTheme() *Theme {
+	r.localMu.Lock()
+	defer r.localMu.Unlock()
+	l := r.local
+	if l == nil {
+		return nil
+	}
+	if stamp := dirStamp(l.dir); stamp != l.stamp {
+		l.stamp = stamp
+		b, _, err := loadDir(l.dir)
+		if err != nil {
+			l.broken(err)
+		} else {
+			l.theme = newTheme(LocalID, false, b)
+		}
+	}
+	return l.theme
+}
+
+func loadDir(dir string) (*Bundle, string, error) {
+	stamp := dirStamp(dir)
+	b, err := LoadFS(os.DirFS(dir))
+	return b, stamp, err
+}
+
+// dirStamp changes whenever a file in dir is added, removed or written.
+func dirStamp(dir string) string {
+	var sb strings.Builder
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			fmt.Fprintf(&sb, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		}
+		return nil
+	})
+	return sb.String()
+}
+
 // Get finds a theme by ID, or nil.
 func (r *Registry) Get(id string) *Theme {
+	if id == LocalID {
+		return r.localTheme()
+	}
 	for _, t := range r.builtins {
 		if t.ID == id {
 			return t
@@ -114,7 +188,11 @@ func (r *Registry) List() []*Theme {
 	slices.SortFunc(inst, func(a, b *Theme) int {
 		return strings.Compare(strings.ToLower(a.Manifest.Name), strings.ToLower(b.Manifest.Name))
 	})
-	return append(slices.Clone(r.builtins), inst...)
+	out := append(slices.Clone(r.builtins), inst...)
+	if l := r.localTheme(); l != nil {
+		out = append(out, l)
+	}
+	return out
 }
 
 func (r *Registry) file(hash string) string { return filepath.Join(r.dir, hash+".tar.gz") }

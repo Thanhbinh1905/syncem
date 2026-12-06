@@ -25,6 +25,7 @@ type Server struct {
 	CAFile         string
 	GitHubAPI      string // where themes are looked up, for testing
 	GitHubCodeload string // where theme archives are downloaded, for testing
+	ThemeDir       string // a theme folder served as "local", for its author
 	Join           string
 	Advertise      []string
 	Debug          bool
@@ -54,6 +55,7 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 	fs.StringVar(&c.ACMEDirectory, "acme-directory", getenv("SYNCEM_ACME_DIRECTORY"), "ACME server URL, Let's Encrypt by default (SYNCEM_ACME_DIRECTORY)")
 	fs.StringVar(&c.GitHubAPI, "github-api", env("SYNCEM_GITHUB_API", "https://api.github.com"), "GitHub API URL for installing themes, for testing (SYNCEM_GITHUB_API)")
 	fs.StringVar(&c.GitHubCodeload, "github-codeload", env("SYNCEM_GITHUB_CODELOAD", "https://codeload.github.com"), "GitHub archive URL for installing themes, for testing (SYNCEM_GITHUB_CODELOAD)")
+	fs.StringVar(&c.ThemeDir, "theme-dir", getenv("SYNCEM_THEME_DIR"), "theme folder to try out: served as the theme \"local\" and reloaded when it changes (SYNCEM_THEME_DIR)")
 	fs.StringVar(&c.CAFile, "ca-file", getenv("SYNCEM_CA_FILE"), "extra CA certificates to trust, PEM (SYNCEM_CA_FILE)")
 	fs.StringVar(&c.Join, "join", getenv("SYNCEM_JOIN"), "join code used on the first start (SYNCEM_JOIN)")
 	fs.BoolVar(&c.Debug, "debug", getenv("SYNCEM_DEBUG") == "1", "log every request (SYNCEM_DEBUG=1)")

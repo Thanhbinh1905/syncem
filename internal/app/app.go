@@ -98,6 +98,12 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	if err != nil {
 		return nil, err
 	}
+	if cfg.ThemeDir != "" {
+		if err := reg.AddLocal(cfg.ThemeDir, func(err error) { log.Warn("theme folder not reloaded", "dir", cfg.ThemeDir, "err", err) }); err != nil {
+			return nil, fmt.Errorf("theme folder %s: %w", cfg.ThemeDir, err)
+		}
+		log.Info("trying out a theme folder: pick \"local\" on the account page", "dir", cfg.ThemeDir)
+	}
 	pages, err := web.NewPages(reg)
 	if err != nil {
 		return nil, err
