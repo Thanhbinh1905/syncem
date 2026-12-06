@@ -37,7 +37,7 @@ const ICON = {
   open: '<path d="M9.2 5.8c2.1 2 4.1 4.1 6 6.3-2 2-4 4-6.1 5.9"/>',
   close: '<path d="M6.2 6.1c4 3.8 7.8 7.8 11.7 11.8M17.9 6.2C13.9 10 10 14 6.1 17.9"/>',
 };
-const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+const svg = (name) => `<svg viewBox="0 0 24 24" data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
 
 const EXT = {
   img: "jpg jpeg png gif webp avif bmp svg heic heif ico",
@@ -50,7 +50,7 @@ function kindOf(p) {
   if (isDir(p)) return "dir";
   const ext = p.name.split(".").pop().toLowerCase();
   for (const k in EXT) if (EXT[k].split(" ").includes(ext)) return k;
-  return i18n("ui.268");
+  return "file";
 }
 const PREVIEW_IMG_MAX = 25 * 1024 * 1024;
 const isPreviewable = (p) => {
@@ -282,7 +282,7 @@ function renderList() {
   const files = VIEW.filter((p) => !isDir(p));
   const total = files.reduce((s, p) => s + p.size, 0);
   const summary = $(".summary");
-  if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.273")}<span style="text-transform:none">“${esc(Q)}”</span>`;
+  if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.273")}<span class="query">“${esc(Q)}”</span>`;
   else summary.innerHTML = VIEW.length ? `<b>${VIEW.length}</b>${i18n("ui.010")}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
 
   const empty = $(".empty");
@@ -509,7 +509,7 @@ function showViewer(media) {
   v.innerHTML = `
     <div class="viewer-bar">
       <button class="icon-btn" data-close title="${i18n("ui.346")}">${svg("close")}</button>
-      <div class="title">${esc(p.name)} <span style="opacity:.6">· ${viewerIndex + 1}/${media.length}</span></div>
+      <div class="title">${esc(p.name)} <span class="of">· ${viewerIndex + 1}/${media.length}</span></div>
       ${CAN_SHARE ? `<button class="icon-btn" data-share title="${i18n("ui.036")}">${svg("share")}</button>` : ""}
       <a class="icon-btn" href="${url}" download title="${i18n("ui.239")}">${svg("download")}</a>
     </div>
@@ -726,7 +726,7 @@ async function setupEditor() {
     const empty = $(".empty");
     empty.hidden = false;
     $(".empty-title").textContent = i18n("ui.106");
-    $(".empty-sub").innerHTML = `<a class="chip" href="${url}" download style="margin-top:14px">${svg("download")}${i18n("ui.239")}</a>`;
+    $(".empty-sub").innerHTML = `<a class="chip" href="${url}" download>${svg("download")}${i18n("ui.239")}</a>`;
     return;
   }
   const ed = $(".editor");

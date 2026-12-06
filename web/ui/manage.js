@@ -35,8 +35,9 @@ const ICON = {
   folder: '<path d="M3.8 6.4c2-.2 4-.2 6 0l1.6 2c2.9-.1 5.9-.1 8.8.1.3 3.4.3 6.8 0 10.2-5.5.3-11 .3-16.4 0-.3-4.1-.3-8.2 0-12.3z"/>',
   trash: '<path d="M5 7c4.7-.3 9.3-.3 14 0M9.4 6.8c0-1 .2-2 .5-2.8 1.4-.2 2.8-.2 4.2 0 .3.8.5 1.8.5 2.8M6.7 7.3c.3 4.2.6 8.4 1.1 12.6 2.8.3 5.6.3 8.4 0 .5-4.2.8-8.4 1.1-12.6"/>',
   chev: '<path d="M6.3 9.4c2.1 1.8 3.9 3.6 5.8 5.5 1.9-2 3.8-3.8 5.8-5.6"/>',
+  palette: '<path d="M12.2 3.8c4.6 0 8.3 3.2 8.2 7.2-.1 2.6-2.1 4.1-4.5 4-1.6-.1-2.6.6-2.3 2 .3 1.1 1 1.6.8 2.6-.2.8-1 1.1-2.1 1-4.4-.3-8-3.9-8-8.4 0-4.8 3.6-8.4 7.9-8.4z"/><path d="M8.3 9.6h.1M11.3 7.3h.1M15.1 7.9h.1M7.9 13.3h.1" stroke-width="3"/>',
 };
-const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ""} aria-hidden="true">${ICON[name]}</svg>`;
+const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ""} data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const TABS = [
@@ -335,6 +336,8 @@ async function pageAccount(view) {
       <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">${i18n("ui.197")}</span></span><span class="tile-s">${i18n("ui.extra15")}</span></button>
     </div>
 
+    ${fold({ id: "acc-theme", icon: "palette", tint: "yellow", title: i18n("theme.title"), open: true,
+      body: `<p class="hint">${i18n("theme.hint")}</p><div class="themes" data-themes><p class="lead"><span class="spin"></span>${i18n("ui.331")}</p></div>` })}
     ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.201"), meta: count(tokens.length),
       body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : `<p class="empty-line">${i18n("ui.046")}</p>` })}
     ${fold({ id: "acc-devices", icon: "phone", title: i18n("ui.181"), meta: count(browsers.length), open: true,
@@ -358,6 +361,123 @@ async function pageAccount(view) {
   }));
   $("#new-mount").onclick = () => tokenSheet("mount", nodes.nodes);
   $("#new-agent").onclick = () => tokenSheet("agent", nodes.nodes);
+  themesSection($("[data-themes]", view)).catch((err) => {
+    $("[data-themes]", view).innerHTML = `<p class="lead">${esc(err.message)}</p>`;
+  });
+}
+
+/* ---------- theme ---------- */
+
+const previewOf = (t) => ({ id: t.id, name: t.name, css: t.css, color: t.theme_color, scheme: t.color_scheme });
+
+async function themesSection(box) {
+  const data = await call("GET", "/api/themes");
+  const draw = () => {
+    const showing = SyncemTheme.previewing() || data.current;
+    box.innerHTML = `
+      <ul class="theme-list">${data.themes.map((t, i) => `
+        <li class="theme-card${t.id === showing ? " showing" : ""}">
+          <button type="button" class="theme-pick" data-i="${i}" aria-pressed="${t.id === showing}">
+            <img class="theme-shot" src="${esc(t.preview)}" alt="${esc(i18n("theme.previewOf", { 0: t.name }))}" loading="lazy">
+            <span class="theme-name"><span class="hl">${esc(t.name)}</span></span>
+            <span class="theme-meta">${t.builtin ? i18n("theme.builtin") : esc(i18n("theme.by", { 0: t.author || t.repo }))}${t.version ? ` · ${esc(t.version)}` : ""}</span>
+            ${t.id === data.current ? `<span class="badge ok">${i18n("theme.current")}</span>` : ""}
+          </button>
+          ${t.repo && data.can_install ? `<button type="button" class="icon-btn more" data-menu="${i}" aria-label="${esc(t.name)}" title="${esc(t.name)}">${svg("more")}</button>` : ""}
+        </li>`).join("")}
+      </ul>
+      ${data.can_install ? `<div class="actions"><button type="button" class="btn small" data-install>${svg("plus")}${i18n("theme.install")}</button></div>` : ""}`;
+    $$("[data-i]", box).forEach((b) => (b.onclick = () => SyncemTheme.preview(previewOf(data.themes[+b.dataset.i]))));
+    $$("[data-menu]", box).forEach((b) => (b.onclick = () => themeMenu(data.themes[+b.dataset.menu])));
+    const inst = $("[data-install]", box);
+    if (inst) inst.onclick = () => installSheet("");
+  };
+  draw();
+  document.addEventListener("syncem:theme", draw);
+  stopTimers.push(() => document.removeEventListener("syncem:theme", draw));
+}
+
+function themeMenu(t) {
+  menuSheet(t.name, [
+    { label: i18n("theme.checkUpdate"), run: () => installSheet(t.repo) },
+    { label: i18n("theme.openRepo"), run: () => window.open("https://github.com/" + t.repo, "_blank", "noopener") },
+    { label: i18n("theme.remove"), danger: true, run: async () => {
+      const yes = await confirmSheet({ title: i18n("theme.removeTitle", { 0: t.name }), desc: i18n("theme.removeDesc"), confirm: i18n("theme.remove") });
+      if (!yes) return;
+      try {
+        await call("DELETE", "/api/admin/themes/" + t.id.split("/").map(encodeURIComponent).join("/"));
+        if (SyncemTheme.previewing() === t.id) await SyncemTheme.cancel();
+        toast(i18n("theme.removed"));
+        if (t.id === SyncemTheme.saved()) location.reload();
+        else render();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    } },
+  ]);
+}
+
+function installSheet(repo) {
+  const sheet = openSheet(`
+    <h3>${i18n("theme.installTitle")}</h3>
+    <p class="desc">${i18n("theme.installDesc")}</p>
+    <form class="theme-repo">
+      <label class="f"><span>${i18n("theme.repo")}</span><input name="repo" value="${esc(repo)}" placeholder="owner/syncem-theme" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <div class="sheet-buttons">
+        <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+        <button type="submit" class="btn primary">${i18n("theme.check")}</button>
+      </div>
+    </form>
+    <div data-found></div>`, { wide: true });
+  const f = $("form", sheet);
+  const found = $("[data-found]", sheet);
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    found.innerHTML = `<p class="lead"><span class="spin"></span>${i18n("theme.checking")}</p>`;
+    busy($("button[type=submit]", f), async () => {
+      try {
+        showCandidate(found, await call("POST", "/api/admin/themes/inspect", { repo: f.repo.value }));
+      } catch (err) {
+        found.innerHTML = `<div class="warn-note" role="alert">${esc(err.message)}</div>`;
+      }
+    });
+  };
+  if (repo) f.requestSubmit();
+  else f.repo.focus();
+}
+
+function showCandidate(box, c) {
+  const ref = c.release ? i18n("theme.release", { 0: c.ref }) : i18n("theme.branch", { 0: c.ref });
+  box.innerHTML = `
+    <div class="theme-found">
+      <img class="theme-shot" src="${esc(c.preview_image)}" alt="${esc(i18n("theme.previewOf", { 0: c.name }))}">
+      <div class="theme-about">
+        <div class="item-title">${esc(c.name)}${c.version ? ` <span class="badge">${esc(c.version)}</span>` : ""}</div>
+        ${c.author ? `<div class="item-sub">${esc(i18n("theme.by", { 0: c.author }))}</div>` : ""}
+        ${c.description ? `<p class="lead">${esc(c.description)}</p>` : ""}
+        <ul class="facts-list">
+          <li><a class="link-btn" href="${esc(c.repo_info.url)}" target="_blank" rel="noopener">${esc(c.repo_info.full_name)}</a></li>
+          ${c.repo_info.description ? `<li>${esc(c.repo_info.description)}</li>` : ""}
+          <li>${esc(i18n("theme.stars", { 0: c.repo_info.stars }))}${c.repo_info.license ? ` · ${esc(c.repo_info.license)}` : ""}</li>
+          <li>${esc(ref)} · <code>${esc(c.commit.slice(0, 7))}</code></li>
+        </ul>
+      </div>
+    </div>
+    <p class="hint">${i18n("theme.safe")}</p>
+    ${c.up_to_date ? `<div class="warn-note">${esc(i18n("theme.upToDate", { 0: c.name }))}</div>` : `
+    <div class="sheet-buttons">
+      <button type="button" class="btn" data-cancel>${i18n("ui.188")}</button>
+      <button type="button" class="btn primary" data-go>${c.update ? i18n("theme.update") : i18n("theme.confirm")}</button>
+    </div>`}`;
+  $$("[data-cancel]", box).forEach((b) => (b.onclick = closeSheet));
+  const go = $("[data-go]", box);
+  if (go) go.onclick = () => busy(go, async () => {
+    await call("POST", "/api/admin/themes", { repo: c.repo, commit: c.commit, ref: c.ref, release: c.release });
+    toast(i18n(c.update ? "theme.updated" : "theme.installed", { 0: c.name }));
+    closeSheet();
+    if (c.update && c.id === SyncemTheme.saved()) location.reload();
+    else render();
+  });
 }
 
 function passwordSheet() {

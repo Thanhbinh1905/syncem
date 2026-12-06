@@ -15,6 +15,9 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/Thanhbinh1905/syncem/internal/theme"
 )
 
 //go:embed ui auth.html
@@ -25,17 +28,22 @@ const AssetsPrefix = "/__syncem/"
 
 // Pages renders the HTML pages and serves the UI assets.
 type Pages struct {
+	themes  *theme.Registry
 	assets  fs.FS
 	version string
 	index   []byte
 	manage  []byte
 	handoff []byte
 	auth    *template.Template
+
+	// UserTheme returns the theme of the signed-in user of a request, and
+	// whether someone is signed in. Pages for nobody use the theme cookie.
+	UserTheme func(*http.Request) (string, bool)
 }
 
 // NewPages prepares the embedded templates. The asset URLs carry a content hash,
 // so browsers can cache them forever and still pick up a new release.
-func NewPages() (*Pages, error) {
+func NewPages(themes *theme.Registry) (*Pages, error) {
 	assets, err := fs.Sub(embedded, "ui")
 	if err != nil {
 		return nil, err
@@ -54,7 +62,7 @@ func NewPages() (*Pages, error) {
 		b = bytes.ReplaceAll(b, []byte("__LANG_CATALOG__"), catalogData)
 		return bytes.ReplaceAll(b, []byte("__PATH_PREFIX__"), []byte("/")), nil
 	}
-	p := &Pages{assets: assets, version: version}
+	p := &Pages{themes: themes, assets: assets, version: version}
 	if p.index, err = page("index.html"); err != nil {
 		return nil, err
 	}
@@ -86,31 +94,70 @@ func NewPages() (*Pages, error) {
 
 // Index writes the file browser page with data embedded as base64 JSON.
 func (p *Pages) Index(w http.ResponseWriter, r *http.Request, status int, data any) error {
-	return writeData(w, r, status, p.index, "__INDEX_DATA__", data)
+	return p.writeData(w, r, status, p.index, "__INDEX_DATA__", data)
 }
 
 // Manage writes the account and administration page.
 func (p *Pages) Manage(w http.ResponseWriter, r *http.Request, status int, data any) error {
-	return writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
+	return p.writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
 }
 
 // Handoff writes the page that receives a login from another node.
 func (p *Pages) Handoff(w http.ResponseWriter, r *http.Request) error {
+	out := withTheme(p.handoff, p.Theme(w, r))
 	writeHTML(w, http.StatusOK)
-	_, err := w.Write(withLanguage(p.handoff, LanguageFromRequest(r)))
+	_, err := w.Write(withLanguage(out, LanguageFromRequest(r)))
 	return err
 }
 
-func writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, marker string, data any) error {
+func (p *Pages) writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, marker string, data any) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	out := bytes.Replace(page, []byte(marker), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
+	out = withTheme(out, p.Theme(w, r))
 	out = withLanguage(out, LanguageFromRequest(r))
 	writeHTML(w, status)
 	_, err = w.Write(out)
 	return err
+}
+
+// ThemeCookie remembers the last theme on this browser, for the pages shown
+// before anyone signs in.
+const ThemeCookie = "syncem_theme"
+
+// Theme picks the theme of a request: the signed-in user's, else the cookie's,
+// else the default. A signed-in page brings the cookie up to date.
+func (p *Pages) Theme(w http.ResponseWriter, r *http.Request) *theme.Theme {
+	id, signedIn := "", false
+	if p.UserTheme != nil {
+		id, signedIn = p.UserTheme(r)
+	}
+	cookie, _ := r.Cookie(ThemeCookie)
+	if !signedIn && cookie != nil {
+		id = cookie.Value
+	}
+	t := p.themes.Resolve(id)
+	if signedIn && (cookie == nil || cookie.Value != t.ID) {
+		SetThemeCookie(w, r, t.ID)
+	}
+	return t
+}
+
+// SetThemeCookie stores a theme ID in the browser for a year.
+func SetThemeCookie(w http.ResponseWriter, r *http.Request, id string) {
+	http.SetCookie(w, &http.Cookie{Name: ThemeCookie, Value: id, Path: "/", MaxAge: int((365 * 24 * time.Hour).Seconds()),
+		SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil})
+}
+
+func withTheme(page []byte, t *theme.Theme) []byte {
+	return []byte(strings.NewReplacer(
+		"__THEME_ID__", template.HTMLEscapeString(t.ID),
+		"__THEME_CSS__", t.URL(theme.StylesheetFile),
+		"__THEME_COLOR__", t.Manifest.ThemeColor,
+		"__THEME_SCHEME__", t.Manifest.ColorScheme,
+	).Replace(string(page)))
 }
 
 // AuthView is what the login, setup, invite and notice pages show.
@@ -168,7 +215,7 @@ func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthV
 		return err
 	}
 	buf = *bytes.NewBuffer(bytes.ReplaceAll(buf.Bytes(), []byte("__LANG_CATALOG__"), catalogData))
-	buf = *bytes.NewBuffer(localizeHTML(buf.Bytes(), v.Lang))
+	buf = *bytes.NewBuffer(localizeHTML(withTheme(buf.Bytes(), p.Theme(w, r)), v.Lang))
 	writeHTML(w, status)
 	_, err := buf.WriteTo(w)
 	return err
@@ -200,7 +247,7 @@ func (p *Pages) Assets() http.Handler {
 }
 
 func withLanguage(page []byte, lang string) []byte {
-	page = bytes.Replace(page, []byte(`<html lang="vi">`), []byte(`<html lang="`+lang+`">`), 1)
+	page = bytes.Replace(page, []byte(`<html lang="vi"`), []byte(`<html lang="`+lang+`"`), 1)
 	return localizeHTML(page, lang)
 }
 
@@ -212,7 +259,14 @@ func localizeHTML(page []byte, lang string) []byte {
 	return page
 }
 
+// PageCSP keeps every page, and the theme it wears, to this origin: styles,
+// fonts and images come from syncem itself. Pages measure other nodes'
+// addresses, so connections may go anywhere.
+const PageCSP = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
+	"connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
 func writeHTML(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Security-Policy", PageCSP)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)

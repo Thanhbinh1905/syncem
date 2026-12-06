@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "Arcade",
+  "author": "built-in",
+  "version": "1.0.0",
+  "description": "A dark 8-bit game screen: PICO-8 colors, inventory rows, scanlines and chalk doodles.",
+  "color_scheme": "dark",
+  "theme_color": "#0e1530",
+  "icons": {
+    "logo": "icons/kind-logo.svg",
+    "dir": "icons/kind-dir.svg",
+    "img": "icons/kind-img.svg",
+    "vid": "icons/kind-vid.svg",
+    "aud": "icons/kind-aud.svg",
+    "zip": "icons/kind-zip.svg",
+    "doc": "icons/kind-doc.svg",
+    "file": "icons/kind-file.svg"
+  }
+}

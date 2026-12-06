@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "Starter",
+  "author": "your-github-name",
+  "version": "0.1.0",
+  "description": "A clean starting point: change the tokens, then restyle what you like.",
+  "color_scheme": "light",
+  "theme_color": "#f4f6f5",
+  "icons": {
+    "logo": "icons/logo.svg",
+    "dir": "icons/dir.svg"
+  }
+}

@@ -37,6 +37,7 @@ type User struct {
 	Name   string `json:"name"`
 	Role   Role   `json:"role"`
 	Locked bool   `json:"locked,omitempty"`
+	Theme  string `json:"theme,omitempty"` // theme ID; empty for the default
 }
 
 // Grant gives one user access to one folder of one node. Path is root-relative,
@@ -74,6 +75,12 @@ type Node struct {
 	LastSeen int64  `json:"last_seen,omitempty"` // Unix seconds, as the control saw it
 }
 
+// Theme is a theme installed on the control, which every node serves.
+type Theme struct {
+	ID   string `json:"id"`
+	Hash string `json:"hash"`
+}
+
 // Policy is one published version of the cluster state.
 type Policy struct {
 	Version     int64             `json:"version"`
@@ -84,6 +91,7 @@ type Policy struct {
 	Sessions    []Session         `json:"sessions"`
 	Grants      []Grant           `json:"grants"`
 	Nodes       []Node            `json:"nodes"`
+	Themes      []Theme           `json:"themes,omitempty"`
 
 	users    map[string]User
 	sessions map[string]Session

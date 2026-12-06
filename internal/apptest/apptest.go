@@ -37,6 +37,7 @@ type Options struct {
 	NoAdmin bool   // leave the control without accounts, to test the setup page
 	Name    string
 	Legacy  [2]string // SYNCEM_USER and SYNCEM_PASSWORD instead of the default admin
+	GitHub  string    // base URL serving both the GitHub API and archive downloads
 }
 
 // Start runs a node on a loopback port until the test ends.
@@ -45,11 +46,13 @@ func Start(t *testing.T, o Options) *Node {
 	ts := httptest.NewUnstartedServer(nil)
 	n := &Node{URL: "http://" + ts.Listener.Addr().String(), Root: t.TempDir(), StateDir: t.TempDir()}
 	cfg := config.Server{
-		Addr:      ts.Listener.Addr().String(),
-		Root:      n.Root,
-		StateDir:  n.StateDir,
-		Join:      o.Join,
-		Advertise: []string{n.URL},
+		Addr:           ts.Listener.Addr().String(),
+		Root:           n.Root,
+		StateDir:       n.StateDir,
+		Join:           o.Join,
+		Advertise:      []string{n.URL},
+		GitHubAPI:      o.GitHub,
+		GitHubCodeload: o.GitHub,
 	}
 	switch {
 	case o.Legacy != [2]string{}:

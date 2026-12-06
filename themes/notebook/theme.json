@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "name": "Notebook",
+  "author": "built-in",
+  "version": "1.0.0",
+  "description": "Hand-drawn sketches on lined paper, with marker highlights and taped notes.",
+  "color_scheme": "light",
+  "theme_color": "#fbf8ef"
+}

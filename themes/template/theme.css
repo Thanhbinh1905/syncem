@@ -1,0 +1,87 @@
+/* Starter: a clean theme to copy. Every token is set here; the guide
+   (README.md) lists what each one paints and every class you may restyle. */
+
+/* Fonts must ship with the theme. Put the files in fonts/ and declare them:
+@font-face {
+  font-family: "My Font";
+  src: url(fonts/my-font.woff2) format("woff2");
+  font-display: swap;
+}
+*/
+
+:root {
+  color-scheme: light;
+
+  /* Page and surfaces */
+  --bg: #f4f6f5;
+  --bg-image: none;
+  --surface: #ffffff;
+
+  /* Text */
+  --text: #1c2421;
+  --text-2: #46524d;
+  --text-3: #5d6964;
+
+  /* Lines and frames */
+  --line: #1c2421;
+  --line-soft: #d9e0dd;
+  --shade: 28 36 33;
+  --shadow: 0 1px 2px rgb(28 36 33 / .08), 0 4px 12px rgb(28 36 33 / .06);
+
+  /* Brand and states */
+  --accent: #0f7b62;
+  --accent-hover: #0b6551;
+  --accent-2: #13a17f;
+  --on-accent: #ffffff;
+  --hover: #e6f3ef;
+  --tint: #e3efeb;
+  --tint-2: #9fd3c3;
+  --info: #1f7ae0;
+  --link: #1767c2;
+  --marker: #bdebdc;
+  --note: #fff6cc;
+  --ok: #1f9a5a;
+  --ok-text: #157a46;
+  --danger: #c0352b;
+  --danger-hover: #a12a22;
+
+  /* Type */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Shapes */
+  --r1: 14px;
+  --r2: 14px;
+  --r3: 10px;
+  --r4: 10px;
+  --tilt: 0;
+  --tape: transparent;
+  --lines: none;
+  --gutter: 0px;
+  --gutter-wide: 0px;
+}
+
+/* Restyle components on top of the tokens. Your rules win over syncem's
+   own, so set every state you change: here, buttons lose their hard shadow. */
+.card, .btn, .chip, .search, .tile, .sheet { border-width: 1px; border-color: var(--line-soft); }
+.btn, .btn.small { box-shadow: var(--shadow); }
+.btn:active { transform: translateY(1px); box-shadow: none; }
+.btn.primary { border-color: var(--accent); animation: none; }
+.tab { border-width: 1px; border-color: var(--line-soft); }
+.files { padding: 4px 0; }
+.row + .row { border-top: 1px solid var(--line-soft); }
+.thumb { border: 0; }
+
+/* An icon drawn in the text color: the SVG is a mask, any fill works. */
+[data-icon="upload"] {
+  background: currentColor;
+  -webkit-mask: url(icons/upload.svg) center / contain no-repeat;
+  mask: url(icons/upload.svg) center / contain no-repeat;
+}
+[data-icon="upload"] > * { display: none; }
+
+/* Sign-in pages share the classes .card, .field, .line, .go and .doodle. */
+[data-page=auth] .card, [data-page=handoff] .card { border-width: 1px; border-color: var(--line-soft); box-shadow: var(--shadow); }
+.go { border: 0; box-shadow: var(--shadow); }
+.go:active { transform: translateY(1px); box-shadow: none; }
+.doodle { display: none; }

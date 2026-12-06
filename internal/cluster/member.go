@@ -229,6 +229,30 @@ func (m *Member) Beat(ctx context.Context) {
 	}
 }
 
+// FetchTheme downloads an installed theme's archive from the control.
+func (m *Member) FetchTheme(ctx context.Context, hash string) (io.ReadCloser, error) {
+	err := errors.New("no control address")
+	for _, base := range m.ControlURLs() {
+		req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/cluster/themes/"+hash, nil)
+		if rerr != nil {
+			err = rerr
+			continue
+		}
+		m.authorize(req)
+		resp, rerr := m.client.Do(req)
+		if rerr != nil {
+			err = rerr
+			continue
+		}
+		if resp.StatusCode == http.StatusOK {
+			return resp.Body, nil
+		}
+		resp.Body.Close()
+		err = fmt.Errorf("control answered %s", resp.Status)
+	}
+	return nil, err
+}
+
 // EndSession asks the control to end the session of a token, when a user logs
 // out here. Passing the token proves the node holds that session.
 func (m *Member) EndSession(ctx context.Context, tok string) error {

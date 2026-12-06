@@ -27,6 +27,7 @@ type state struct {
 	Invites   []inviteRec    `json:"invites"`
 	Nodes     []nodeRec      `json:"nodes"`
 	JoinCodes []joinRec      `json:"join_codes"`
+	Themes    []ThemeRec     `json:"themes,omitempty"`
 }
 
 type userRec struct {
@@ -36,6 +37,7 @@ type userRec struct {
 	Hash    string      `json:"hash"`
 	Locked  bool        `json:"locked,omitempty"`
 	Created int64       `json:"created"`
+	Theme   string      `json:"theme,omitempty"`
 }
 
 type sessionRec struct {

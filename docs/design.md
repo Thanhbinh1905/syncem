@@ -77,12 +77,21 @@ A node can be reached through these paths, configured on its Access page:
 | --- | --- | --- |
 | Setup | first visit | create the admin, or join an existing cluster |
 | Files | everyone | browse, upload, move, delete; a node switcher and the path badge |
-| Account | everyone | change password, sessions, agent tokens, drive mount address |
+| Account | everyone | change password, sessions, agent tokens, drive mount address, theme |
 | Users | admin | invite, edit grants and quotas, reset passwords, lock, delete, sessions |
 | Machines | admin | nodes with status, join codes, remove a node |
 | Access | admin | this node's name, domain, TLS port, relay pairing and a reachability check |
 
 On a node that is not the control, admin pages open on the control.
+
+### Themes
+
+A theme is CSS, fonts and pictures with a `theme.json` and a `preview.png`; [themes/template/README.md](../themes/template/README.md) is the format. Notebook, Pixel Paper and Arcade are built in. Core styles sit in the CSS layer `syncem` and read design tokens, so a theme's unlayered rules win; markup exposes stable classes, `data-page` and `data-icon` slots.
+
+- An admin installs a theme from a public GitHub repository: the control takes the latest release, else the default branch, downloads that commit's archive, checks it and stores it under its content hash. Updates happen only when an admin confirms one.
+- The policy lists installed themes by ID and hash, and each user's choice. Members fetch missing archives from the control and check them again.
+- Checks refuse scripts, HTML, `@import`, any `url()` outside the theme, unsafe SVG, mislabelled files, links and paths that leave the archive, and size limits. Pages also send a Content-Security-Policy that loads styles, fonts and pictures from the node only; theme files are served with a sandbox policy.
+- The signed-in user's theme wins, then a cookie the browser keeps for sign-in pages, then Notebook.
 
 ## Drive mount
 

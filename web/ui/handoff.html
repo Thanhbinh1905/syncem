@@ -1,16 +1,18 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="__THEME_ID__">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fbf8ef">
+  <meta name="theme-color" content="__THEME_COLOR__">
+  <meta name="color-scheme" content="__THEME_SCHEME__">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="__ASSETS_PREFIX__icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="__ASSETS_PREFIX__fonts/fonts.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__tokens.css">
   <link rel="stylesheet" href="__ASSETS_PREFIX__auth.css">
+  <link rel="stylesheet" href="__THEME_CSS__" id="theme-css">
   <title>__MSG_ui.323__</title>
 </head>
-<body>
+<body data-page="handoff">
   <button class="lang-switch auth-lang" type="button" aria-label="__MSG_lang.switch__" data-lang-switch>EN</button>
   <main class="card">
     <p class="notice-text" id="msg"><span class="spinner" aria-hidden="true"></span>__MSG_ui.321__</p>

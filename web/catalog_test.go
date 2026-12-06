@@ -25,7 +25,7 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js", "auth.html", "ui/index.html", "ui/manage.html", "ui/handoff.html", "../internal/auth/handler.go", "../internal/manage/handler.go", "../internal/server/server.go", "../internal/transport/transport.go"} {
+	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/theme.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js", "auth.html", "ui/index.html", "ui/manage.html", "ui/handoff.html", "../internal/auth/handler.go", "../internal/manage/handler.go", "../internal/manage/themes.go", "../internal/server/server.go", "../internal/transport/transport.go"} {
 		var source []byte
 		var err error
 		if filepath.Ext(path) == ".go" {
