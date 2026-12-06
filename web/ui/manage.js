@@ -36,7 +36,7 @@ const ICON = {
   trash: '<path d="M5 7c4.7-.3 9.3-.3 14 0M9.4 6.8c0-1 .2-2 .5-2.8 1.4-.2 2.8-.2 4.2 0 .3.8.5 1.8.5 2.8M6.7 7.3c.3 4.2.6 8.4 1.1 12.6 2.8.3 5.6.3 8.4 0 .5-4.2.8-8.4 1.1-12.6"/>',
   chev: '<path d="M6.3 9.4c2.1 1.8 3.9 3.6 5.8 5.5 1.9-2 3.8-3.8 5.8-5.6"/>',
 };
-const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ""} aria-hidden="true">${ICON[name]}</svg>`;
+const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ""} data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const TABS = [

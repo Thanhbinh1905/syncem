@@ -259,7 +259,14 @@ func localizeHTML(page []byte, lang string) []byte {
 	return page
 }
 
+// PageCSP keeps every page, and the theme it wears, to this origin: styles,
+// fonts and images come from syncem itself. Pages measure other nodes'
+// addresses, so connections may go anywhere.
+const PageCSP = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
+	"connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
 func writeHTML(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Security-Policy", PageCSP)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)

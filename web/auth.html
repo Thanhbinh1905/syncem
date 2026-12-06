@@ -17,13 +17,13 @@
   <title>{{.PageTitle}} · syncem</title>
 </head>
 <body data-page="auth">
-  <svg class="doodle plane" viewBox="0 0 64 48" aria-hidden="true"><path d="M3 22 60 4 44 44 30 30zM30 30l30-26M30 30l-2 14 8-8"/></svg>
-  <svg class="doodle trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>
+  <svg class="doodle plane" data-icon="plane" viewBox="0 0 64 48" aria-hidden="true"><path d="M3 22 60 4 44 44 30 30zM30 30l30-26M30 30l-2 14 8-8"/></svg>
+  <svg class="doodle trail" data-icon="trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>
 
   <main class="card{{if .Error}} shake{{end}}">
     <button class="lang-switch auth-lang" type="button" aria-label="__MSG_lang.switch__" data-lang-switch>EN</button>
     <div class="brand">
-      <svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 6.5c7-1.2 15-1 22 .3.8 6 .6 12-.4 17.6-7 1-14 .9-21-.2-1-6-1.1-12-.6-17.7z" fill="#fbe9a6"/><path class="scribble" d="M8 12.5h12.5l-3.6-3.4M22 18H9.5l3.6 3.3"/></svg>
+      <svg data-icon="logo" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 6.5c7-1.2 15-1 22 .3.8 6 .6 12-.4 17.6-7 1-14 .9-21-.2-1-6-1.1-12-.6-17.7z" fill="#fbe9a6"/><path class="scribble" d="M8 12.5h12.5l-3.6-3.4M22 18H9.5l3.6 3.3"/></svg>
       <div class="name">
         <h1>syncem</h1>
         <svg class="underline" viewBox="0 0 124 12" aria-hidden="true"><path class="scribble" d="M2 7c22-5 50-6 80-2 14 2 26 2 40-1"/></svg>
@@ -43,7 +43,7 @@
       {{template "password" dict "Name" "password" "Label" (.T "auth.password") "Auto" "current-password" "Focus" .User}}
       <label class="check">
         <input type="checkbox" name="remember" value="1" {{if .Remember}}checked{{end}}>
-        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4.5 5.2c6-.6 12.2-.5 18.4.2.5 6 .4 12-.3 18-6 .6-12 .6-18-.1-.6-6-.6-12.1-.1-18.1z"/><path class="tick" d="M8 14.5l4.4 4.8L25 4"/></svg>
+        <svg data-icon="check" viewBox="0 0 28 28" aria-hidden="true"><path d="M4.5 5.2c6-.6 12.2-.5 18.4.2.5 6 .4 12-.3 18-6 .6-12 .6-18-.1-.6-6-.6-12.1-.1-18.1z"/><path class="tick" d="M8 14.5l4.4 4.8L25 4"/></svg>
         {{.T "auth.remember"}}
       </label>
       {{template "go" (.T "auth.submit.login")}}
@@ -121,7 +121,7 @@
         <span class="line">
           <input name="{{.Name}}" type="password" class="pw" aria-label="{{.Label}}" autocomplete="{{.Auto}}" required {{if .Focus}}autofocus{{end}}>
           <button type="button" class="eye" aria-label="__MSG_auth.showPassword__" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.4 12.2C5 7.6 8.3 5.5 12 5.4s7.2 2.2 9.6 6.6c-2.5 4.6-5.8 6.7-9.6 6.7S5 16.6 2.4 12.2z"/><path d="M12.1 9.2c1.6 0 2.9 1.3 2.8 2.9 0 1.6-1.4 2.8-3 2.8-1.5-.1-2.7-1.3-2.7-2.9.1-1.5 1.3-2.8 2.9-2.8z"/><path class="slash" d="M4 3.6 20.3 20.4"/></svg>
+            <svg data-icon="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.4 12.2C5 7.6 8.3 5.5 12 5.4s7.2 2.2 9.6 6.6c-2.5 4.6-5.8 6.7-9.6 6.7S5 16.6 2.4 12.2z"/><path d="M12.1 9.2c1.6 0 2.9 1.3 2.8 2.9 0 1.6-1.4 2.8-3 2.8-1.5-.1-2.7-1.3-2.7-2.9.1-1.5 1.3-2.8 2.9-2.8z"/><path class="slash" d="M4 3.6 20.3 20.4"/></svg>
           </button>
         </span>
       </label>
@@ -130,6 +130,6 @@
 {{define "go"}}
       <button class="go" type="submit">
         {{.}}
-        <svg viewBox="0 0 28 20" aria-hidden="true"><path d="M2 10.4c7.6-.6 15.2-.6 22.6.1M17.6 3.2l7 7.2-7.2 6.6"/></svg>
+        <svg data-icon="go" viewBox="0 0 28 20" aria-hidden="true"><path d="M2 10.4c7.6-.6 15.2-.6 22.6.1M17.6 3.2l7 7.2-7.2 6.6"/></svg>
       </button>
 {{end}}
