@@ -1,0 +1,43 @@
+/* The design tokens every page reads, with plain defaults. A theme sets them
+   in its theme.css; themes/template/README.md documents each one. Core styles
+   live in the "syncem" cascade layer, so any theme rule wins over them. */
+@layer syncem {
+  :root {
+    --bg: #f7f7f5;
+    --bg-image: none;
+    --surface: #ffffff;
+    --text: #22252c;
+    --text-2: #4d5360;
+    --text-3: #5f6573;
+    --line: #22252c;
+    --line-soft: #d4d6db;
+    --accent: #c4352a;
+    --accent-hover: #a92c22;
+    --accent-2: #e2483d;
+    --on-accent: #ffffff;
+    --hover: #f2ecd2;
+    --tint: #e6edf6;
+    --tint-2: #a9c6e8;
+    --info: #2f7de1;
+    --link: #2167c4;
+    --marker: #ffe14d;
+    --note: #fff3a8;
+    --ok: #2e9a4b;
+    --ok-text: #1f7a38;
+    --danger: #b52c22;
+    --danger-hover: #96241c;
+    --shade: 0 0 0;
+    --shadow: 0 2px 6px rgb(var(--shade) / .12);
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --r1: 12px;
+    --r2: 12px;
+    --r3: 8px;
+    --r4: 8px;
+    --tilt: 0;
+    --tape: transparent;
+    --lines: none;
+    --gutter: 0px;
+    --gutter-wide: 0px;
+  }
+}

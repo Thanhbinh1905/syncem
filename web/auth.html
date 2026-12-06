@@ -1,21 +1,22 @@
 <!DOCTYPE html>
-<html lang="{{.Lang}}">
+<html lang="{{.Lang}}" data-theme="__THEME_ID__">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fbf8ef">
+  <meta name="theme-color" content="__THEME_COLOR__">
+  <meta name="color-scheme" content="__THEME_SCHEME__">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="syncem">
   {{if .Refresh}}<meta http-equiv="refresh" content="3;url={{.Refresh}}">{{end}}
   <link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="preload" href="{{asset "fonts/patrick-hand-latin.woff2"}}" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{{asset "fonts/fonts.css"}}">
+  <link rel="stylesheet" href="{{asset "tokens.css"}}">
   <link rel="stylesheet" href="{{asset "auth.css"}}">
+  <link rel="stylesheet" href="__THEME_CSS__" id="theme-css">
   <title>{{.PageTitle}} · syncem</title>
 </head>
-<body>
+<body data-page="auth">
   <svg class="doodle plane" viewBox="0 0 64 48" aria-hidden="true"><path d="M3 22 60 4 44 44 30 30zM30 30l30-26M30 30l-2 14 8-8"/></svg>
   <svg class="doodle trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>
 

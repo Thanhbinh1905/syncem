@@ -37,6 +37,7 @@ type User struct {
 	Name   string `json:"name"`
 	Role   Role   `json:"role"`
 	Locked bool   `json:"locked,omitempty"`
+	Theme  string `json:"theme,omitempty"` // theme ID; empty for the default
 }
 
 // Grant gives one user access to one folder of one node. Path is root-relative,

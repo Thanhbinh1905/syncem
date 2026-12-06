@@ -72,38 +72,66 @@ func TestNewBundleRejects(t *testing.T) {
 		edit func(map[string][]byte)
 		code string
 	}{
-		"no manifest":       {func(f map[string][]byte) { delete(f, "theme.json") }, CodeMissingFile},
-		"no stylesheet":     {func(f map[string][]byte) { delete(f, "theme.css") }, CodeMissingFile},
-		"no preview":        {func(f map[string][]byte) { delete(f, "preview.png") }, CodeMissingFile},
-		"bad json":          {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1,`) }, CodeManifest},
-		"unknown field":     {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "script": "a.js"}`) }, CodeManifest},
-		"future schema":     {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 2, "name": "X"}`) }, CodeSchema},
-		"no name":           {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": " "}`) }, CodeManifest},
-		"long name":         {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "` + strings.Repeat("x", 41) + `"}`) }, CodeManifest},
-		"bad color":         {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "theme_color": "red"}`) }, CodeManifest},
-		"bad scheme":        {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "color_scheme": "blue"}`) }, CodeManifest},
-		"javascript":        {func(f map[string][]byte) { f["js/app.js"] = []byte("alert(1)") }, CodeScript},
-		"module":            {func(f map[string][]byte) { f["x.MJS"] = []byte("alert(1)") }, CodeScript},
-		"html":              {func(f map[string][]byte) { f["demo.html"] = []byte("<script>alert(1)</script>") }, CodeScript},
-		"svg script":        {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><script>alert(1)</script></svg>`) }, CodeSVG},
-		"svg handler":       {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg onload="alert(1)"></svg>`) }, CodeSVG},
-		"svg foreign":       {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><foreignObject><p>x</p></foreignObject></svg>`) }, CodeSVG},
-		"svg external":      {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><image href="https://evil.example/x.png"/></svg>`) }, CodeSVG},
-		"svg js href":       {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><a xlink:href="javascript:alert(1)"><path/></a></svg>`) }, CodeSVG},
-		"svg entity":        {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>`) }, CodeSVG},
-		"svg style import":  {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><style>@import url(https://evil.example/x.css);</style></svg>`) }, CodeSVG},
-		"svg style url":     {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><path style="fill:url(https://evil.example/#a)"/></svg>`) }, CodeSVG},
-		"not svg":           {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<html><body>x</body></html>`) }, CodeSVG},
-		"fake png":          {func(f map[string][]byte) { f["preview.png"] = []byte("<script>alert(1)</script>") }, CodeImage},
-		"fake font":         {func(f map[string][]byte) { f["fonts/t.woff2"] = []byte("<script>alert(1)</script>") }, CodeFileType},
-		"unknown icon slot": {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dri": "icons/dir.svg"}}`) }, CodeIcon},
-		"icon missing":      {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dir": "icons/none.svg"}}`) }, CodeMissingFile},
-		"icon not image":    {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dir": "fonts/t.woff2"}}`) }, CodeIcon},
-		"icon outside":      {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dir": "../x.svg"}}`) }, CodePath},
-		"css external":      {func(f map[string][]byte) { f["theme.css"] = []byte(`a { background: url(https://evil.example/x.png) }`) }, CodeCSSExternalURL},
-		"css import":        {func(f map[string][]byte) { f["theme.css"] = []byte(`@import "fonts/t.woff2";`) }, CodeCSSImport},
-		"odd path":          {func(f map[string][]byte) { f["fonts/a b.woff2"] = woff2Bytes }, CodePath},
-		"big file":          {func(f map[string][]byte) { f["preview.png"] = append(pngBytes, make([]byte, MaxFileSize)...) }, CodeTooLarge},
+		"no manifest":   {func(f map[string][]byte) { delete(f, "theme.json") }, CodeMissingFile},
+		"no stylesheet": {func(f map[string][]byte) { delete(f, "theme.css") }, CodeMissingFile},
+		"no preview":    {func(f map[string][]byte) { delete(f, "preview.png") }, CodeMissingFile},
+		"bad json":      {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1,`) }, CodeManifest},
+		"unknown field": {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": "X", "script": "a.js"}`) }, CodeManifest},
+		"future schema": {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 2, "name": "X"}`) }, CodeSchema},
+		"no name":       {func(f map[string][]byte) { f["theme.json"] = []byte(`{"schema": 1, "name": " "}`) }, CodeManifest},
+		"long name": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "` + strings.Repeat("x", 41) + `"}`)
+		}, CodeManifest},
+		"bad color": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "X", "theme_color": "red"}`)
+		}, CodeManifest},
+		"bad scheme": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "X", "color_scheme": "blue"}`)
+		}, CodeManifest},
+		"javascript":  {func(f map[string][]byte) { f["js/app.js"] = []byte("alert(1)") }, CodeScript},
+		"module":      {func(f map[string][]byte) { f["x.MJS"] = []byte("alert(1)") }, CodeScript},
+		"html":        {func(f map[string][]byte) { f["demo.html"] = []byte("<script>alert(1)</script>") }, CodeScript},
+		"svg script":  {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg><script>alert(1)</script></svg>`) }, CodeSVG},
+		"svg handler": {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<svg onload="alert(1)"></svg>`) }, CodeSVG},
+		"svg foreign": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><foreignObject><p>x</p></foreignObject></svg>`)
+		}, CodeSVG},
+		"svg external": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><image href="https://evil.example/x.png"/></svg>`)
+		}, CodeSVG},
+		"svg js href": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><a xlink:href="javascript:alert(1)"><path/></a></svg>`)
+		}, CodeSVG},
+		"svg entity": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>`)
+		}, CodeSVG},
+		"svg style import": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><style>@import url(https://evil.example/x.css);</style></svg>`)
+		}, CodeSVG},
+		"svg style url": {func(f map[string][]byte) {
+			f["icons/dir.svg"] = []byte(`<svg><path style="fill:url(https://evil.example/#a)"/></svg>`)
+		}, CodeSVG},
+		"not svg":   {func(f map[string][]byte) { f["icons/dir.svg"] = []byte(`<html><body>x</body></html>`) }, CodeSVG},
+		"fake png":  {func(f map[string][]byte) { f["preview.png"] = []byte("<script>alert(1)</script>") }, CodeImage},
+		"fake font": {func(f map[string][]byte) { f["fonts/t.woff2"] = []byte("<script>alert(1)</script>") }, CodeFileType},
+		"unknown icon slot": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dri": "icons/dir.svg"}}`)
+		}, CodeIcon},
+		"icon missing": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dir": "icons/none.svg"}}`)
+		}, CodeMissingFile},
+		"icon not image": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dir": "fonts/t.woff2"}}`)
+		}, CodeIcon},
+		"icon outside": {func(f map[string][]byte) {
+			f["theme.json"] = []byte(`{"schema": 1, "name": "X", "icons": {"dir": "../x.svg"}}`)
+		}, CodePath},
+		"css external": {func(f map[string][]byte) {
+			f["theme.css"] = []byte(`a { background: url(https://evil.example/x.png) }`)
+		}, CodeCSSExternalURL},
+		"css import": {func(f map[string][]byte) { f["theme.css"] = []byte(`@import "fonts/t.woff2";`) }, CodeCSSImport},
+		"odd path":   {func(f map[string][]byte) { f["fonts/a b.woff2"] = woff2Bytes }, CodePath},
+		"big file":   {func(f map[string][]byte) { f["preview.png"] = append(pngBytes, make([]byte, MaxFileSize)...) }, CodeTooLarge},
 		"big total": {func(f map[string][]byte) {
 			for i := range 5 {
 				f["img/"+string(rune('a'+i))+".png"] = append(pngBytes, make([]byte, MaxFileSize-100)...)

@@ -23,7 +23,9 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/node"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
 	"github.com/Thanhbinh1905/syncem/internal/server"
+	"github.com/Thanhbinh1905/syncem/internal/theme"
 	"github.com/Thanhbinh1905/syncem/internal/transport"
+	"github.com/Thanhbinh1905/syncem/themes"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 
@@ -87,9 +89,23 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	if err != nil {
 		return nil, err
 	}
-	pages, err := web.NewPages()
+	builtins, err := themes.Builtins()
 	if err != nil {
 		return nil, err
+	}
+	reg, err := theme.NewRegistry(state("themes"), builtins)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := web.NewPages(reg)
+	if err != nil {
+		return nil, err
+	}
+	pages.UserTheme = func(r *http.Request) (string, bool) {
+		if p := auth.PrincipalFrom(r.Context()); p != nil {
+			return p.User.Theme, true
+		}
+		return "", false
 	}
 	_, port, err := net.SplitHostPort(cfg.Addr)
 	if err != nil {
@@ -210,6 +226,7 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 		Files:  fh,
 		DAV:    dav.NewHandler(fsvc, log),
 		Pages:  pages,
+		Themes: reg.Handler(),
 	}, cfg.AllowHTTP)
 	a.Router = router
 	rt.Start(ctx)

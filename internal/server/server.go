@@ -14,6 +14,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/files"
 	"github.com/Thanhbinh1905/syncem/internal/manage"
+	"github.com/Thanhbinh1905/syncem/internal/theme"
 	"github.com/Thanhbinh1905/syncem/internal/transport"
 	"github.com/Thanhbinh1905/syncem/web"
 )
@@ -25,6 +26,7 @@ type Deps struct {
 	Files  *files.Handler
 	DAV    http.Handler
 	Pages  *web.Pages
+	Themes http.Handler // serves theme.Prefix
 }
 
 // New builds the router. allowHTTP accepts plain HTTP from any address.
@@ -37,6 +39,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle(web.AssetsPrefix, assets)
+	mux.Handle("GET "+theme.Prefix, d.Themes)
 	mux.Handle("GET /apple-touch-icon.png", assets)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })

@@ -111,7 +111,9 @@ func (r *Registry) List() []*Theme {
 		inst = append(inst, t)
 	}
 	r.mu.RUnlock()
-	slices.SortFunc(inst, func(a, b *Theme) int { return strings.Compare(strings.ToLower(a.Manifest.Name), strings.ToLower(b.Manifest.Name)) })
+	slices.SortFunc(inst, func(a, b *Theme) int {
+		return strings.Compare(strings.ToLower(a.Manifest.Name), strings.ToLower(b.Manifest.Name))
+	})
 	return append(slices.Clone(r.builtins), inst...)
 }
 
