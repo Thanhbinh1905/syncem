@@ -7,6 +7,7 @@
   const link = document.getElementById("theme-css");
   const saved = { id: document.documentElement.dataset.theme, css: link.getAttribute("href"), color: meta("theme-color"), scheme: meta("color-scheme") };
   let bar = null;
+  let worn = 0;
 
   function meta(name) {
     return document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") || "";
@@ -16,8 +17,12 @@
   }
 
   // wear swaps the stylesheet once the new one has loaded, so the page never
-  // shows unstyled.
+  // shows unstyled. Only the latest call swaps; an older load drops its link.
   function wear(t) {
+    const call = ++worn;
+    document.documentElement.dataset.theme = t.id;
+    setMeta("theme-color", t.color);
+    setMeta("color-scheme", t.scheme);
     return new Promise((resolve) => {
       const current = document.getElementById("theme-css");
       if (current.getAttribute("href") === t.css) return resolve();
@@ -25,14 +30,15 @@
       next.rel = "stylesheet";
       next.href = t.css;
       next.onload = next.onerror = () => {
-        current.remove();
-        next.id = "theme-css";
+        if (call === worn) {
+          document.getElementById("theme-css").remove();
+          next.id = "theme-css";
+        } else {
+          next.remove();
+        }
         resolve();
       };
       current.after(next);
-      document.documentElement.dataset.theme = t.id;
-      setMeta("theme-color", t.color);
-      setMeta("color-scheme", t.scheme);
     });
   }
 
