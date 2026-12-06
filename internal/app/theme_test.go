@@ -143,7 +143,7 @@ func TestThemeInstallChooseAndSync(t *testing.T) {
 	// Inspect shows the repository and the preview, then install stores the theme.
 	var cand struct {
 		ID, Name, Commit, Hash string
-		Preview                string `json:"preview_image"`
+		Preview                string              `json:"preview_image"`
 		RepoInfo               struct{ Stars int } `json:"repo_info"`
 	}
 	res, body := send(t, c, req{method: "POST", url: pc.URL + "/api/admin/themes/inspect", body: `{"repo": "https://github.com/octo/paper"}`, hdr: api})

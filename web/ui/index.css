@@ -372,6 +372,24 @@ select.chip:hover { background-color: var(--hover); }
 }
 .toast.error { background: #ffd6d1; color: #8e1f17; }
 
+/* Theme preview: a card that stays while a theme is tried on */
+.preview-bar {
+  position: fixed; z-index: 60; left: 50%; bottom: calc(12px + var(--safe-b));
+  width: min(560px, calc(100% - 24px)); box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  padding: 10px 12px 10px 16px;
+  background: var(--surface); color: var(--text);
+  border: 2px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  animation: up .22s ease-out;
+}
+body[data-page=files] .preview-bar { bottom: calc(86px + var(--safe-b)); }
+.preview-text { flex: 1 1 auto; min-width: 0; font-size: 19px; overflow-wrap: anywhere; }
+.preview-away { font-size: 17px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.preview-buttons { display: flex; gap: 8px; margin-left: auto; }
+.preview-bar .btn { height: 40px; min-width: 0; padding: 0 14px; font-size: 18px; box-shadow: 2px 2px 0 var(--line); animation: none; }
+body:has(.preview-bar) .toast { bottom: calc(150px + var(--safe-b)); }
+
 @keyframes draw { from { stroke-dashoffset: 320; } to { stroke-dashoffset: 0; } }
 @keyframes wobble { 0%, 100% { rotate:  calc(-.8deg * var(--tilt)); } 50% { rotate:  calc(.8deg * var(--tilt)); } }
 @keyframes pop { from { opacity: 0; translate: 0 8px; } }
