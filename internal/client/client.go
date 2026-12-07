@@ -484,7 +484,10 @@ type NewLink struct {
 // CreateLink makes a public link to a file or folder on this machine.
 func (c *Client) CreateLink(ctx context.Context, spec LinkSpec) (NewLink, error) {
 	var out NewLink
-	return out, c.api(ctx, http.MethodPost, "api/links", spec, &out)
+	if err := c.api(ctx, http.MethodPost, "api/links", spec, &out); err != nil {
+		return NewLink{}, err
+	}
+	return out, nil
 }
 
 // Links lists the user's public links on this machine; all lists everyone's, for an admin.
@@ -496,7 +499,10 @@ func (c *Client) Links(ctx context.Context, all bool) ([]Link, error) {
 	var out struct {
 		Links []Link `json:"links"`
 	}
-	return out.Links, c.api(ctx, http.MethodGet, u, nil, &out)
+	if err := c.api(ctx, http.MethodGet, u, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Links, nil
 }
 
 // RevokeLink deletes a public link.
@@ -526,7 +532,10 @@ func (c *Client) Users(ctx context.Context) ([]User, error) {
 	var out struct {
 		Users []User `json:"users"`
 	}
-	return out.Users, c.api(ctx, http.MethodGet, "api/admin/users", nil, &out)
+	if err := c.api(ctx, http.MethodGet, "api/admin/users", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Users, nil
 }
 
 // SetGrants replaces a user's grants. Admins only, on the control.
