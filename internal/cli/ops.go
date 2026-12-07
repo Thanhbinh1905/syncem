@@ -487,6 +487,7 @@ type nodeResult struct {
 	Name     string        `json:"name"`
 	Self     bool          `json:"self"`
 	Control  bool          `json:"control"`
+	Online   *bool         `json:"online,omitempty"` // whether it reports to the control; known only when logged in to the control
 	Addrs    []client.Addr `json:"addrs"`
 	Best     string        `json:"reachable_at,omitempty"` // the fastest address that answered, "" when offline
 	BestKind string        `json:"reachable_kind,omitempty"`
@@ -507,7 +508,7 @@ func opNodes(ctx context.Context, c *client.Client) (nodesResult, error) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	for i, n := range nodes {
-		out.Nodes[i] = nodeResult{ID: n.ID, Name: n.Name, Self: n.Self, Control: n.Control, Addrs: n.Addrs}
+		out.Nodes[i] = nodeResult{ID: n.ID, Name: n.Name, Self: n.Self, Control: n.Control, Online: n.Online, Addrs: n.Addrs}
 		if out.Nodes[i].Addrs == nil {
 			out.Nodes[i].Addrs = []client.Addr{}
 		}

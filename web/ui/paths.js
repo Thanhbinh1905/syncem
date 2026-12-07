@@ -9,9 +9,11 @@ window.SyncemPaths = (() => {
   const origin = (u) => { try { return new URL(u).origin; } catch { return ""; } };
 
   // probe asks a node's ping endpoint and times the round trip.
-  async function probe(url, timeout = 2500) {
+  async function probe(url, signal, timeout = 2500) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), timeout);
+    const stop = () => ctl.abort();
+    signal?.addEventListener("abort", stop);
+    const timer = setTimeout(stop, timeout);
     const start = performance.now();
     try {
       const r = await fetch(url.replace(/\/$/, "") + "/__syncem/ping", { mode: "cors", cache: "no-store", signal: ctl.signal });
@@ -22,20 +24,78 @@ window.SyncemPaths = (() => {
       return { url, ok: false };
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
   }
 
-  // measure probes every address twice (the first request also opens the
-  // connection) and returns the answers that reached the expected node, fastest first.
-  async function measure(addrs, nodeID) {
-    const once = await Promise.all(addrs.map((a) => probe(a.url)));
-    const live = addrs.filter((a, i) => once[i].ok && (!nodeID || once[i].node === nodeID));
-    const twice = await Promise.all(live.map((a) => probe(a.url)));
-    return live
-      .map((a, i) => ({ ...a, ms: twice[i].ok ? twice[i].ms : Infinity }))
-      .filter((a) => a.ms !== Infinity)
-      .sort((a, b) => a.ms - b.ms);
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+  // check follows one address on its own and reports each change of its state:
+  // "checking", then "unreachable", "wrong" (another node answered) or "ok"
+  // with ms. A failed first request is tried once more; an answer is timed
+  // again, since the first request also opened the connection.
+  async function check(addr, nodeID, signal, report) {
+    let r = await probe(addr.url, signal);
+    if (!r.ok && !signal.aborted) {
+      await pause(400);
+      if (!signal.aborted) r = await probe(addr.url, signal);
+    }
+    if (signal.aborted) return;
+    if (!r.ok) return report({ status: "unreachable" });
+    if (nodeID && r.node !== nodeID) return report({ status: "wrong" });
+    report({ status: "ok", ms: r.ms });
+    const again = await probe(addr.url, signal);
+    if (again.ok && again.node === r.node && !signal.aborted) report({ status: "ok", ms: again.ms });
   }
+
+  const ranked = (states) => states.filter((s) => s.status === "ok").sort((a, b) => a.ms - b.ms);
+
+  // watch checks every address independently. onChange(states) runs whenever
+  // one of them changes; first resolves with the first address that answers as
+  // nodeID ("" accepts any node), or null; done resolves with the answers,
+  // fastest first, once every address has settled.
+  function watch(addrs, nodeID, onChange) {
+    const ctl = new AbortController();
+    const states = addrs.map((a) => ({ ...a, status: "checking", ms: undefined }));
+    let found, settled;
+    const first = new Promise((ok) => (found = ok));
+    const done = new Promise((ok) => (settled = ok));
+    let left = states.length;
+    const finish = () => {
+      if (--left > 0) return;
+      found(null);
+      settled(ranked(states));
+    };
+    states.forEach((s) => {
+      check(s, nodeID, ctl.signal, (change) => {
+        Object.assign(s, change);
+        if (s.status === "ok") found(s);
+        onChange?.(states);
+      }).finally(finish);
+    });
+    if (!states.length) {
+      found(null);
+      settled([]);
+    }
+    return { states, first, done, stop: () => ctl.abort() };
+  }
+
+  // fastest returns the quickest address that has answered so far.
+  const fastest = (states) => ranked(states)[0];
+
+  // says describes an address's state for its status line.
+  function says(state, best) {
+    if (state.status === "ok") return i18n(best ? "paths.fastest" : "paths.ms", { ms: state.ms });
+    if (state.status === "unreachable") return i18n("paths.unreachable");
+    if (state.status === "wrong") return i18n("paths.wrongNode");
+    return i18n("paths.checking");
+  }
+
+  // measure resolves with the addresses that answered as nodeID, fastest first.
+  const measure = (addrs, nodeID) => watch(addrs, nodeID).done;
+
+  // reach resolves with the first address that answers as nodeID, or null.
+  const reach = (addrs, nodeID) => watch(addrs, nodeID).first;
 
   // handoff moves the browser to another origin, keeping the login.
   async function handoff(target, next) {
@@ -57,5 +117,5 @@ window.SyncemPaths = (() => {
 
   const label = (kind) => KIND[kind] || i18n("ui.direct");
 
-  return { probe, measure, handoff, origin, label };
+  return { probe, watch, fastest, says, measure, reach, handoff, origin, label };
 })();

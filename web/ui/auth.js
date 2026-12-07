@@ -29,9 +29,9 @@ if (status) {
   const go = (base) => {
     location.href = base.replace(/\/$/, "") + "/login?to=" + encodeURIComponent(location.origin) + "&next=" + encodeURIComponent(next);
   };
-  SyncemPaths.measure(urls.map((url) => ({ url })), "").then((live) => {
-    if (live.length) {
-      go(live[0].url);
+  SyncemPaths.reach(urls.map((url) => ({ url })), "").then((first) => {
+    if (first) {
+      go(first.url);
       return;
     }
     status.textContent = urls.length

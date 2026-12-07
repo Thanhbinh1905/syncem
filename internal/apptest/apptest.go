@@ -30,6 +30,7 @@ type Node struct {
 	Root     string
 	StateDir string
 	App      *app.App
+	Server   *httptest.Server // close it to make the node unreachable while it still reports in
 }
 
 // Options change how a node starts.
@@ -46,7 +47,7 @@ type Options struct {
 func Start(t *testing.T, o Options) *Node {
 	t.Helper()
 	ts := httptest.NewUnstartedServer(nil)
-	n := &Node{URL: "http://" + ts.Listener.Addr().String(), Root: t.TempDir(), StateDir: t.TempDir()}
+	n := &Node{URL: "http://" + ts.Listener.Addr().String(), Root: t.TempDir(), StateDir: t.TempDir(), Server: ts}
 	cfg := config.Server{
 		Addr:           ts.Listener.Addr().String(),
 		Root:           n.Root,

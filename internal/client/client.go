@@ -170,6 +170,7 @@ type Node struct {
 	Addrs   []Addr `json:"addrs"`
 	Self    bool   `json:"self"`
 	Control bool   `json:"control"`
+	Online  *bool  `json:"online,omitempty"` // sent by the control only
 }
 
 // Nodes lists the machines the user may see, as the server knows them.

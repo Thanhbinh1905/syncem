@@ -8,12 +8,13 @@
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="__ASSETS_PREFIX__icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="__ASSETS_PREFIX__tokens.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__language.css">
   <link rel="stylesheet" href="__ASSETS_PREFIX__auth.css">
   <link rel="stylesheet" href="__THEME_CSS__" id="theme-css">
   <title>__MSG_ui.transferring-syncem__</title>
 </head>
 <body data-page="handoff">
-  <button class="lang-switch auth-lang" type="button" aria-label="__MSG_lang.switch__" data-lang-switch>EN</button>
+  <div class="lang-switch auth-lang" role="group" aria-label="__MSG_lang.switch__" data-lang-switch><button type="button" lang="vi" data-lang="vi">VI</button><button type="button" lang="en" data-lang="en">EN</button></div>
   <main class="card">
     <p class="notice-text" id="msg"><span class="spinner" aria-hidden="true"></span>__MSG_ui.transferring-to-this-device__</p>
   </main>

@@ -33,7 +33,7 @@ A refused request still exits 0, so scripts check `outcome`. Unknown request fie
 | `mkdir` | `path` | `state`: `created` or `exists` |
 | `mv` | `from`, `to` (ending in `/` moves into it), `overwrite` | `from`, `to`, `url` |
 | `url` | `path` | `url`, `type` |
-| `nodes` | | `nodes` with `id`, `name`, `self`, `control`, `addrs`, `reachable_at`, `reachable_kind` |
+| `nodes` | | `nodes` with `id`, `name`, `self`, `control`, `online` (from the control only), `addrs`, `reachable_at`, `reachable_kind` |
 
 ## Machines
 
