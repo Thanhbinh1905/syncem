@@ -266,7 +266,8 @@ async function goControl(tab) {
 /* ---------- tabs ---------- */
 
 function current() {
-  const id = location.hash.slice(1);
+  const hash = location.hash.slice(1);
+  const id = hash === "access-relay" ? "access" : hash;
   const t = TABS.find((x) => x.id === id && allowed(x));
   if (t) return t;
   return TABS.find((x) => allowed(x) && local(x)) || TABS[0];
@@ -1038,6 +1039,7 @@ function joinSheet() {
     <p class="desc">${i18n("ui.the-new-device-connects-to-the-control-device-at-these", { name: esc(D.node_name) })}</p>
     <form>
       ${addrs.map((a) => `<label class="tick"><input type="checkbox" name="url" value="${esc(a.url)}"${isLoopback(a.url) ? "" : " checked"}> ${esc(P.label(a.kind))}: ${esc(a.url)}</label>`).join("")}
+      ${!addrs.some((a) => a.kind === "relay") ? `<p class="hint">${i18n("ui.no-tailscale-devices-can-connect-through-a-relay")} <a class="link-btn" href="#access-relay">${i18n("ui.set-up-a-relay")}</a></p>` : ""}
       <label class="f"><span>${i18n("ui.other-address-if-any", { name: esc(D.node_name) })}</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="hint">${i18n("ui.address-hint-same-network-not-new-device")}</span></label>
       <div class="sheet-buttons">
         <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
@@ -1045,6 +1047,7 @@ function joinSheet() {
       </div>
     </form>`, { wide: true });
   const f = $("form", sheet);
+  $("a[href='#access-relay']", sheet)?.addEventListener("click", closeSheet);
   f.onsubmit = (e) => {
     e.preventDefault();
     const urls = $$("input[name=url]:checked", f).map((i) => i.value);
@@ -1162,7 +1165,7 @@ async function pageAccess(view, pre) {
           </div>
           <div id="domain-state">${L["domain-state"]}</div>
         </div>
-        <div class="sub">
+        <div class="sub" id="access-relay">
           <h3><span class="ico small">${svg("server")}</span><span class="grow">${i18n("ui.relay")}</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
           <p class="hint">${i18n("ui.when")}${esc(s.name)}${i18n("ui.cannot-open-an-internet-port-run")}<code>syncem relay</code>${i18n("ui.on-a-vps-to-get-a-pairing-code-then-point-the-domain-s")}</p>
           <label class="f"><span>${i18n("manage.relay.pairingCode")}</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -1200,6 +1203,13 @@ async function pageAccess(view, pre) {
     });
   };
   bindCopy(view);
+  if (location.hash === "#access-relay") {
+    $('[data-fold="access-advanced"]', view).open = true;
+    setTimeout(() => {
+      const target = $("#access-relay", view);
+      window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - 80);
+    }, 350);
+  }
   const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs, x.status]);
   let last = key(a);
   D.addrs = a.addrs;
