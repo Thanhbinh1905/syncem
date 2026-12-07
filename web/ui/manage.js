@@ -1205,10 +1205,11 @@ async function pageAccess(view, pre) {
   bindCopy(view);
   if (location.hash === "#access-relay") {
     $('[data-fold="access-advanced"]', view).open = true;
-    setTimeout(() => {
+    const scrollRelay = setTimeout(() => {
       const target = $("#access-relay", view);
       window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - 80);
     }, 350);
+    stopTimers.push(() => clearTimeout(scrollRelay));
   }
   const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs, x.status]);
   let last = key(a);
