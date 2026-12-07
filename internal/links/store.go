@@ -28,7 +28,7 @@ var (
 	ErrUnavailable = errors.New("link no longer available")
 )
 
-// States of a link. Missing and Revoked-by-permission links stay dead even if
+// States of a link. Missing and Forbidden links stay dead even if
 // the item or the permission comes back.
 const (
 	Active     = "active"

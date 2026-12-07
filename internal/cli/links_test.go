@@ -15,8 +15,12 @@ import (
 
 func TestCLIPublicLinks(t *testing.T) {
 	n := apptest.Start(t, apptest.Options{Domain: "files.example.test"})
-	os.MkdirAll(filepath.Join(n.Root, "Share"), 0o755)
-	os.WriteFile(filepath.Join(n.Root, "Share", "a.txt"), []byte("hi"), 0o644)
+	if err := os.MkdirAll(filepath.Join(n.Root, "Share"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(n.Root, "Share", "a.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	inv, _, err := n.App.Control.CreateInvite(control.InviteSpec{Name: "kim", Grants: []policy.Grant{{NodeID: n.App.NodeID, Path: "Share", Access: policy.Read}}})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +91,9 @@ func TestCLIPublicLinks(t *testing.T) {
 
 func TestCLIShareWithoutPublicAddress(t *testing.T) {
 	app, dir := newApp(t)
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hi"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	run(app, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin")
 	out, code := run(app, "", "share", "a.txt")
 	if code == 0 || !strings.Contains(out, "relay") || !strings.Contains(out, "#access-relay") {

@@ -142,9 +142,9 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 	}
 	download := r.Method != http.MethodPost && (r.URL.Query().Has("download") || l.Dir && sub != "." && !strings.HasSuffix(r.URL.Path, "/"))
 
-	// A download already counted may resume after the limit is reached; Count decides.
 	st := h.state(l)
-	if st != Active && !(st == UsedUp && download && r.Header.Get("Range") != "") {
+	mayResume := st == UsedUp && download && r.Header.Get("Range") != ""
+	if st != Active && !mayResume {
 		h.gone(w, r)
 		return
 	}
@@ -236,7 +236,7 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request, l Link, secre
 		return
 	}
 	h.throttle.reset(ip)
-	http.SetCookie(w, &http.Cookie{Name: passCookie, Value: h.store.PassCookie(l), Path: strings.TrimSuffix(Prefix+secret, "/"),
+	http.SetCookie(w, &http.Cookie{Name: passCookie, Value: h.store.PassCookie(l), Path: Prefix + secret,
 		MaxAge: int(PassTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(r)})
 	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
 }
@@ -528,7 +528,7 @@ func init() {
 		"zip": "zip rar 7z tar gz tgz bz2 xz zst",
 		"doc": "pdf doc docx xls xlsx ppt pptx txt md csv json odt rtf epub",
 	} {
-		for _, e := range strings.Fields(exts) {
+		for e := range strings.FieldsSeq(exts) {
 			kinds["."+e] = kind
 		}
 	}

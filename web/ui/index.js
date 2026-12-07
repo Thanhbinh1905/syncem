@@ -36,6 +36,8 @@ const ICON = {
   trash: '<path d="M4.2 7.1c5.2-.3 10.4-.3 15.6.1M10.1 11.1c-.1 2-.1 4 .1 6M14 11c.1 2 .1 4 0 6.1M6.1 7.3c.2 4.3.6 8.6 1.1 12.8 3.2.3 6.4.3 9.6 0 .5-4.2.9-8.5 1.1-12.8M9.1 7c-.1-1-.1-1.9 0-2.9 1.9-.2 3.9-.2 5.8.1.1.9.1 1.9 0 2.8"/>',
   open: '<path d="M9.2 5.8c2.1 2 4.1 4.1 6 6.3-2 2-4 4-6.1 5.9"/>',
   close: '<path d="M6.2 6.1c4 3.8 7.8 7.8 11.7 11.8M17.9 6.2C13.9 10 10 14 6.1 17.9"/>',
+  copy: '<path d="M8.2 8.3c3.7-.3 7.4-.3 11.1 0 .3 3.7.3 7.4 0 11.1-3.7.3-7.4.3-11.1 0-.3-3.7-.3-7.4 0-11.1z"/><path d="M15.6 5.2c0-.5 0-1 .1-1.4-3.7-.3-7.4-.3-11.1 0-.3 3.7-.3 7.4 0 11.1l1.4.1"/>',
+  link: '<path d="M10.3 13.7c1.4 1.5 3.4 1.6 4.9.2l3-3c1.4-1.5 1.4-3.5 0-4.9s-3.5-1.4-4.9 0l-1.2 1.2M13.7 10.3c-1.4-1.5-3.4-1.6-4.9-.2l-3 3c-1.4 1.5-1.4 3.5 0 4.9s3.5 1.4 4.9 0l1.2-1.2"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
 
@@ -403,6 +405,7 @@ function openActions(p) {
     if (isPreviewable(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></button>`);
     else items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></a>`);
   }
+  if (p.link) items.push(`<button class="sheet-item" data-act="link">${svg("link")}<span class="hl">${i18n("links.create.action")}</span></button>`);
   if (canMove) items.push(`<button class="sheet-item" data-act="rename">${svg("rename")}<span class="hl">${i18n("ui.rename-move")}</span></button>`);
   if (DATA.allow_delete) items.push(`<button class="sheet-item danger" data-act="delete">${svg("trash")}<span class="hl">${i18n("ui.delete.action")}</span></button>`);
 
@@ -415,11 +418,107 @@ function openActions(p) {
     const act = a.dataset.act;
     if (!act) return setTimeout(closeSheet, 50);
     if (act === "share") return shareFile(p);
+    if (act === "link") return linkSheet(p);
     closeSheet();
     if (act === "view") openViewer(p);
     else if (act === "rename") renamePath(p);
     else if (act === "delete") deletePath(p);
   });
+}
+
+/* ---------- public links ---------- */
+const EXPIRIES = { "1h": "hour", "1d": "day", "7d": "week", "30d": "month", never: "never" };
+
+async function linkSheet(p) {
+  let pub = true;
+  try {
+    pub = (await (await ok(await api("/api/links", { cache: "no-store" }))).json()).public.length > 0;
+  } catch {
+    // Creating reports the same problem if the check could not run.
+  }
+  if (!pub) return noPublicAddress();
+  const sheet = openSheet(`
+    <h3>${i18n("links.create.title")}</h3>
+    <p class="desc">${esc(p.name)}</p>
+    <form class="link-form">
+      <label class="lf"><span>${i18n("links.create.expires")}</span>
+        <select name="expires">${Object.entries(EXPIRIES).map(([e, k]) => `<option value="${e}"${e === "7d" ? " selected" : ""}>${i18n("links.expiry." + k)}</option>`).join("")}</select></label>
+      <label class="lf"><span>${i18n("links.create.limit")}</span>
+        <input name="limit" type="number" min="1" step="1" inputmode="numeric" placeholder="${i18n("links.create.noLimit")}"></label>
+      <label class="lf"><span>${i18n("links.create.password")}</span>
+        <input name="password" type="password" autocomplete="new-password" placeholder="${i18n("links.create.noPassword")}"></label>
+      <div class="sheet-buttons">
+        <button type="button" class="btn ghost" data-cancel>${i18n("ui.cancel.button")}</button>
+        <button type="submit" class="btn primary">${i18n("links.create.submit")}</button>
+      </div>
+    </form>`);
+  const form = $("form", sheet);
+  $("[data-cancel]", sheet).onclick = closeSheet;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $("[type=submit]", form);
+    btn.disabled = true;
+    try {
+      const res = await api("/api/links", {
+        method: "POST",
+        headers: { "X-Syncem": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "/" + [...DIR_SEGS, p.name].join("/"), expires: form.expires.value, limit: +form.limit.value || 0, password: form.password.value }),
+      });
+      if (res.status === 409) return noPublicAddress();
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+      linkReady(p, (await res.json()).url);
+    } catch (err) {
+      btn.disabled = false;
+      toast(i18n("links.create.failed") + err.message, true);
+    }
+  };
+}
+
+function linkReady(p, url) {
+  const sheet = openSheet(`
+    <h3>${i18n("links.ready.title")}</h3>
+    <p class="desc">${i18n(isDir(p) ? "links.ready.folder" : "links.ready.file", { name: p.name })}</p>
+    <div class="link-out">
+      <input class="field" value="${esc(url)}" readonly aria-label="${i18n("links.ready.title")}">
+      <button type="button" class="btn" data-copy>${svg("copy")}${i18n("links.ready.copy")}</button>
+    </div>
+    <div class="sheet-buttons">
+      ${navigator.share ? `<button type="button" class="btn ghost" data-send>${svg("share")}${i18n("links.ready.send")}</button>` : ""}
+      <button type="button" class="btn primary" data-done>${i18n("links.ready.done")}</button>
+    </div>`);
+  const field = $(".field", sheet);
+  field.onfocus = () => field.select();
+  $("[data-copy]", sheet).onclick = () => copyText(url);
+  $("[data-done]", sheet).onclick = closeSheet;
+  const send = $("[data-send]", sheet);
+  if (send) send.onclick = () => navigator.share({ url }).catch(() => {});
+}
+
+function noPublicAddress() {
+  const sheet = openSheet(`
+    <h3>${i18n("links.create.title")}</h3>
+    <p class="desc">${i18n("links.noPublicAddress")} ${DATA.admin ? i18n("links.noPublicAddress.admin") : i18n("links.askAdmin")}</p>
+    <div class="sheet-buttons">
+      <button type="button" class="btn ghost" data-cancel>${i18n("ui.cancel.button")}</button>
+      ${DATA.admin ? `<a class="btn primary" href="${abs("/__syncem/manage#access-relay")}">${i18n("links.setUpAccess.short")}</a>` : ""}
+    </div>`);
+  $("[data-cancel]", sheet).onclick = closeSheet;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  toast(i18n("ui.copied"));
 }
 
 const shareCache = new Map();

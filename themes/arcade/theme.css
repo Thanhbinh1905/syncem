@@ -340,8 +340,8 @@ select.chip:hover { background-color: var(--hover); }
 .editor textarea { color: var(--text); font-size: 20px; }
 
 /* Sign-in pages: the title screen */
-[data-page=auth], [data-page=handoff] { padding-left: 24px; padding-right: 24px; }
-[data-page=auth] .card, [data-page=handoff] .card { transform: none; }
+[data-page=auth], [data-page=handoff], [data-page=share] { padding-left: 24px; padding-right: 24px; }
+[data-page=auth] .card, [data-page=handoff] .card, [data-page=share] .card { transform: none; }
 [data-page=auth] .card:has(form) { width: min(100%, 342px); padding: 0; background: none; box-shadow: none; animation: none; }
 [data-page=auth] .card:has(form) form {
   position: relative; margin-top: 30px; padding: 0 16px 18px; gap: 14px; background: var(--surface);
@@ -352,50 +352,50 @@ select.chip:hover { background-color: var(--hover); }
   font-family: var(--font-pixel); font-size: 13px; letter-spacing: 1px; color: var(--bg); background: var(--line);
 }
 [data-page=auth] .card:has(.tabs) form { margin-top: 0; }
-:is([data-page=auth], [data-page=handoff]) .card:not(:has(form)) { box-shadow: var(--px-light), 0 0 0 6px var(--bg), 0 0 0 9px var(--line); }
-:is([data-page=auth], [data-page=handoff]) .card > .notice-text:first-child { margin-top: 0; }
-:is([data-page=auth], [data-page=handoff]) .card.shake { animation: shake .45s steps(6); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card:not(:has(form)) { box-shadow: var(--px-light), 0 0 0 6px var(--bg), 0 0 0 9px var(--line); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card > .notice-text:first-child { margin-top: 0; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card.shake { animation: shake .45s steps(6); }
 [data-page=auth] .brand { flex-direction: column; gap: 10px; }
 [data-page=auth] .brand > svg { width: 64px; height: 64px; animation: ar-bob 1.4s steps(2) infinite; }
 @keyframes ar-bob { 50% { transform: translateY(-6px); } }
-:is([data-page=auth], [data-page=handoff]) h1 { font-family: var(--font-pixel); font-size: 46px; letter-spacing: 5px; text-transform: uppercase; color: var(--marker); text-shadow: 3px 3px 0 var(--accent), 6px 6px 0 #7e2553; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) h1 { font-family: var(--font-pixel); font-size: 46px; letter-spacing: 5px; text-transform: uppercase; color: var(--marker); text-shadow: 3px 3px 0 var(--accent), 6px 6px 0 #7e2553; }
 [data-page=auth] .sub { margin: 12px 0 0; text-align: center; font-size: 22px; color: var(--text-2); text-transform: uppercase; }
-:is([data-page=auth], [data-page=handoff]) .card:not(:has(form)) .sub { margin-bottom: 14px; }
-:is([data-page=auth], [data-page=handoff]) .field { padding: 0; background: none; }
-:is([data-page=auth], [data-page=handoff]) .field > span:first-child { margin-bottom: 6px; font-size: 20px; text-transform: uppercase; color: var(--text-3); }
-:is([data-page=auth], [data-page=handoff]) .line, :is([data-page=auth], [data-page=handoff]) .field:nth-of-type(even) .line { height: 44px; border: 0; border-radius: 0; background: var(--bg); box-shadow: inset 0 0 0 3px var(--line); }
-:is([data-page=auth], [data-page=handoff]) .line::before { content: ">"; padding-left: 12px; font-size: 24px; color: var(--line); }
-:is([data-page=auth], [data-page=handoff]) .field:focus-within .line { box-shadow: inset 0 0 0 3px var(--marker); }
-:is([data-page=auth], [data-page=handoff]) .line input { height: 44px; padding: 0 8px; font-size: 26px; }
-:is([data-page=auth], [data-page=handoff]) .eye { color: var(--text-2); }
-:is([data-page=auth], [data-page=handoff]) .eye svg { width: 22px; height: 22px; }
-:is([data-page=auth], [data-page=handoff]) .check { font-size: 21px; color: var(--text); text-transform: uppercase; }
-:is([data-page=auth], [data-page=handoff]) .check svg { width: 22px; height: 22px; background: url(img/check-off.svg) center / contain no-repeat; }
-:is([data-page=auth], [data-page=handoff]) .check input:checked + svg { background-image: url(img/check-on.svg); }
-:is([data-page=auth], [data-page=handoff]) .check svg > * { display: none; }
-:is([data-page=auth], [data-page=handoff]) .check input:focus-visible + svg { outline: 3px solid var(--marker); outline-offset: 3px; }
-:is([data-page=auth], [data-page=handoff]) .go {
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card:not(:has(form)) .sub { margin-bottom: 14px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .field { padding: 0; background: none; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .field > span:first-child { margin-bottom: 6px; font-size: 20px; text-transform: uppercase; color: var(--text-3); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .line, :is([data-page=auth], [data-page=handoff], [data-page=share]) .field:nth-of-type(even) .line { height: 44px; border: 0; border-radius: 0; background: var(--bg); box-shadow: inset 0 0 0 3px var(--line); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .line::before { content: ">"; padding-left: 12px; font-size: 24px; color: var(--line); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .field:focus-within .line { box-shadow: inset 0 0 0 3px var(--marker); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .line input { height: 44px; padding: 0 8px; font-size: 26px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .eye { color: var(--text-2); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .eye svg { width: 22px; height: 22px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check { font-size: 21px; color: var(--text); text-transform: uppercase; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check svg { width: 22px; height: 22px; background: url(img/check-off.svg) center / contain no-repeat; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check input:checked + svg { background-image: url(img/check-on.svg); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check svg > * { display: none; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check input:focus-visible + svg { outline: 3px solid var(--marker); outline-offset: 3px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go {
   height: 54px; margin-top: 4px; font-family: var(--font-pixel); font-size: 20px; letter-spacing: 3px; text-transform: uppercase;
   border: 0; border-radius: 0; flex-direction: row-reverse;
   box-shadow: var(--px-light), 0 8px 0 0 #000, inset 0 -5px 0 0 rgb(0 0 0 / .25), inset 0 3px 0 0 rgb(255 255 255 / .3);
   transition: none;
 }
-:is([data-page=auth], [data-page=handoff]) .go:hover { transform: none; background: var(--accent-hover); }
-:is([data-page=auth], [data-page=handoff]) .go:active { transform: translateY(4px); box-shadow: var(--px-light), 0 4px 0 0 #000, inset 0 -5px 0 0 rgb(0 0 0 / .25); }
-:is([data-page=auth], [data-page=handoff]) .go:focus-visible { outline: 3px solid var(--marker); }
-:is([data-page=auth], [data-page=handoff]) .go svg { width: 18px; height: 18px; }
-:is([data-page=auth], [data-page=handoff]) .error { color: var(--on-accent); background: #7e2553; border-radius: 0; transform: none; box-shadow: inset 0 0 0 2px var(--accent); margin: 10px 0 0; font-size: 20px; }
-:is([data-page=auth], [data-page=handoff]) .foot { margin-top: 34px; font-family: var(--font-pixel); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--marker); transform: none; text-align: center; animation: px-blink 1s steps(1) infinite; }
-:is([data-page=auth], [data-page=handoff]) .tabs { gap: 8px; margin: 24px 0 26px; }
-:is([data-page=auth], [data-page=handoff]) .tabs button { font-family: var(--font-pixel); font-size: 14px; letter-spacing: 1px; text-transform: uppercase; color: var(--line); border: 0; border-radius: 0; background: var(--tint); box-shadow: var(--px), 0 6px 0 0 #000; }
-:is([data-page=auth], [data-page=handoff]) .tabs button[aria-selected="true"] { color: var(--bg); background: var(--line); transform: translateY(3px); box-shadow: var(--px), 0 3px 0 0 #000; }
-:is([data-page=auth], [data-page=handoff]) .hint { color: var(--text-3); }
-:is([data-page=auth], [data-page=handoff]) .notice-text { font-size: 22px; color: var(--text); }
-[data-page=auth] a, [data-page=handoff] a, :is([data-page=auth], [data-page=handoff]) .routes a { color: var(--line); }
-:is([data-page=auth], [data-page=handoff]) .routes a { font-size: 20px; }
-:is([data-page=auth], [data-page=handoff]) .plane { stroke: var(--chalk); }
-:is([data-page=auth], [data-page=handoff]) .trail { stroke: rgb(255 241 232 / .55); }
-@media (prefers-reduced-motion: reduce) { :is([data-page=auth], [data-page=handoff]) .doodle .scribble { stroke-dasharray: none; } }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go:hover { transform: none; background: var(--accent-hover); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go:active { transform: translateY(4px); box-shadow: var(--px-light), 0 4px 0 0 #000, inset 0 -5px 0 0 rgb(0 0 0 / .25); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go:focus-visible { outline: 3px solid var(--marker); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go svg { width: 18px; height: 18px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .error { color: var(--on-accent); background: #7e2553; border-radius: 0; transform: none; box-shadow: inset 0 0 0 2px var(--accent); margin: 10px 0 0; font-size: 20px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .foot { margin-top: 34px; font-family: var(--font-pixel); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--marker); transform: none; text-align: center; animation: px-blink 1s steps(1) infinite; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .tabs { gap: 8px; margin: 24px 0 26px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .tabs button { font-family: var(--font-pixel); font-size: 14px; letter-spacing: 1px; text-transform: uppercase; color: var(--line); border: 0; border-radius: 0; background: var(--tint); box-shadow: var(--px), 0 6px 0 0 #000; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .tabs button[aria-selected="true"] { color: var(--bg); background: var(--line); transform: translateY(3px); box-shadow: var(--px), 0 3px 0 0 #000; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .hint { color: var(--text-3); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .notice-text { font-size: 22px; color: var(--text); }
+[data-page=auth] a, [data-page=handoff] a, [data-page=share] a:not(.go), :is([data-page=auth], [data-page=handoff], [data-page=share]) .routes a { color: var(--line); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .routes a { font-size: 20px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .plane { stroke: var(--chalk); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .trail { stroke: rgb(255 241 232 / .55); }
+@media (prefers-reduced-motion: reduce) { :is([data-page=auth], [data-page=handoff], [data-page=share]) .doodle .scribble { stroke-dasharray: none; } }
 
 /* Pixel icons drawn in the text color: each icon file is a mask */
 [data-icon="more"], [data-icon="download"], [data-icon="upload"], [data-icon="new-folder"], [data-icon="plus"], [data-icon="search"], [data-icon="logout"], [data-icon="settings"], [data-icon="eye"], [data-icon="close"], [data-icon="back"], [data-icon="caret"], [data-icon="chev"], [data-icon="share"], [data-icon="rename"], [data-icon="trash"], [data-icon="open"], [data-icon="out"], [data-icon="node"], [data-icon="monitor"], [data-icon="copy"], [data-icon="user"], [data-icon="users"], [data-icon="network"], [data-icon="globe"], [data-icon="key"], [data-icon="drive"], [data-icon="server"], [data-icon="term"], [data-icon="phone"], [data-icon="mail"], [data-icon="clock"], [data-icon="tailscale"], [data-icon="funnel"], [data-icon="link"], [data-icon="pin"], [data-icon="tune"], [data-icon="pulse"], [data-icon="folder"], [data-icon="palette"], [data-icon="go"] {

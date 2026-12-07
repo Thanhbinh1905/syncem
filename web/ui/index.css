@@ -399,4 +399,19 @@ body:has(.preview-bar) .toast { bottom: calc(150px + var(--safe-b)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Public link sheet */
+.link-form { display: grid; gap: 12px; }
+.link-form .lf { display: grid; gap: 2px; margin: 0 6px; font-size: 17px; color: var(--text-2); }
+.link-form .lf input, .link-form .lf select {
+  height: 44px; padding: 0 4px; font-size: 20px; color: var(--text);
+  border: 0; border-bottom: 2.5px solid var(--line); border-radius: 0; background: transparent; outline: 0;
+}
+.link-form .lf :focus-visible { border-bottom-color: var(--info); }
+.link-form .sheet-buttons { margin-top: 8px; }
+.link-out { display: flex; align-items: center; gap: 10px; margin: 0 6px 14px; }
+.link-out .field { flex: 1; min-width: 0; margin: 0; font: 16px var(--font-mono); }
+.link-out .btn, .sheet-buttons .btn svg { flex: none; }
+.link-out .btn { height: 44px; gap: 6px; }
+.sheet .btn svg { width: 20px; height: 20px; }
 }

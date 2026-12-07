@@ -23,17 +23,43 @@ func TestPublicLinkOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.MkdirAll(filepath.Join(pc.Root, "Share"), 0o755)
-	os.WriteFile(filepath.Join(pc.Root, "Share", "a.txt"), []byte("hi"), 0o644)
+	if err := os.MkdirAll(filepath.Join(pc.Root, "Share"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pc.Root, "Share", "a.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	kimTok := token(t, pc.URL, "kim", "password9")
 	create := func() (int, string) {
 		res, body := send(t, nil, req{method: "POST", url: pc.URL + "/api/links", body: `{"path":"/Share/a.txt"}`, hdr: api, bearer: kimTok})
 		return res.StatusCode, body
 	}
 
+	// linkable reports which listed entries the file browser offers a public link for.
+	linkable := func(dir string) map[string]bool {
+		_, body := send(t, nil, req{method: "GET", url: pc.URL + dir + "?json", bearer: kimTok})
+		var v struct {
+			Paths []struct {
+				Name string
+				Link bool
+			}
+		}
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatalf("list %s: %v %s", dir, err, body)
+		}
+		out := map[string]bool{}
+		for _, p := range v.Paths {
+			out[p.Name] = p.Link
+		}
+		return out
+	}
+
 	// Off by default: a read grant is not enough.
 	if status, body := create(); status != 403 {
 		t.Fatalf("create without the option: %d %s", status, body)
+	}
+	if got := linkable("/Share/"); got["a.txt"] {
+		t.Errorf("listing offers a link without the option: %v", got)
 	}
 	// An admin turns the option on through the Users API.
 	adminTok := token(t, pc.URL, apptest.Admin, apptest.Password)
@@ -45,6 +71,12 @@ func TestPublicLinkOption(t *testing.T) {
 	_, body = send(t, nil, req{method: "GET", url: pc.URL + "/api/admin/users", bearer: adminTok})
 	if !strings.Contains(body, `"links":true`) {
 		t.Fatalf("users do not show the option: %s", body)
+	}
+	if got := linkable("/Share/"); !got["a.txt"] {
+		t.Errorf("listing does not offer a link under the option: %v", got)
+	}
+	if got := linkable("/"); !got["Share"] {
+		t.Errorf("the granted folder itself is not linkable: %v", got)
 	}
 	// This test node has no address outsiders can open, so creating explains that.
 	status, body := create()
@@ -67,7 +99,9 @@ func TestPublicLinkOption(t *testing.T) {
 
 func TestPublicLinkEndToEnd(t *testing.T) {
 	pc := apptest.Start(t, apptest.Options{Name: "PC", Domain: "files.example.test"})
-	os.WriteFile(filepath.Join(pc.Root, "photo.jpg"), []byte("jpeg"), 0o644)
+	if err := os.WriteFile(filepath.Join(pc.Root, "photo.jpg"), []byte("jpeg"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	adminTok := token(t, pc.URL, apptest.Admin, apptest.Password)
 	res, body := send(t, nil, req{method: "POST", url: pc.URL + "/api/links", body: `{"path":"/photo.jpg","limit":1}`, hdr: api, bearer: adminTok})
 	var v struct{ URL string }

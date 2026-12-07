@@ -375,7 +375,9 @@ func TestLinkDiesWithItsPermission(t *testing.T) {
 		},
 		"item deleted": func(e *env) { os.Remove(filepath.Join(e.root, "Share", "notes.txt")) },
 		"item moved": func(e *env) {
-			os.Rename(filepath.Join(e.root, "Share", "notes.txt"), filepath.Join(e.root, "Share", "moved.txt"))
+			if err := os.Rename(filepath.Join(e.root, "Share", "notes.txt"), filepath.Join(e.root, "Share", "moved.txt")); err != nil {
+				t.Fatal(err)
+			}
 		},
 	}
 	for name, lose := range cases {
