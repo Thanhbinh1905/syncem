@@ -91,7 +91,11 @@ A node can be reached through these paths, configured on its Access page:
 | Machines | admin | nodes with status, join codes, remove a node |
 | Access | admin | this node's name, domain, TLS port, relay pairing and a reachability check |
 
-On a node that is not the control, Account, Users and Machines open on the control. Links and Access always show the node you are on.
+On a node that is not the control, Account, Users and Machines open on the control. Links and Access always show the node you are on. The Tailscale badge on Access uses the page language, including when only devices on the tailnet can connect.
+
+### Translations
+
+Put visible copy in `web/ui/catalog.json` with `vi` and `en` entries, then render it with `i18n()`. Translate whole phrases rather than mixing literal words and interpolations. `web/markup-i18n.test.cjs` checks JavaScript markup for literal text next to tags and in quoted UI attributes. It does not resolve JavaScript expressions. The test lists exceptions for fixed names, commands, and example placeholders.
 
 ### Themes
 
