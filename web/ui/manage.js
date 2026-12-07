@@ -1035,10 +1035,10 @@ function joinSheet() {
   const addrs = D.addrs || [];
   const sheet = openSheet(`
     <h3>${i18n("ui.add-device")}</h3>
-    <p class="desc">${i18n("ui.the-new-device-connects-to-the-control-device-at-these")}</p>
+    <p class="desc">${i18n("ui.the-new-device-connects-to-the-control-device-at-these", { name: esc(D.node_name) })}</p>
     <form>
       ${addrs.map((a) => `<label class="tick"><input type="checkbox" name="url" value="${esc(a.url)}"${isLoopback(a.url) ? "" : " checked"}> ${esc(P.label(a.kind))}: ${esc(a.url)}</label>`).join("")}
-      <label class="f"><span>${i18n("ui.other-address-if-any")}</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="f"><span>${i18n("ui.other-address-if-any", { name: esc(D.node_name) })}</span><input name="other" placeholder="http://192.168.1.10:7460" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="hint">${i18n("ui.address-hint-same-network-not-new-device")}</span></label>
       <div class="sheet-buttons">
         <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
         <button type="submit" class="btn primary">${i18n("ui.create-code")}</button>
@@ -1057,7 +1057,7 @@ function joinSheet() {
         ${copyBox(res.code, i18n("ui.joinCode.label"))}
         <p class="hint">${i18n("ui.one-time-code")}${esc(fmtLeft(res.expires))}.</p>
         <ol class="steps">
-          <li>${i18n("ui.install-syncem-on-the-new-device-with-this-code")}</li>
+          <li>${i18n("ui.install-on-new-device-with-join-code")}</li>
         </ol>
         ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, i18n("ui.install-command"))}
         <ol class="steps" start="2">
