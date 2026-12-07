@@ -39,9 +39,10 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 
 ## Nodes and the policy feed
 
-- An admin creates a join code on the control's Machines page. On the new machine, the setup page takes the code together with that machine's own setup code, so only its owner can join it (or `install.sh --join CODE`).
+- An admin creates a join code on the control's Machines page. On the new machine, the setup page takes the code together with that machine's own setup code, so only its owner can join it. Use `install.sh --join CODE` to join in a terminal. For unattended installs, pass `--yes` and optionally `--name NAME`, `--root DIR`, and `--relay-name HOST`.
 - Joining gives the node an ID and a secret, and gives it the control's public key and addresses. A name already used by another node gets a number added, at join and on every rename.
 - The node long-polls the control for its **policy**: users, active sessions, its own grants, which users may see each other node (without their folders) and the list of nodes. It keeps the last policy on disk, so it serves users with valid tokens while the control is off.
+- `GET /api/admin/nodes` lists each member's assigned `relay_name`. `PUT /api/admin/nodes/{id}/relay-name` changes it with `{"relay_name":"laptop.example.com"}`. The authenticated policy feed carries the assignment and relay pairing only to the affected member. The member checks DNS before applying the new name and keeps its previous claim if the check fails.
 - Every 30 seconds the node reports its addresses to the control.
 
 ## Connections and encryption
@@ -60,8 +61,11 @@ A node can be reached through these paths, configured on its Access page:
 
 - The relay listens on port 443 and reads only the server name (SNI) of each new TLS connection. It pipes the raw bytes to the node that claimed that name. TLS ends on the node, so the relay never sees passwords, tokens or files.
 - A node dials the relay on port 443 with the ALPN protocol `syncem-tunnel/1`, verifies the relay's pinned certificate, presents the relay's join secret and claims its host names. Connections are multiplexed over that tunnel with yamux. The first line of each stream carries the client's IP.
+- A node inherits the control's relay pairing over the authenticated join. Creating a join code lets that member receive the relay pairing secret. Share join codes only with machines you trust.
+- A control at `pc.example.com` assigns `laptop.example.com` to a joining machine named `laptop`. If the control uses the relay's own hostname or the registered domain, member names go below that hostname. The installer accepts an override with `--relay-name HOST`. The member checks that the new name resolves to the relay before claiming it. On failure, Access and the installer name the DNS record to fix.
 - The relay prints one pairing code: its address, certificate fingerprint and secret. A node pastes it on its Access page with the host name it wants, for example `files.example.com` or `laptop.files.example.com`. DNS for those names points at the relay.
-- A name belongs to the first node that claims it; the relay remembers that node's key.
+- A name belongs to the first node that claims it. The relay remembers that node's key.
+- `install.sh --relay HOST` stops the relay, removes the old pairing-code file, and starts the relay with the new `HOST`. It warns when `HOST` does not resolve to the machine's public IP. Reread the code with `sudo cat /var/lib/syncem-relay/pairing-code`.
 - A node advertises its relay address with the relay's own `host:port` (`via`), so the Machines diagram groups the nodes that share a relay.
 
 ### Choosing a path

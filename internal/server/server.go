@@ -50,7 +50,8 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("/setup", h(login.Setup))
 	mux.Handle("/invite/{token}", h(login.Invite))
 	mux.Handle("POST /api/session", h(login.Session))
-	mux.Handle("/api/token", h(login.Token))
+	mux.Handle("POST /api/token", h(login.Token))
+	mux.Handle("DELETE /api/token", h(login.RevokeToken))
 	mux.Handle("GET /api/handoff", login.Guard(h(login.Handoff)))
 	d.Manage.Register(mux, login.Guard)
 	d.Links.Register(mux, login.Guard)
@@ -68,7 +69,8 @@ func csrf(next http.Handler) http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
 			p := r.URL.Path
-			if strings.HasPrefix(p, "/api/") && p != "/api/token" && !strings.HasPrefix(p, "/api/cluster/") && r.Header.Get("X-Syncem") == "" {
+			tokenLogin := p == "/api/token" && r.Method == http.MethodPost
+			if strings.HasPrefix(p, "/api/") && !tokenLogin && !strings.HasPrefix(p, "/api/cluster/") && r.Header.Get("X-Syncem") == "" {
 				http.Error(w, "missing X-Syncem header", http.StatusForbidden)
 				return
 			}

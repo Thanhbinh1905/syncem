@@ -94,6 +94,8 @@ type Policy struct {
 	Grants      []Grant           `json:"grants"`
 	Nodes       []Node            `json:"nodes"`
 	Themes      []Theme           `json:"themes,omitempty"`
+	RelayName   string            `json:"relay_name,omitempty"`
+	RelayCode   string            `json:"relay_code,omitempty"`
 
 	users    map[string]User
 	sessions map[string]Session

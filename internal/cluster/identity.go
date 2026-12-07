@@ -56,19 +56,22 @@ func SaveIdentity(path string, id Identity) error { return writeJSON(path, id) }
 
 // Settings is <state dir>/access.json: how this node is reached, set on its Access page.
 type Settings struct {
-	Name      string   `json:"name"`
-	Domain    string   `json:"domain,omitempty"`     // e.g. files.example.com, served on TLSAddr
-	TLSAddr   string   `json:"tls_addr,omitempty"`   // e.g. :8443; empty means no direct TLS port
-	RelayCode string   `json:"relay_code,omitempty"` // pairing code printed by `syncem relay`
-	RelayHost string   `json:"relay_host,omitempty"` // the name this node claims on the relay
-	Extra     []string `json:"extra,omitempty"`      // other URLs this node is reachable at
+	Name        string   `json:"name"`
+	Domain      string   `json:"domain,omitempty"`     // e.g. files.example.com, served on TLSAddr
+	TLSAddr     string   `json:"tls_addr,omitempty"`   // e.g. :8443; empty means no direct TLS port
+	RelayCode   string   `json:"relay_code,omitempty"` // pairing code printed by `syncem relay`
+	RelayHost   string   `json:"relay_host,omitempty"` // the name this node claims on the relay
+	Extra       []string `json:"extra,omitempty"`      // other URLs this node is reachable at
+	RelayNote   string   `json:"relay_note,omitempty"`
+	RelayTarget string   `json:"relay_target,omitempty"` // last relay name applied from the control
 }
 
 // Equal reports whether two settings are the same, treating no extra
 // addresses and an empty list alike.
 func (s Settings) Equal(o Settings) bool {
 	return s.Name == o.Name && s.Domain == o.Domain && s.TLSAddr == o.TLSAddr &&
-		s.RelayCode == o.RelayCode && s.RelayHost == o.RelayHost && slices.Equal(s.Extra, o.Extra)
+		s.RelayCode == o.RelayCode && s.RelayHost == o.RelayHost && s.RelayNote == o.RelayNote &&
+		s.RelayTarget == o.RelayTarget && slices.Equal(s.Extra, o.Extra)
 }
 
 // LoadSettings reads access.json, defaulting the name to the host name.

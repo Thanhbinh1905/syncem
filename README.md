@@ -37,11 +37,17 @@ The browser measures every address a machine has and moves to one that is clearl
 
 - **Tailscale**: run `tailscale serve --bg 7460` (the port in `SYNCEM_ADDR`: 7460 on new installs, 5000 on older ones; with Docker, the published host port); syncem notices within a minute. Funnel opens it to anyone: it makes every path on its port public, so the Access page gives a command for a port that serves syncem alone.
 - **Your own domain**: point its DNS at the machine, forward the port, and enter it on the Access page. syncem gets a Let's Encrypt certificate.
-- **Relay**: when the machine cannot open a port, run a relay on any VPS and paste its pairing code on the Access page. The relay passes TLS through and cannot read it.
+- **Relay**: if the machine cannot open a port, install a relay on a VPS and paste the pairing code on the control's Access page.
 
   ```sh
   curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sudo sh -s -- --relay vps.example.com
   ```
+
+  The installer prints a fresh pairing code. To read it again, run `sudo cat /var/lib/syncem-relay/pairing-code` on the relay.
+
+A node that joins the control inherits its relay, including the pairing secret. For example, if the control uses `pc.example.com`, the machine `laptop` claims `laptop.example.com`. Point each member's DNS record or a matching wildcard at the relay. If DNS does not match, the node skips the claim and names the record to fix on Access and in the installer output.
+
+Run `install.sh --join CODE` to choose the machine name and shared folder in your terminal. The installer prints the public address if the node configures one. For unattended installs, pass `--yes` to accept defaults. Use `--name NAME`, `--root DIR`, or `--relay-name HOST` to override them.
 
 Plain HTTP is only answered on the machine itself and over Tailscale. Behind your own TLS proxy, set `SYNCEM_ALLOW_HTTP=1`.
 
@@ -59,6 +65,8 @@ syncem pull inbox/IMG_0042.HEIC -o ~/Downloads
 syncem nodes
 syncem share inbox/report.pdf --expires 1d --limit 3
 ```
+
+`syncem login` revokes the token it replaces in the same config file. New tokens are named `CLI · <hostname>` unless you pass `--name`.
 
 A path may start with a machine name (`laptop:/Photos`), or pass `--node laptop`. Without one, the command runs on the machine you logged in to.
 

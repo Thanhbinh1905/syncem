@@ -29,12 +29,13 @@ const HeartbeatEvery = 30 * time.Second
 
 // Member follows the control's policy and reports this node's addresses.
 type Member struct {
-	id      Identity
-	cache   string
-	client  *http.Client
-	log     *slog.Logger
-	report  func() (string, []policy.Addr)
-	version string
+	id         Identity
+	cache      string
+	client     *http.Client
+	log        *slog.Logger
+	report     func() (string, []policy.Addr)
+	version    string
+	applyRelay func(context.Context, string, string) error
 
 	pol     atomic.Pointer[policy.Policy]
 	removed atomic.Bool
@@ -44,8 +45,8 @@ type Member struct {
 
 // NewMember loads the last cached policy so the node can serve right away.
 // report returns this node's name and addresses for the heartbeat.
-func NewMember(id Identity, cachePath string, client *http.Client, log *slog.Logger, report func() (string, []policy.Addr), version string) *Member {
-	m := &Member{id: id, cache: cachePath, client: client, log: log, report: report, version: version}
+func NewMember(id Identity, cachePath string, client *http.Client, log *slog.Logger, report func() (string, []policy.Addr), version string, applyRelay func(context.Context, string, string) error) *Member {
+	m := &Member{id: id, cache: cachePath, client: client, log: log, report: report, version: version, applyRelay: applyRelay}
 	var p policy.Policy
 	if err := readJSON(cachePath, &p); err == nil && p.ClusterID == id.ClusterID {
 		m.pol.Store(p.Index())
@@ -132,10 +133,17 @@ func (m *Member) poll(ctx context.Context) error {
 		}
 		m.setWorking(base)
 		m.removed.Store(false)
+		pairing := p.RelayCode
+		p.RelayCode = ""
 		if p.Version != m.Policy().Version {
 			m.pol.Store(p.Index())
 			if err := writeJSON(m.cache, p); err != nil {
 				m.log.Warn("cannot cache the policy", "err", err)
+			}
+		}
+		if p.RelayName != "" {
+			if err := m.applyRelay(ctx, p.RelayName, pairing); err != nil {
+				m.log.Warn("cannot apply relay name from control", "err", err)
 			}
 		}
 		return nil
@@ -285,20 +293,22 @@ func (m *Member) EndSession(ctx context.Context, tok string) error {
 
 // JoinRequest is the body of POST /api/cluster/join.
 type JoinRequest struct {
-	Secret  string        `json:"secret"`
-	Name    string        `json:"name"`
-	Addrs   []policy.Addr `json:"addrs"`
-	Version string        `json:"version"`
+	Secret    string        `json:"secret"`
+	Name      string        `json:"name"`
+	Addrs     []policy.Addr `json:"addrs"`
+	Version   string        `json:"version"`
+	RelayName string        `json:"relay_name,omitempty"`
 }
 
 // Join uses a join code to become a member of a cluster. It also returns the
 // name the control gave this node, which differs from name when that was taken.
-func Join(ctx context.Context, client *http.Client, code, name string, addrs []policy.Addr, version string) (Identity, string, error) {
+func Join(ctx context.Context, client *http.Client, code string, join JoinRequest) (Identity, control.Joined, error) {
 	jc, err := control.ParseJoinCode(code)
 	if err != nil {
-		return Identity{}, "", err
+		return Identity{}, control.Joined{}, err
 	}
-	body, _ := json.Marshal(JoinRequest{Secret: jc.Secret, Name: name, Addrs: addrs, Version: version})
+	join.Secret = jc.Secret
+	body, _ := json.Marshal(join)
 	var errs []string
 	for _, base := range jc.URLs {
 		reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -323,7 +333,13 @@ func Join(ctx context.Context, client *http.Client, code, name string, addrs []p
 			// Only the control's own JSON answer means the code is wrong; a proxy or
 			// the plain-HTTP guard on this address says nothing about the code.
 			if resp.StatusCode == http.StatusBadRequest && strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-				return Identity{}, "", control.ErrBadCode
+				return Identity{}, control.Joined{}, control.ErrBadCode
+			}
+			if resp.StatusCode == http.StatusConflict {
+				var reply struct{ Error string }
+				if json.Unmarshal(b, &reply) == nil && reply.Error != "" {
+					return Identity{}, control.Joined{}, errors.New(reply.Error)
+				}
 			}
 			errs = append(errs, base+": "+resp.Status)
 			continue
@@ -333,10 +349,10 @@ func Join(ctx context.Context, client *http.Client, code, name string, addrs []p
 			continue
 		}
 		if j.Name == "" {
-			j.Name = name
+			j.Name = join.Name
 		}
 		return Identity{Role: RoleMember, NodeID: j.NodeID, ClusterID: j.ClusterID, ControlURLs: jc.URLs,
-			Secret: j.NodeSecret, ControlKey: j.ControlKey, ControlNode: j.ControlNode}, j.Name, nil
+			Secret: j.NodeSecret, ControlKey: j.ControlKey, ControlNode: j.ControlNode}, j, nil
 	}
-	return Identity{}, "", fmt.Errorf("cannot reach the control: %s", strings.Join(errs, "; "))
+	return Identity{}, control.Joined{}, fmt.Errorf("cannot reach the control: %s", strings.Join(errs, "; "))
 }

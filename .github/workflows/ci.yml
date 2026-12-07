@@ -17,4 +17,5 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-      - run: shellcheck scripts/install.sh
+      - run: shellcheck scripts/install.sh scripts/install_test.sh
+      - run: sh scripts/install_test.sh

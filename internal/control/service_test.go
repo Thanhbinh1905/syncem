@@ -198,14 +198,14 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 	if err != nil || jc.ClusterID != s.ClusterID() || jc.URLs[0] != "https://pc.example" {
 		t.Fatalf("join code = %+v, %v", jc, err)
 	}
-	if _, err := s.Join("wrong", "laptop", nil, ""); !errors.Is(err, ErrBadCode) {
+	if _, err := s.Join("wrong", "laptop", nil, "", JoinRelay{}); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("wrong join secret: %v", err)
 	}
-	j, err := s.Join(jc.Secret, "laptop", []policy.Addr{{URL: "https://laptop.example", Kind: "relay"}}, "v2")
+	j, err := s.Join(jc.Secret, "laptop", []policy.Addr{{URL: "https://laptop.example", Kind: "relay"}}, "v2", JoinRelay{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Join(jc.Secret, "again", nil, ""); !errors.Is(err, ErrBadCode) {
+	if _, err := s.Join(jc.Secret, "again", nil, "", JoinRelay{}); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("join code used twice: %v", err)
 	}
 	if !s.NodeAuth(j.NodeID, j.NodeSecret) || s.NodeAuth(j.NodeID, "nope") {
@@ -217,7 +217,7 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	jc2, _ := ParseJoinCode(code2)
-	j2, err := s.Join(jc2.Secret, "PC", nil, "")
+	j2, err := s.Join(jc2.Secret, "PC", nil, "", JoinRelay{})
 	if err != nil || j2.Name != "PC 2" {
 		t.Fatalf("same name: %+v %v", j2, err)
 	}

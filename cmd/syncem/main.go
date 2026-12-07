@@ -106,12 +106,13 @@ func relayMain(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	code := srv.Pairing().Encode()
-	if err := control.WriteFileAtomic(filepath.Join(cfg.StateDir, "pairing-code"), []byte(code+"\n")); err != nil {
-		return err
-	}
 	l, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
+		return err
+	}
+	defer l.Close()
+	code := srv.Pairing().Encode()
+	if err := control.WriteFileAtomic(filepath.Join(cfg.StateDir, "pairing-code"), []byte(code+"\n")); err != nil {
 		return err
 	}
 	log.Info("syncem relay listening", "addr", cfg.Addr, "public", cfg.Host)

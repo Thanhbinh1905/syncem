@@ -15,6 +15,7 @@ import (
 
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/token"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 
@@ -367,12 +368,33 @@ type tokenResponse struct {
 	NodeID    string `json:"node_id"`
 }
 
-// Token exchanges Basic credentials for an API token (POST /api/token). A
-// member node points the client at the control.
-func (h *Handler) Token(w http.ResponseWriter, r *http.Request) error {
-	if r.Method != http.MethodPost {
-		return ErrMethodNotAllowed
+// RevokeToken ends the API session of the bearer token used to call it.
+func (h *Handler) RevokeToken(w http.ResponseWriter, r *http.Request) error {
+	scheme, value, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return ErrUnauthorized
 	}
+	value = strings.TrimSpace(value)
+	pol := h.a.Policy()
+	claims, err := token.Verify(pol.ControlKey, value)
+	if err != nil || claims.Cluster != pol.ClusterID || claims.Kind != policy.KindAPI {
+		return ErrUnauthorized
+	}
+	if h.ctrl() != nil {
+		err = h.ctrl().EndSession(claims.Session, claims.User)
+	} else {
+		err = h.endSession(r.Context(), value)
+	}
+	if err != nil && !errors.Is(err, control.ErrNotFound) {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// Token exchanges Basic credentials for an API token. A member node points
+// the client at the control.
+func (h *Handler) Token(w http.ResponseWriter, r *http.Request) error {
 	if h.ctrl() == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
