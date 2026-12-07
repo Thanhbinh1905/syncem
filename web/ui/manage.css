@@ -327,7 +327,7 @@
 }
 
 /* Relay explainer */
-.info-btn { width: 40px; height: 40px; margin: -6px auto -6px -6px; color: var(--text-2); }
+.info-btn { color: var(--text-2); }
 .info-btn svg { width: 22px; height: 22px; }
 .info-btn:focus-visible { outline: 3px dashed var(--info); outline-offset: 1px; }
 .relay-info { color: var(--text-2); font-size: 17px; line-height: 1.45; }
@@ -371,7 +371,6 @@
   font-size: 16px; line-height: 1; transform: rotate(calc(-4deg * var(--tilt)));
 }
 .relay-steps li:nth-child(even)::before { transform: rotate(calc(3deg * var(--tilt))); }
-}
 
 .advanced-tile.warning .tile { border: 2px solid var(--danger); border-inline-start-width: 5px; }
 :is([data-theme="pixel-paper"], [data-theme="arcade"]) .advanced-tile.warning .tile { box-shadow: var(--shadow); }
