@@ -144,10 +144,12 @@ body { font-size: 21px; background-size: 64px 64px, 64px 64px, 16px 16px, 16px 1
 .search svg { width: 16px; height: 16px; color: var(--text); }
 .search input { font-size: 20px; }
 .search input::placeholder { color: var(--text-2); text-transform: uppercase; }
-.lang-switch, .auth-lang {
-  font-family: var(--font-pixel); font-size: 13px; letter-spacing: 1px; padding: 6px 8px 4px;
-  color: var(--text); background: var(--marker); border: 0; border-radius: 0; box-shadow: var(--px-2);
-}
+.lang-switch { margin: 2px; background: var(--surface); border: 0; border-radius: 0; box-shadow: var(--px-2); }
+.lang-switch button { font-family: var(--font-pixel); font-size: 13px; letter-spacing: 1px; padding: 6px 8px 4px; color: var(--text-2); }
+.lang-switch button + button { border-left: 2px solid var(--line); }
+.lang-switch button[aria-pressed="true"] { color: var(--text); background: var(--marker); }
+.lang-switch button:not([aria-pressed="true"]):hover { color: var(--text); background: var(--hover); }
+@media (max-width: 420px) { .lang-switch button { padding: 6px 5px 4px; } }
 .icon-btn { border-radius: 0; }
 .icon-btn:hover { background: var(--hover); }
 

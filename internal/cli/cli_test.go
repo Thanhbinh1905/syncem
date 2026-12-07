@@ -216,6 +216,29 @@ func TestMachinePrefix(t *testing.T) {
 	}
 }
 
+func TestNodesNoReachableAddress(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	apptest.WaitFor(t, "laptop address", func() bool {
+		n, ok := pc.App.Control.Policy().Node(laptop.App.NodeID)
+		return ok && len(n.Addrs) > 0
+	})
+	app := newCLI(t, pc.URL)
+	app.Config.Token = loginToken(t, pc.URL)
+	laptop.Server.Close()
+	if !pc.App.Control.Online(laptop.App.NodeID) {
+		t.Fatal("the laptop should still count as online")
+	}
+	out, code := run(app, "", "nodes")
+	if code != 0 || !strings.Contains(out, `Laptop,`) || !strings.Contains(out, "no reachable address") || strings.Contains(out, "offline") {
+		t.Fatalf("nodes: %d %s", code, out)
+	}
+	out, code = run(app, "", "nodes", "--json")
+	if code != 0 || !strings.Contains(out, `"online":true`) {
+		t.Fatalf("nodes --json: %d %s", code, out)
+	}
+}
+
 func loginToken(t *testing.T, server string) string {
 	t.Helper()
 	app := newCLI(t, server)

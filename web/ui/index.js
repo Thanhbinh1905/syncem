@@ -37,6 +37,7 @@ const ICON = {
   open: '<path d="M9.2 5.8c2.1 2 4.1 4.1 6 6.3-2 2-4 4-6.1 5.9"/>',
   close: '<path d="M6.2 6.1c4 3.8 7.8 7.8 11.7 11.8M17.9 6.2C13.9 10 10 14 6.1 17.9"/>',
   copy: '<path d="M8.2 8.3c3.7-.3 7.4-.3 11.1 0 .3 3.7.3 7.4 0 11.1-3.7.3-7.4.3-11.1 0-.3-3.7-.3-7.4 0-11.1z"/><path d="M15.6 5.2c0-.5 0-1 .1-1.4-3.7-.3-7.4-.3-11.1 0-.3 3.7-.3 7.4 0 11.1l1.4.1"/>',
+  monitor: '<path d="M3.6 5.2c5.6-.4 11.2-.4 16.8 0 .3 3.4.3 6.8 0 10.2-5.6.4-11.2.4-16.8 0-.3-3.4-.3-6.8 0-10.2zM8.2 19.3c2.6-.2 5.1-.2 7.7 0M12 15.6v3.6"/>',
   link: '<path d="M10.3 13.7c1.4 1.5 3.4 1.6 4.9.2l3-3c1.4-1.5 1.4-3.5 0-4.9s-3.5-1.4-4.9 0l-1.2 1.2M13.7 10.3c-1.4-1.5-3.4-1.6-4.9-.2l-3 3c-1.4 1.5-1.4 3.5 0 4.9s3.5 1.4 4.9 0l1.2-1.2"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
@@ -212,30 +213,49 @@ async function goElsewhere() {
     return;
   }
   if (NODES.length > 1) return openNodes();
-  const fast = (await SyncemPaths.measure(NODES[0].addrs, NODES[0].id))[0];
+  const fast = await SyncemPaths.reach(NODES[0].addrs, NODES[0].id);
   if (fast) return SyncemPaths.handoff(fast.url, "/");
   $(".empty-sub").textContent = `${i18n("ui.can-t-reach")}${NODES[0].name}${i18n("ui.from-this-device")}`;
 }
 
+// nodeState sums up a device from the control's view and this browser's checks of its addresses.
+function nodeState(n, states) {
+  if (n.self) return { tone: "on", text: i18n("ui.viewing.status") };
+  const fast = SyncemPaths.fastest(states);
+  if (fast) return { tone: "on", text: i18n("paths.via", { kind: SyncemPaths.label(fast.kind), ms: fast.ms }) };
+  if (states.some((s) => s.status === "checking")) return { tone: "wait", text: i18n("paths.checking") };
+  if (n.online === false) return { tone: "", text: i18n("paths.offline") };
+  return { tone: "warn", text: i18n("paths.noReachable"), hint: i18n("paths.noReachableHint") };
+}
+
 function openNodes() {
+  const watches = [];
   const sheet = openSheet(`
     <div class="sheet-head"><div class="name">${i18n("manage.nodes.chooseDevice")}</div></div>
-    ${NODES.map((n, i) => `
-      <button class="sheet-item node-opt" data-i="${i}"${n.self ? ' aria-current="true"' : ""}>
-        <span class="node-dot${n.online !== false ? " on" : ""}"></span>
-        <span class="info"><span class="name"><span class="hl">${esc(n.name)}</span></span>
-        <span class="meta">${n.self ? i18n("ui.viewing.status") : n.addrs.length ? n.addrs.map((a) => SyncemPaths.label(a.kind)).join(", ") : i18n("ui.no-address-yet")}</span></span>
-      </button>`).join("")}`);
+    <div class="tiles live">${NODES.map((n, i) => `
+      <button type="button" class="tile" data-i="${i}"${n.self ? ' aria-current="true"' : ""}>
+        <span class="ico${n.control ? " yellow" : ""}">${svg("monitor")}</span>
+        <span class="tile-t"><span class="hl">${esc(n.name)}</span></span>
+        <span class="tile-s" aria-live="polite"></span>
+      </button>`).join("")}
+    </div>`, () => watches.forEach((w) => w?.stop()));
+  const show = (i, states) => {
+    const st = nodeState(NODES[i], states);
+    $(`[data-i="${i}"] .tile-s`, sheet).innerHTML =
+      `<span class="node-dot ${st.tone}"></span>${esc(st.text)}${st.hint ? `<span class="tile-h">${esc(st.hint)}</span>` : ""}`;
+  };
+  const check = (i) => {
+    watches[i]?.stop();
+    watches[i] = SyncemPaths.watch(NODES[i].addrs, NODES[i].id, (states) => show(i, states));
+    show(i, watches[i].states);
+  };
+  NODES.forEach((n, i) => (n.self ? show(i, []) : check(i)));
   sheet.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
-    const n = NODES[+b.dataset.i];
-    if (n.self) return closeSheet();
-    b.querySelector(".meta").textContent = i18n("ui.finding-a-route");
-    const fast = (await SyncemPaths.measure(n.addrs, n.id))[0];
-    if (!fast) {
-      b.querySelector(".meta").textContent = i18n("ui.unreachable-from-this-device");
-      return;
-    }
-    SyncemPaths.handoff(fast.url, "/");
+    const i = +b.dataset.i;
+    if (NODES[i].self) return closeSheet();
+    const fast = SyncemPaths.fastest(watches[i].states) || (await watches[i].first);
+    if (fast) return SyncemPaths.handoff(fast.url, "/");
+    if (sheet.contains(b)) check(i);
   }));
 }
 

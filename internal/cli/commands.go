@@ -441,7 +441,10 @@ func (a *App) nodes(ctx context.Context, args []string, jsonOut bool) error {
 		case n.Control:
 			role = "control"
 		}
-		reach := "offline"
+		reach := "no reachable address"
+		if n.Online != nil && !*n.Online {
+			reach = "offline"
+		}
 		if n.Best != "" {
 			reach = fmt.Sprintf("%s (%s, %d ms)", n.Best, n.BestKind, n.Ms)
 		}

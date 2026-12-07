@@ -86,7 +86,7 @@ A rule outside a layer always beats a rule inside one, whatever the selectors. T
 - You can restyle anything with a simple selector: `.btn { border-radius: 0; }` wins over syncem's `.btn.primary`.
 - For the same reason, when you change a property on a base class, set it on its variants too. If you write `.btn { background: navy; }`, primary buttons turn navy as well, so add `.btn.primary { background: var(--accent); }`.
 
-Start by setting [tokens](#tokens): colors, fonts and shapes change everywhere at once. Then restyle [components](#css-hooks) where tokens are not enough. The built-in themes in [`themes/`](..) are complete examples: Notebook sets mostly tokens, Pixel Paper and Arcade restyle nearly every component. What you override is syncem's core style, in [`web/ui/index.css`](../../web/ui/index.css), [`manage.css`](../../web/ui/manage.css) and [`auth.css`](../../web/ui/auth.css); open the browser's inspector to see which core rule paints an element.
+Start by setting [tokens](#tokens): colors, fonts and shapes change everywhere at once. Then restyle [components](#css-hooks) where tokens are not enough. The built-in themes in [`themes/`](..) are complete examples: Notebook sets mostly tokens, Pixel Paper and Arcade restyle nearly every component. What you override is syncem's core style, in [`web/ui/index.css`](../../web/ui/index.css), [`manage.css`](../../web/ui/manage.css), [`auth.css`](../../web/ui/auth.css) and [`language.css`](../../web/ui/language.css); open the browser's inspector to see which core rule paints an element.
 
 Within your own file the usual cascade applies: of two rules with equal specificity, the later wins. Write the base rule first, then its states, then the variants and their states:
 
@@ -177,7 +177,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.btn`, `.btn.primary`, `.btn.danger`, `.btn.ghost`, `.btn.small` | buttons |
 | `.icon-btn` | round icon-only button |
 | `.chip` | small framed control: folder download, sort menu, machine picker |
-| `.lang-switch` | the VI / EN button |
+| `.lang-switch`, `.lang-switch button`, `.lang-switch button[aria-pressed="true"]` | the VI / EN switch; the current language is pressed |
 | `.sheet`, `.sheet-backdrop`, `.sheet-head`, `.sheet-item`, `.sheet-item.danger`, `.sheet-buttons`, `.sheet h3`, `.sheet .desc`, `.sheet .field` | bottom sheet / dialog |
 | `.toast`, `.toast.error` | short message |
 | `.preview-bar`, `.preview-text`, `.preview-away`, `.preview-buttons` | bar shown while a theme is being tried |
@@ -211,6 +211,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.section`, `.section h2`, `.fold`, `.fold > summary`, `.fold-body`, `.fold .chev` | sections, some folding |
 | `.hero`, `.avatar` | greeting |
 | `.tiles`, `.tile`, `.tile-t`, `.tile-s` | shortcut tiles |
+| `.tiles.live`, `.tile-h`, `.node-dot` (`.on`, `.wait`, `.warn`) | tiles whose status line follows a live check: devices in the picker, addresses in a device's sheet |
 | `.ico`, `.ico.yellow`, `.ico.green`, `.ico.small` | round icon badges |
 | `.items`, `.item`, `.item-title`, `.item-sub`, `.badge` (`.admin`, `.ok`, `.warn`, `.me`), `.count`, `.dot`, `.dot.on` | lists of people, sessions, addresses |
 | `.f`, `.f > span`, `.f input`, `.f select`, `.f textarea`, `.tick` | form fields |

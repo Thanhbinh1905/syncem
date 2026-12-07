@@ -247,16 +247,10 @@ function menuSheet(title, items) {
 
 /* ---------- moving to another node ---------- */
 
-// best measures a node's addresses and returns the fastest that answers as that node.
-async function best(addrs, nodeID) {
-  const live = await P.measure(addrs.map((a) => (typeof a === "string" ? { url: a, kind: "extra" } : a)), nodeID);
-  return live[0];
-}
-
 async function goControl(tab) {
   const view = $("#view");
   view.innerHTML = `<section class="section card"><p class="lead"><span class="spin"></span>${i18n("ui.transferring-to-the-control-device")}</p></section>`;
-  const b = await best(D.control_urls || [], D.control_node);
+  const b = await P.reach((D.control_urls || []).map((url) => ({ url, kind: "extra" })), D.control_node);
   if (!b) {
     view.innerHTML = `<section class="section card"><h2>${i18n("ui.can-t-reach-the-control-device")}</h2>
       <p class="lead">${i18n("ui.accounts-users-and-devices-are-managed-on-the-control")}</p>
@@ -858,7 +852,7 @@ function nodeBox(n) {
   const state = n.online ? i18n("ui.online.status") : i18n("ui.offline.status") + fmtAgo(n.last_seen);
   return `
     <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.connected.parenthetical") : ""}: ${esc(state)}. ${i18n("ui.view-details")}">
-      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.device.controlLabel") : "tham gia"}</span><span class="dot${n.online ? " on" : ""}"></span></span>
+      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.device.controlLabel") : i18n("ui.device.memberLabel")}</span><span class="dot${n.online ? " on" : ""}"></span></span>
       <span class="mbox-name">${esc(n.name)}</span>
       <span class="mbox-sub">${esc(state)}</span>
       ${n.self ? `<span class="badge me">${i18n("ui.connected")}</span>` : ""}
@@ -867,11 +861,13 @@ function nodeBox(n) {
 }
 
 function relayBox(r, i) {
+  const count = r.users.length;
+  const devices = esc(count === 1 ? i18n("manage.relay.deviceCount.one", { count }) : i18n("manage.relay.deviceCount.other", { count }));
   return `
-    <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.relay")} ${esc(r.via ? shortVia(r.via) : "")}: ${r.users.length} ${i18n("ui.device")}. ${i18n("ui.view-details")}">
+    <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.relay")} ${esc(r.via ? shortVia(r.via) : "")}: ${devices}. ${i18n("ui.view-details")}">
       <span class="mbox-top"><span class="ico">${svg("server")}</span><span class="mbox-role">relay</span></span>
       <span class="mbox-name">${esc(r.via ? shortVia(r.via) : i18n("ui.unknown"))}</span>
-      <span class="mbox-sub">${r.users.length} ${i18n("ui.device")}</span>
+      <span class="mbox-sub">${devices}</span>
     </button>`;
 }
 
@@ -891,14 +887,52 @@ function wires(dg, nodes, relays, animate) {
     const dy = Math.max(18, (b.y - a.y) * 0.55);
     return `M${a.x.toFixed(1)} ${a.y.toFixed(1)} C${a.x.toFixed(1)} ${(a.y + dy).toFixed(1)} ${b.x.toFixed(1)} ${(b.y - dy).toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
   };
+  const box = (el) => {
+    const top = at(el, "top", 0), end = at(el, "bottom", 1);
+    return { left: top.x, right: end.x, top: top.y, bottom: end.y };
+  };
+  const cards = $$(".mbox:not(.relay)", dg).map((el) => ({ el, ...box(el) }));
+  const route = (el, to, frac, pad) => {
+    const a = at(el, "bottom", frac);
+    const between = cards.filter((c) => c.el !== el && c.top > a.y - 1 && c.bottom < to.top);
+    if (!between.length) return { a, x: a.x };
+    const top = Math.min(...between.map((c) => c.top)), bottom = Math.max(...between.map((c) => c.bottom));
+    const ideal = (a.x + (to.left + to.right) / 2) / 2;
+    const taken = between.map((c) => [c.left - pad, c.right + pad]).sort((p, q) => p[0] - q[0]);
+    const free = [];
+    let x = -pad;
+    for (const [l, r] of taken) {
+      if (l > x) free.push([x, l]);
+      x = Math.max(x, r);
+    }
+    free.push([x, dg.clientWidth + pad]);
+    const gx = free.map(([l, r]) => Math.min(Math.max(ideal, l), r)).reduce((p, q) => (Math.abs(q - ideal) < Math.abs(p - ideal) ? q : p));
+    const own = box(el);
+    const under = gx > own.left && gx < own.right;
+    const s = under
+      ? { x: Math.min(Math.max(gx, own.left + 18), own.right - 18), y: own.bottom }
+      : { x: gx < own.left ? own.left : own.right, y: own.top + (own.bottom - own.top) * 0.62 };
+    return { a: s, x: gx, gap: { top, bottom }, under };
+  };
+  const f = (n) => n.toFixed(1);
+  const path = (w, b) => {
+    const { a, x, gap } = w;
+    if (!gap) return curve(a, b);
+    const dy = Math.max(18, (gap.top - a.y) * 0.6), dy2 = Math.max(18, (b.y - gap.bottom) * 0.55);
+    return `M${f(a.x)} ${f(a.y)} C${f(w.under ? a.x : x)} ${f(w.under ? a.y + dy : a.y)} ${f(x)} ${f(gap.top - dy)} ${f(x)} ${f(gap.top)} L${f(x)} ${f(gap.bottom)} ` +
+      `C${f(x)} ${f(gap.bottom + dy2)} ${f(b.x)} ${f(b.y - dy2)} ${f(b.x)} ${f(b.y)}`;
+  };
   const out = [];
   const host = $(".mbox.host", dg);
-  const members = nodes.filter((n) => n.id !== D.control_node);
   if (host) {
-    members.forEach((n, i) => {
-      const el = $(`[data-node="${CSS.escape(n.id)}"]`, dg);
-      if (!el) return;
-      const d = curve(at(host, "bottom", (i + 1) / (members.length + 1)), at(el, "top"));
+    const members = nodes
+      .filter((n) => n.id !== D.control_node)
+      .map((n) => ({ n, el: $(`[data-node="${CSS.escape(n.id)}"]`, dg) }))
+      .filter(({ el }) => el)
+      .map(({ n, el }) => ({ n, el, end: at(el, "top") }))
+      .sort((p, q) => p.end.x - q.end.x);
+    members.forEach(({ n, el, end }, i) => {
+      const d = path(route(host, box(el), (i + 1) / (members.length + 1), 4), end);
       const draw = n.online && animate;
       out.push(`<path class="wire${draw ? " draw" : n.online ? "" : " off"}" d="${d}"${draw ? ' pathLength="1"' : ""}/>`);
       if (n.online) out.push(`<path class="wire-flow" d="${d}" pathLength="100"/>`);
@@ -906,11 +940,17 @@ function wires(dg, nodes, relays, animate) {
   }
   relays.forEach((r, ri) => {
     const rel = $(`[data-relay="${ri}"]`, dg);
-    r.users.forEach((u, i) => {
-      const el = $(`[data-node="${CSS.escape(u.node.id)}"]`, dg);
-      if (!el || !rel) return;
-      const d = curve(at(el, "bottom", 0.7), at(rel, "top", (i + 1) / (r.users.length + 1)));
-      out.push(`<path class="wire relay${u.node.online ? "" : " off"}${animate ? " fade" : ""}" d="${d}"/>`);
+    if (!rel) return;
+    const to = box(rel);
+    // Ends are spread along the relay in the order the wires arrive, so they never cross there.
+    const ways = r.users
+      .map((u) => ({ u, el: $(`[data-node="${CSS.escape(u.node.id)}"]`, dg) }))
+      .filter((w) => w.el)
+      .map((w) => ({ ...w, ...route(w.el, to, 0.7, 16) }))
+      .sort((p, q) => p.x - q.x);
+    ways.forEach((w, i) => {
+      const d = path(w, at(rel, "top", (i + 1) / (ways.length + 1)));
+      out.push(`<path class="wire relay${w.u.node.online ? "" : " off"}${animate ? " fade" : ""}" d="${d}"/>`);
     });
   });
   svgEl.innerHTML = out.join("");
@@ -989,21 +1029,42 @@ function nodeSheet(n) {
       <div class="sheet-title"><div class="name">${esc(n.name)}</div><div class="meta">${host ? i18n("ui.control-device") : i18n("ui.member-device")}${n.self ? ` · ${i18n("ui.connected")}` : ""}</div></div>
     </div>
     <dl class="facts">
-      <div><dt>${i18n("ui.status")}</dt><dd><span class="dot${n.online ? " on" : ""}"></span> ${n.online ? i18n("ui.online") : i18n("ui.offline-last-seen") + esc(fmtAgo(n.last_seen))}</dd></div>
+      <div><dt>${i18n("ui.status")}</dt><dd data-status><span class="dot${n.online ? " on" : ""}"></span> ${n.online ? i18n("ui.online") : i18n("ui.offline-last-seen") + esc(fmtAgo(n.last_seen))}</dd></div>
       <div><dt>${i18n("ui.version")}</dt><dd>${esc(n.version || i18n("ui.unknown"))}</dd></div>
       <div><dt>${i18n("manage.nodes.joined")}</dt><dd>${esc(fmtAgo(n.joined))}</dd></div>
     </dl>
     ${copyRow(i18n("ui.device-id"), n.id)}
     <p class="kv">${i18n("ui.address")}</p>
-    ${addrs.length ? addrs.map((a) => copyRow(P.label(a.kind) + (a.via ? " · " + shortVia(a.via) : ""), a.url)).join("") : `<p class="empty-line">${i18n("ui.no-addresses-are-available-beyond-this-device")}</p>`}
+    ${addrs.length ? `<div class="tiles live">${addrs.map((a) => `
+      <button type="button" class="tile" data-addr="${n.addrs.indexOf(a)}" data-copy="${esc(a.url)}" aria-label="${esc(i18n("paths.copyAddress", { url: a.url }))}" title="${i18n("ui.copy")}">
+        <span class="ico small">${svg(ROUTE_ICON[a.kind] || "pin")}</span>
+        <span class="tile-t url">${esc(hostPort(a.url))}</span>
+        <span class="tile-s" aria-live="polite"></span>
+      </button>`).join("")}</div>
+      <p class="hint unreached" data-unreached hidden>${i18n("paths.noReachableHint")}</p>` : `<p class="empty-line">${i18n("ui.no-addresses-are-available-beyond-this-device")}</p>`}
     <div class="sheet-buttons">
       <button type="button" class="btn" data-access>${svg("globe")}${i18n("ui.access")}</button>
       ${n.self ? `<button type="button" class="btn" data-cancel>${i18n("ui.done")}</button>` : `<button type="button" class="btn" data-files>${svg("folder")}${i18n("manage.nodes.openFiles")}</button>`}
     </div>
-    ${host ? "" : `<button type="button" class="link-btn danger sheet-danger" data-remove>${svg("trash")}${i18n("ui.remove-from-system")}</button>`}`, { wide: true });
-  $("[data-access]", sheet).onclick = () => (n.self ? (closeSheet(), (location.hash = "access")) : openNode(n, "/__syncem/manage#access"));
+    ${host ? "" : `<button type="button" class="link-btn danger sheet-danger" data-remove>${svg("trash")}${i18n("ui.remove-from-system")}</button>`}`, { wide: true, onClose: () => checks.stop() });
+  const show = (states) => {
+    const fast = P.fastest(states);
+    states.forEach((st, i) => {
+      const a = n.addrs[i], line = $(`[data-addr="${i}"] .tile-s`, sheet);
+      if (line) line.innerHTML = `<span class="node-dot ${{ ok: "on", checking: "wait", wrong: "warn" }[st.status] || ""}"></span>` +
+        esc(`${P.label(a.kind)}${a.via ? " · " + shortVia(a.via) : ""} · ${P.says(st, st === fast)}`);
+    });
+    // Online for the control, yet nothing answers here: say so instead of "Online".
+    if (!n.online || n.self || fast || states.some((st) => st.status === "checking")) return;
+    $("[data-status]", sheet).innerHTML = `<span class="node-dot warn"></span> ${i18n("paths.noReachable")}`;
+    const hint = $("[data-unreached]", sheet);
+    if (hint) hint.hidden = false;
+  };
+  const checks = P.watch(n.addrs, n.id, show);
+  show(checks.states);
+  $("[data-access]", sheet).onclick = () => (n.self ? (closeSheet(), (location.hash = "access")) : openNode(n, "/__syncem/manage#access", checks));
   const files = $("[data-files]", sheet);
-  if (files) files.onclick = () => openNode(n, "/");
+  if (files) files.onclick = () => openNode(n, "/", checks);
   const remove = $("[data-remove]", sheet);
   if (remove) remove.onclick = async () => {
     if (!(await confirmSheet({ title: `${i18n("ui.remove")}${n.name}?`, desc: i18n("ui.that-device-will-stop-receiving-accounts-and-permissio"), confirm: i18n("ui.remove.action") }))) return;
@@ -1131,9 +1192,14 @@ function relayInfoSheet(s, opener) {
   $("#relay-info-title", sheet).focus({ preventScroll: true });
 }
 
-async function openNode(n, next) {
-  toast(i18n("ui.finding-the-fastest-route"));
-  const b = await best(n.addrs, n.id);
+// openNode moves to a node through the fastest address that has answered,
+// or the first one to answer.
+async function openNode(n, next, checks = P.watch(n.addrs, n.id)) {
+  let b = P.fastest(checks.states);
+  if (!b) {
+    toast(i18n("ui.finding-the-fastest-route"));
+    b = await checks.first;
+  }
   if (!b) return toast(`${i18n("ui.can-t-reach")}${n.name}${i18n("ui.from-this-device")}`, true);
   P.handoff(b.url, next);
 }
