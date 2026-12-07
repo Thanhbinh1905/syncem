@@ -182,8 +182,6 @@
 .advanced-tiles.tiles.live { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .advanced-tile { position: relative; min-width: 0; }
 .advanced-tile .tile { width: 100%; height: 100%; }
-.advanced-tile.warning .tile { border: 2px solid var(--danger); border-inline-start-width: 5px; }
-:is([data-theme="pixel-paper"], [data-theme="arcade"]) .advanced-tile.warning .tile { box-shadow: var(--shadow); }
 .advanced-tile .tile-s { min-width: 0; }
 .advanced-tile .info-btn { position: absolute; inset: 4px 4px auto auto; width: 44px; height: 44px; }
 .advanced-detail { display: block; margin-top: 4px; overflow-wrap: anywhere; }
@@ -373,3 +371,7 @@
   font-size: 16px; line-height: 1; transform: rotate(calc(-4deg * var(--tilt)));
 }
 .relay-steps li:nth-child(even)::before { transform: rotate(calc(3deg * var(--tilt))); }
+}
+
+.advanced-tile.warning .tile { border: 2px solid var(--danger); border-inline-start-width: 5px; }
+:is([data-theme="pixel-paper"], [data-theme="arcade"]) .advanced-tile.warning .tile { box-shadow: var(--shadow); }
