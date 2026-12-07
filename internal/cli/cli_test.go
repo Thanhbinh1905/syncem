@@ -85,6 +85,51 @@ func TestCLIFlow(t *testing.T) {
 	}
 }
 
+func TestLoginReplacesOnlySavedToken(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	first, second := newCLI(t, n.URL), newCLI(t, n.URL)
+	login := func(app *cli.App, args ...string) {
+		t.Helper()
+		args = append([]string{"login", "--user", apptest.Admin, "--password-stdin"}, args...)
+		if out, code := run(app, apptest.Password+"\n", args...); code != 0 {
+			t.Fatalf("login: %d\n%s", code, out)
+		}
+	}
+	login(first)
+	old := first.Config
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range n.App.Control.Sessions(n.App.Control.Policy().Users[0].ID) {
+		if s.Name != "CLI · "+host {
+			t.Fatalf("default token name = %q", s.Name)
+		}
+	}
+	login(second)
+	stale := newCLI(t, n.URL)
+	stale.Config = old
+	if out, code := run(stale, "", "ls"); code != 0 {
+		t.Fatalf("login to a separate config revoked the first token: exit %d\n%s", code, out)
+	}
+	login(first, "--name", "test replacement")
+	found := false
+	for _, s := range n.App.Control.Sessions(n.App.Control.Policy().Users[0].ID) {
+		found = found || s.Name == "test replacement"
+	}
+	if !found {
+		t.Fatal("custom token name was not used")
+	}
+	if out, code := run(stale, "", "ls"); code != cli.ExitAuth {
+		t.Fatalf("replaced token still works: exit %d\n%s", code, out)
+	}
+	for _, app := range []*cli.App{first, second} {
+		if out, code := run(app, "", "ls"); code != 0 {
+			t.Fatalf("valid token stopped working: exit %d\n%s", code, out)
+		}
+	}
+}
+
 func TestAxi(t *testing.T) {
 	app, _ := newApp(t)
 	run(app, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin")

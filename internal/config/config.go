@@ -16,6 +16,8 @@ import (
 // Server configures `syncem serve`.
 type Server struct {
 	Addr           string
+	Name           string
+	RelayName      string
 	Root           string
 	StateDir       string
 	User           string // with Password, imported as the first admin on a fresh install
@@ -50,6 +52,8 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 	fs.SetOutput(stderr)
 	fs.StringVar(&c.Addr, "addr", env("SYNCEM_ADDR", "127.0.0.1:7460"), "plain HTTP listen address, served to loopback and Tailscale only (SYNCEM_ADDR)")
 	fs.StringVar(&c.Root, "root", env("SYNCEM_ROOT", filepath.Join(home, "syncem")), "folder to share (SYNCEM_ROOT)")
+	c.Name = getenv("SYNCEM_NAME")
+	c.RelayName = getenv("SYNCEM_RELAY_NAME")
 	fs.StringVar(&c.StateDir, "state-dir", env("SYNCEM_STATE_DIR", stateDefault), "accounts, keys and certificates (SYNCEM_STATE_DIR)")
 	fs.BoolVar(&c.AllowHTTP, "allow-http", getenv("SYNCEM_ALLOW_HTTP") == "1", "accept plain HTTP from any address, behind your own TLS proxy (SYNCEM_ALLOW_HTTP=1)")
 	fs.StringVar(&c.ACMEDirectory, "acme-directory", getenv("SYNCEM_ACME_DIRECTORY"), "ACME server URL, Let's Encrypt by default (SYNCEM_ACME_DIRECTORY)")

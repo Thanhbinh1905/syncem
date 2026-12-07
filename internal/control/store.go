@@ -66,6 +66,7 @@ type inviteRec struct {
 type nodeRec struct {
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`
+	RelayName  string        `json:"relay_name,omitempty"`
 	SecretHash string        `json:"secret_hash,omitempty"`
 	Addrs      []policy.Addr `json:"addrs"`
 	Joined     int64         `json:"joined"`

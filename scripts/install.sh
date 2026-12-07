@@ -7,6 +7,9 @@
 # --system      system service (root): binary in /usr/local/bin, config in /etc/syncem
 # --join CODE   join an existing syncem system with a code from its Machines page
 # --relay HOST  install the relay instead (root, on a VPS); HOST is its public name or IP
+# --name NAME   name this machine when joining
+# --relay-name HOST  override the relay name when joining
+# --yes         accept join defaults without prompts
 # --binary F    install file F instead of downloading the latest release
 # --root DIR    folder to share (default ~/syncem); also changes an existing install
 # --port N      plain HTTP port for this machine and Tailscale (default 7460); also changes an existing install
@@ -20,6 +23,9 @@ SHARE=""
 PORT=""
 JOIN=""
 RELAY_HOST=""
+NODE_NAME=""
+RELAY_NAME=""
+YES=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -31,7 +37,15 @@ while [ $# -gt 0 ]; do
     --binary) BINARY="$2"; shift ;;
     --root) SHARE="$2"; shift ;;
     --port) PORT="$2"; shift ;;
-    -h|--help) echo "usage: install.sh [--user|--system|--relay HOST|--no-service] [--join CODE] [--binary FILE] [--root DIR] [--port N]"; exit 0 ;;
+    --name) NODE_NAME="$2"; shift ;;
+    --relay-name) RELAY_NAME="$2"; shift ;;
+    --yes) YES=1 ;;
+    -h|--help)
+      printf '%s\n' 'usage: install.sh [--user|--system|--relay HOST|--no-service] [--join CODE [--name NAME] [--relay-name HOST] [--yes]] [--binary FILE] [--root DIR] [--port N]' \
+        'HOST is the public name or IP of the relay. Nodes dial the HOST written into its pairing code.' \
+        'Reread the pairing code with: sudo cat /var/lib/syncem-relay/pairing-code' \
+        'With --join, --yes accepts the defaults without prompting.'
+      exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -62,7 +76,47 @@ case "$MODE" in
     RESTART="systemctl --user restart syncem"
     ;;
 esac
+sanitize_name() {
+  printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs 'a-z0-9-' '-' | sed 's/^-*//' | cut -c1-63 | sed 's/-*$//'
+}
+
+if [ -n "$JOIN" ]; then
+  [ "$MODE" != none ] && [ "$MODE" != relay ] || die "--join needs a syncem service"
+  case "$JOIN" in *[!a-zA-Z0-9._-]*) die "invalid join code" ;; esac
+  case "$RELAY_NAME" in *[!a-zA-Z0-9.-]*) die "--relay-name needs a DNS hostname" ;; esac
+  [ ! -f "$STATE_DIR/node.json" ] || die "this machine already belongs to a syncem system; remove it on the Machines page and delete $STATE_DIR before joining another"
+  default_name=$(sanitize_name "$(hostname)")
+  default_name=${default_name:-node}
+  default_root=$RUN_HOME/syncem
+  if [ -f "$ENV_FILE" ]; then
+    saved_root=$(sed -n 's/^SYNCEM_ROOT=//p' "$ENV_FILE")
+    default_root=${saved_root:-$default_root}
+  fi
+  if [ "$YES" -eq 0 ] && ( : </dev/tty ) 2>/dev/null; then
+    {
+      if [ -z "$NODE_NAME" ]; then
+        printf 'Machine name [%s]: ' "$default_name"
+        IFS= read -r NODE_NAME || true
+      fi
+      if [ -z "$SHARE" ]; then
+        printf 'Shared folder [%s]: ' "$default_root"
+        IFS= read -r SHARE || true
+      fi
+    } </dev/tty >/dev/tty
+  fi
+  NODE_NAME=${NODE_NAME:-$default_name}
+  SHARE=${SHARE:-$default_root}
+  case "$NODE_NAME" in -*|*-|*[!a-zA-Z0-9-]*) die "machine name must be a DNS label using letters, digits and interior hyphens" ;; esac
+  [ ${#NODE_NAME} -le 63 ] || die "machine name must be at most 63 characters"
+fi
 if [ -n "$SHARE" ]; then
+  case "$SHARE" in \~/*) SHARE=$RUN_HOME/${SHARE#\~/} ;; esac
+  case "$SHARE" in
+    *'
+'*) die "the shared folder cannot contain a newline" ;;
+    /*) ;;
+    *) SHARE=$PWD/$SHARE ;;
+  esac
   mkdir -p "$SHARE"
   SHARE=$(cd "$SHARE" && pwd)
 fi
@@ -96,15 +150,30 @@ fetch_unit() {
 }
 
 if [ "$MODE" = relay ]; then
+  code=/var/lib/syncem-relay/pairing-code
+  case "$RELAY_HOST" in ''|*[!a-zA-Z0-9.:-]*) die "--relay HOST needs a public DNS name or IP address" ;; esac
   fetch_unit syncem-relay.service | sed "s|@HOST@|$RELAY_HOST|" > /etc/systemd/system/syncem-relay.service
   systemctl daemon-reload
-  systemctl enable --now syncem-relay
+  systemctl enable syncem-relay
+  systemctl stop syncem-relay
+  rm -f "$code"
   systemctl restart syncem-relay
-  code=/var/lib/syncem-relay/pairing-code
   i=0
   while [ ! -s "$code" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   [ -s "$code" ] || die "the relay did not start: journalctl -u syncem-relay"
   say "relay: listening on port 443 as $RELAY_HOST"
+  host_ips=$(getent ahosts "$RELAY_HOST" 2>/dev/null | awk '{print $1}' | sort -u)
+  public_ip=$(curl -4fsS --max-time 3 https://api.ipify.org 2>/dev/null || true)
+  if [ -z "$public_ip" ] || ! printf '%s\n' "$host_ips" | grep -Fxq "$public_ip"; then
+    public_ipv6=$(curl -6fsS --max-time 3 https://api6.ipify.org 2>/dev/null || true)
+    if [ -z "$public_ipv6" ] || ! printf '%s\n' "$host_ips" | grep -Fxq "$public_ipv6"; then
+      if [ -n "$public_ip$public_ipv6" ]; then
+        say "warning: $RELAY_HOST does not resolve to this machine's public IP ($public_ip${public_ipv6:+ $public_ipv6})" >&2
+      else
+        say "warning: could not verify that $RELAY_HOST resolves to this machine's public IP" >&2
+      fi
+    fi
+  fi
   say "pairing code (paste it on a machine's Access page, under the relay section):"
   cat "$code"
   exit 0
@@ -114,7 +183,8 @@ fi
 # set_var KEY VALUE replaces the line in place (or appends it), keeping the file owner-only.
 set_var() {
   tmp_env=$(mktemp "$CONF_DIR/.env.XXXXXX")
-  awk -v k="$1" -v v="$2" '
+  SYNCEM_INSTALL_VALUE=$2 awk -v k="$1" '
+    BEGIN { v = ENVIRON["SYNCEM_INSTALL_VALUE"] }
     index($0, k "=") == 1 { print k "=" v; done = 1; next }
     { print }
     END { if (!done) print k "=" v }' "$ENV_FILE" > "$tmp_env"
@@ -128,6 +198,11 @@ del_var() {
   mv "$tmp_env" "$ENV_FILE"
 }
 get_var() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+clear_join() {
+  del_var SYNCEM_JOIN
+  del_var SYNCEM_NAME
+  del_var SYNCEM_RELAY_NAME
+}
 
 mkdir -p "$CONF_DIR"
 if [ ! -f "$ENV_FILE" ]; then
@@ -150,7 +225,8 @@ else
   say "config: $ENV_FILE (kept${SHARE:+, root updated}${PORT:+, port updated})"
 fi
 if [ -n "$JOIN" ]; then
-  [ ! -f "$STATE_DIR/node.json" ] || die "this machine already belongs to a syncem system; remove it on the Machines page and delete $STATE_DIR before joining another"
+  set_var SYNCEM_NAME "$NODE_NAME"
+  set_var SYNCEM_RELAY_NAME "$RELAY_NAME"
   set_var SYNCEM_JOIN "$JOIN"
 fi
 SHARE=$(get_var SYNCEM_ROOT)
@@ -160,9 +236,10 @@ mkdir -p "$SHARE"
 
 # 3. Service
 if [ "$MODE" = system ]; then
-  fetch_unit syncem.service | sed "s|@USER@|$RUN_USER|; s|@ROOT@|$SHARE|" > /etc/systemd/system/syncem.service
+  unit_root=$(printf '%s' "$SHARE" | sed 's/[%]/%%/g; s/[\\"]/\\&/g; s/[\\&|]/\\&/g')
+  fetch_unit syncem.service | sed "s|@USER@|$RUN_USER|; s|@ROOT@|\"$unit_root\"|" > /etc/systemd/system/syncem.service
   systemctl daemon-reload
-  systemctl enable --now syncem
+  systemctl enable syncem
   systemctl restart syncem
   AS="sudo -u $RUN_USER"
   LOGS="journalctl -u syncem"
@@ -170,7 +247,7 @@ else
   mkdir -p "$HOME/.config/systemd/user"
   fetch_unit syncem-user.service > "$HOME/.config/systemd/user/syncem.service"
   systemctl --user daemon-reload
-  systemctl --user enable --now syncem
+  systemctl --user enable syncem
   systemctl --user restart syncem
   if [ "$(loginctl show-user "$RUN_USER" -p Linger --value 2>/dev/null)" != yes ]; then
     say "note: run 'sudo loginctl enable-linger $RUN_USER' so syncem keeps running after you log out"
@@ -183,7 +260,10 @@ fi
 i=0
 until curl -fsS -o /dev/null "http://127.0.0.1:$PORT/healthz" 2>/dev/null; do
   i=$((i + 1))
-  [ $i -lt 40 ] || die "syncem did not start: $LOGS"
+  if [ $i -ge 40 ]; then
+    [ -z "$JOIN" ] || clear_join
+    die "syncem did not start: $LOGS"
+  fi
   sleep 0.5
 done
 say "sharing: $SHARE"
@@ -191,9 +271,13 @@ say "sharing: $SHARE"
 if [ -n "$JOIN" ]; then
   i=0
   while [ ! -f "$STATE_DIR/node.json" ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
-  [ -f "$STATE_DIR/node.json" ] || { del_var SYNCEM_JOIN; die "joining failed (a machine that already has accounts cannot join): $LOGS"; }
-  del_var SYNCEM_JOIN
+  clear_join
+  [ -f "$STATE_DIR/node.json" ] || die "joining failed: $LOGS"
   say "joined: this machine now appears on the Machines page of your syncem system"
+  relay_note=$(sed -n 's/.*"relay_note":[[:space:]]*"\([^"]*\)".*/\1/p' "$STATE_DIR/access.json" 2>/dev/null || true)
+  [ -z "$relay_note" ] || say "$relay_note"
+  relay_host=$(sed -n 's/.*"relay_host":[[:space:]]*"\([^"]*\)".*/\1/p' "$STATE_DIR/access.json" 2>/dev/null || true)
+  [ -z "$relay_host" ] || say "public address: https://$relay_host"
   exit 0
 fi
 

@@ -174,16 +174,23 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 			if !ctrl.NeedsSetup() {
 				return errors.New("this machine already has accounts")
 			}
-			newID, name, err := cluster.Join(jctx, client, code, rt.Name(), rt.Addresses(), version)
+			name := rt.Name()
+			if cfg.Name != "" {
+				name = control.SanitizeNodeName(cfg.Name)
+			}
+			newID, joined, err := cluster.Join(jctx, client, code, cluster.JoinRequest{
+				Name: name, Addrs: rt.Addresses(), Version: version, RelayName: cfg.RelayName,
+			})
 			if err != nil {
 				return err
 			}
-			if name != rt.Name() {
-				s := rt.Settings()
-				s.Name = name
-				if _, err := rt.Update(s); err != nil {
-					return err
-				}
+			s := node.CheckRelayName(jctx, rt.Settings(), joined.RelayName, joined.RelayCode)
+			s.Name = joined.Name
+			if s.RelayNote != "" {
+				log.Warn(s.RelayNote)
+			}
+			if err := cluster.SaveSettings(state("access.json"), s); err != nil {
+				return err
 			}
 			if err := cluster.SaveIdentity(state("node.json"), newID); err != nil {
 				return err
@@ -211,13 +218,12 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 		}
 		go flushEvery(ctx, ctrl, log)
 	case cluster.RoleMember:
-		member = cluster.NewMember(id, state("policy.json"), client, log, func() (string, []policy.Addr) { return rt.Name(), rt.Addresses() }, version)
+		member = cluster.NewMember(id, state("policy.json"), client, log, func() (string, []policy.Addr) { return rt.Name(), rt.Addresses() }, version, rt.ApplyRelayName)
 		src = member
 		controlURLs = member.ControlURLs
 		removed = member.Removed
 		endSession = member.EndSession
 		rt.OnChange(func() { go member.Beat(ctx) })
-		go member.Run(ctx)
 	}
 	a.Control, a.Member, a.NodeID = ctrl, member, src.NodeID()
 
@@ -268,6 +274,9 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	}, cfg.AllowHTTP)
 	a.Router = router
 	rt.Start(ctx)
+	if member != nil {
+		go member.Run(ctx)
+	}
 	if ctrl != nil {
 		if err := ctrl.SetSelf(rt.Name(), rt.Addresses(), version); err != nil {
 			return nil, err

@@ -46,7 +46,7 @@ type command struct {
 
 func (a *App) commands() []command {
 	return []command{
-		{"login", "login <server-url> --user <name> [--password-stdin]", "save a token for the server", (*App).login},
+		{"login", "login <server-url> --user <name> [--name <token-name>] [--password-stdin]", "save a token for the server", (*App).login},
 		{"logout", "logout", "forget the saved token", (*App).logout},
 		{"ls", "ls [folder] [-q <text>] [--limit N]", "list a folder, newest first, or search names below it", (*App).ls},
 		{"push", "push <file|folder|->... [--to <folder>] [--name <name>] [--overwrite]", "upload; an existing name gets \" (1)\" unless --overwrite", (*App).push},

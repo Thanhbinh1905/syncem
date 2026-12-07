@@ -26,6 +26,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/client"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/relay"
 )
 
 type req struct {
@@ -646,6 +647,52 @@ func TestCluster(t *testing.T) {
 	if res, _ := send(t, nil, req{method: "GET", url: laptop.URL + "/?json", bearer: adminTok}); res.StatusCode != 401 {
 		t.Errorf("removed laptop still serves: %d", res.StatusCode)
 	}
+}
+
+func TestMemberRelayFromJoinAndAdminOverride(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	code := relay.Pairing{Addr: "localhost:1", Fingerprint: strings.Repeat("0", 64), Secret: "test-relay-secret"}.Encode()
+	settings := pc.App.Runtime.Settings()
+	settings.RelayCode, settings.RelayHost = code, "pc.example.invalid"
+	if _, err := pc.App.Runtime.Update(settings); err != nil {
+		t.Fatal(err)
+	}
+	member := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	peer := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Desk"})
+	if got := peer.App.Member.Policy().RelayName; got != "desk.example.invalid" {
+		t.Fatalf("peer received the wrong relay name: %q", got)
+	}
+	memberSettings := member.App.Runtime.Settings()
+	if memberSettings.RelayHost != "" || !strings.Contains(memberSettings.RelayNote, "laptop.example.invalid") {
+		t.Fatalf("join should skip the claim and identify the missing record: host=%q note=%q", memberSettings.RelayHost, memberSettings.RelayNote)
+	}
+	tok := token(t, pc.URL, apptest.Admin, apptest.Password)
+	res, body := send(t, nil, req{method: "GET", url: pc.URL + "/api/admin/nodes", bearer: tok})
+	if res.StatusCode != 200 || !strings.Contains(body, `"relay_name":"laptop.example.invalid"`) || strings.Contains(body, code) {
+		t.Fatalf("admin node list did not show the inherited name without the secret: %d %s", res.StatusCode, body)
+	}
+	res, body = send(t, nil, req{method: "GET", url: member.URL + "/api/node/access", bearer: tok})
+	if res.StatusCode != 200 || !strings.Contains(body, memberSettings.RelayNote) {
+		t.Fatalf("Access API did not report the skipped claim: %d %s", res.StatusCode, body)
+	}
+	endpoint := pc.URL + "/api/admin/nodes/" + member.App.NodeID + "/relay-name"
+	setName := func(name string) (*http.Response, string) {
+		return send(t, nil, req{method: "PUT", url: endpoint, hdr: map[string]string{"X-Syncem": "1"}, body: fmt.Sprintf(`{"relay_name":%q}`, name), bearer: tok})
+	}
+	if res, body := setName("https://localhost"); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid relay name: %d %s", res.StatusCode, body)
+	}
+	if res, body := setName("desk.example.invalid"); res.StatusCode != http.StatusConflict {
+		t.Fatalf("duplicate relay name: %d %s", res.StatusCode, body)
+	}
+	res, body = setName("localhost")
+	if res.StatusCode != 200 {
+		t.Fatalf("set relay name: %d %s", res.StatusCode, body)
+	}
+	apptest.WaitFor(t, "member relay override", func() bool {
+		s := member.App.Runtime.Settings()
+		return s.RelayHost == "localhost" && s.RelayCode == code && s.RelayNote == ""
+	})
 }
 
 func TestAccessSettingsAndCheck(t *testing.T) {
