@@ -212,14 +212,15 @@ func splitNode(p string) (string, string, bool) {
 }
 
 type homeView struct {
-	Version  string   `json:"cli_version"`
-	Server   string   `json:"server,omitempty"`
-	User     string   `json:"user,omitempty"`
-	LoggedIn bool     `json:"logged_in"`
-	Folders  int      `json:"root_folders"`
-	Files    int      `json:"root_files"`
-	Problem  string   `json:"problem,omitempty"`
-	Commands []string `json:"commands"`
+	Version  string         `json:"cli_version"`
+	Server   string         `json:"server,omitempty"`
+	User     string         `json:"user,omitempty"`
+	LoggedIn bool           `json:"logged_in"`
+	Folders  int            `json:"root_folders"`
+	Files    int            `json:"root_files"`
+	Problem  string         `json:"problem,omitempty"`
+	Commands []string       `json:"commands"`
+	Scopes   []client.Scope `json:"scopes,omitempty"`
 }
 
 func (a *App) status(ctx context.Context) homeView {
@@ -231,7 +232,7 @@ func (a *App) status(ctx context.Context) homeView {
 	if err != nil {
 		return v
 	}
-	if v.User, err = c.Whoami(ctx); err != nil {
+	if v.User, v.Scopes, err = c.Whoami(ctx); err != nil {
 		v.Problem = err.Error()
 		return v
 	}
@@ -262,10 +263,26 @@ func (a *App) home(ctx context.Context, jsonOut bool) error {
 		if v.User != "" {
 			p.kv("user", v.User)
 		}
-		p.kv("root", plural(v.Folders, "folder", "folders")+", "+plural(v.Files, "file", "files"))
+		if len(v.Scopes) != 0 {
+			rows := make([][]string, 0, len(v.Scopes))
+			for _, s := range v.Scopes {
+				folder := "/"
+				if s.Path != "." {
+					folder += s.Path
+				}
+				rows = append(rows, []string{s.NodeID, folder, s.Access})
+			}
+			p.table("scopes", []string{"node_id", "folder", "access"}, rows)
+		} else {
+			p.kv("root", plural(v.Folders, "folder", "folders")+", "+plural(v.Files, "file", "files"))
+		}
 		p.list("commands", v.Commands)
-		p.help("Run `syncem push <file>` to send a file to the shared folder",
-			"Run `syncem ls` to see what is there, newest first")
+		if len(v.Scopes) != 0 {
+			p.help("Run `syncem nodes` to list your machines, then `syncem ls machine:/folder` to open a folder")
+		} else {
+			p.help("Run `syncem push <file>` to send a file to the shared folder",
+				"Run `syncem ls` to see what is there, newest first")
+		}
 	case v.Server != "":
 		p.kv("server", v.Server)
 		p.kv("status", "cannot use saved login: "+v.Problem)

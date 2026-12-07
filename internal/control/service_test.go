@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -69,6 +70,58 @@ func TestSetupAndLogin(t *testing.T) {
 	}
 	if seeded, _ := again.Seed("x", "password1"); seeded {
 		t.Fatal("seed must not add a user to a set-up cluster")
+	}
+}
+
+func TestStoredSingleScopeKeepsItsToken(t *testing.T) {
+	s, c, file := open(t)
+	u := must[policy.User](t)(s.Setup(s.SetupCode(), "admin", "password1"))
+	grant := policy.Grant{UserID: u.ID, NodeID: s.NodeID(), Path: "Archive", Access: policy.Read}
+	signed, issued, err := s.NewSession(u.ID, policy.KindAPI, "agent", 0, []policy.Grant{grant}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := must[*state](t)(load(file))
+	old.Sessions[0].Scopes = nil
+	old.Sessions[0].Scope = &grant
+	if err := save(file, old); err != nil {
+		t.Fatal(err)
+	}
+	reopened := must[*Service](t)(Open(file, "pc", c.now))
+	pol := reopened.Policy()
+	claims, err := token.Verify(pol.ControlKey, signed)
+	if err != nil || claims.Session != issued.ID || claims.Cluster != pol.ClusterID {
+		t.Fatalf("old token no longer verifies: %+v %v", claims, err)
+	}
+	sess, ok := pol.Session(claims.Session)
+	if !ok || !sess.Scoped() || len(sess.AccessScopes()) != 1 || sess.AccessScopes()[0] != grant {
+		t.Fatalf("old session has wrong scopes: %+v", sess)
+	}
+	v := pol.View(u, reopened.NodeID(), sess.AccessScopes())
+	if !v.Can("Archive/file", false) || v.Can("Archive/file", true) || v.Can("Private/file", false) {
+		t.Fatal("old session lost its read-only folder restriction")
+	}
+}
+
+func TestOlderNodesDoNotReadMultiScopeTokensAsUnscoped(t *testing.T) {
+	s, _, _ := open(t)
+	u := must[policy.User](t)(s.Setup(s.SetupCode(), "admin", "password1"))
+	_, sess, err := s.NewSession(u.ID, policy.KindAPI, "agent", 0, []policy.Grant{
+		{NodeID: s.NodeID(), Path: "Archive", Access: policy.Read},
+		{NodeID: s.NodeID(), Path: "Drop", Access: policy.Write},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := must[[]byte](t)(json.Marshal(sess))
+	var legacy struct {
+		Scope *policy.Grant `json:"scope"`
+	}
+	if err := json.Unmarshal(wire, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Scope == nil || legacy.Scope.NodeID != "" {
+		t.Fatalf("older node would not deny the token everywhere: %s", wire)
 	}
 }
 

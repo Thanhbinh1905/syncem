@@ -52,7 +52,7 @@ type Principal struct {
 }
 
 // Admin reports whether the user is an admin with an unscoped session.
-func (p *Principal) Admin() bool { return p.User.Role == policy.RoleAdmin && p.Session.Scope == nil }
+func (p *Principal) Admin() bool { return p.User.Role == policy.RoleAdmin && !p.Session.Scoped() }
 
 // Authenticator checks credentials. ctrl is nil on a member node, which cannot check passwords.
 type Authenticator struct {
@@ -94,7 +94,7 @@ func (a *Authenticator) FromToken(tok string) (*Principal, error) {
 	if !ok || u.Locked {
 		return nil, ErrUnauthorized
 	}
-	return &Principal{User: u, Session: sess, View: p.View(u, a.src.NodeID(), sess.Scope), Token: tok}, nil
+	return &Principal{User: u, Session: sess, View: p.View(u, a.src.NodeID(), sess.AccessScopes()), Token: tok}, nil
 }
 
 // Authenticate accepts the session cookie, a bearer token or Basic credentials.

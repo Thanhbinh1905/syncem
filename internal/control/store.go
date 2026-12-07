@@ -41,15 +41,20 @@ type userRec struct {
 }
 
 type sessionRec struct {
-	ID       string        `json:"id"`
-	UserID   string        `json:"user_id"`
-	Kind     string        `json:"kind"`
-	Name     string        `json:"name"`
-	Created  int64         `json:"created"`
-	Expires  int64         `json:"expires,omitempty"`
-	LastSeen int64         `json:"last_seen,omitempty"`
-	LastIP   string        `json:"last_ip,omitempty"`
-	Scope    *policy.Grant `json:"scope,omitempty"`
+	ID       string         `json:"id"`
+	UserID   string         `json:"user_id"`
+	Kind     string         `json:"kind"`
+	Name     string         `json:"name"`
+	Created  int64          `json:"created"`
+	Expires  int64          `json:"expires,omitempty"`
+	LastSeen int64          `json:"last_seen,omitempty"`
+	LastIP   string         `json:"last_ip,omitempty"`
+	Scopes   []policy.Grant `json:"scopes,omitempty"`
+	Scope    *policy.Grant  `json:"scope,omitempty"`
+}
+
+func (r sessionRec) session() policy.Session {
+	return policy.Session{ID: r.ID, UserID: r.UserID, Kind: r.Kind, Expires: r.Expires, Scopes: r.Scopes, Scope: r.Scope}
 }
 
 type inviteRec struct {

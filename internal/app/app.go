@@ -267,7 +267,7 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 			Registry: reg,
 			GitHub:   &theme.GitHub{API: cfg.GitHubAPI, Codeload: cfg.GitHubCodeload, Client: &http.Client{Timeout: time.Minute}},
 			Sync:     syncThemes,
-		}),
+		}, fsvc, client),
 		Files:  fh,
 		Links:  lh,
 		DAV:    dav.NewHandler(fsvc, log),

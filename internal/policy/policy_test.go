@@ -8,9 +8,9 @@ func TestView(t *testing.T) {
 		{UserID: "u", NodeID: "pc", Path: "Movies/2024", Access: Read},
 	}}
 	admin := View{NodeID: "pc", Admin: true}
-	scoped := View{NodeID: "pc", Admin: true, Scope: &Grant{NodeID: "pc", Path: "Drop", Access: Write}}
-	scopedRO := View{NodeID: "pc", Grants: member.Grants, Scope: &Grant{NodeID: "pc", Path: "Photos/2025", Access: Read}}
-	otherNode := View{NodeID: "pc", Admin: true, Scope: &Grant{NodeID: "laptop", Path: ".", Access: Write}}
+	scoped := View{NodeID: "pc", Admin: true, Scopes: []Grant{{NodeID: "pc", Path: "Drop", Access: Write}}}
+	scopedRO := View{NodeID: "pc", Grants: member.Grants, Scopes: []Grant{{NodeID: "pc", Path: "Photos/2025", Access: Read}}}
+	otherNode := View{NodeID: "pc", Admin: true, Scopes: []Grant{{NodeID: "laptop", Path: ".", Access: Write}}}
 
 	tests := []struct {
 		name  string
@@ -81,7 +81,7 @@ func TestVisible(t *testing.T) {
 	if !p.Visible(User{ID: "a", Role: RoleAdmin}, "laptop", nil) {
 		t.Fatal("admin sees every node")
 	}
-	if p.Visible(member, "pc", &Grant{NodeID: "laptop"}) {
+	if p.Visible(member, "pc", []Grant{{NodeID: "laptop"}}) {
 		t.Fatal("a scope hides other nodes")
 	}
 }
@@ -102,7 +102,7 @@ func TestCanLink(t *testing.T) {
 		return p, true
 	}
 	admin := View{NodeID: "pc", Admin: true}
-	scoped := View{NodeID: "pc", Admin: true, Scope: &Grant{NodeID: "pc", Path: "Drop", Access: Write}}
+	scoped := View{NodeID: "pc", Admin: true, Scopes: []Grant{{NodeID: "pc", Path: "Drop", Access: Write}}}
 	tests := []struct {
 		name string
 		v    View

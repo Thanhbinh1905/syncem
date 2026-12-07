@@ -117,5 +117,23 @@ window.SyncemPaths = (() => {
 
   const label = (kind) => KIND[kind] || i18n("ui.direct");
 
-  return { probe, watch, fastest, says, measure, reach, handoff, origin, label };
+  const isPublic = (kind) => kind === "relay" || kind === "domain" || kind === "funnel";
+  const loopback = (url) => /^(localhost|127\.|\[::1\]$)/i.test(new URL(url).hostname);
+  const rank = (a) => isPublic(a.kind) ? 0 : a.kind === "tailscale" ? 1 : loopback(a.url) ? 4 : a.url.startsWith("https:") ? 2 : 3;
+
+  function connectionAddrs(node, currentOrigin) {
+    const addrs = (node?.addrs || []).filter((a) => /^https?:/.test(origin(a.url)));
+    if (node?.self && !addrs.some((a) => origin(a.url) === currentOrigin)) {
+      addrs.push({ url: currentOrigin, kind: "current" });
+    }
+    return addrs.sort((a, b) => rank(a) - rank(b));
+  }
+
+  function connectionNode(nodes, currentOrigin) {
+    const preferred = [...nodes].sort((a, b) => Number(b.self) - Number(a.self));
+    return preferred.find((n) => connectionAddrs(n, currentOrigin).some((a) => isPublic(a.kind)))
+      || preferred.find((n) => connectionAddrs(n, currentOrigin).length) || preferred[0];
+  }
+
+  return { probe, watch, fastest, says, measure, reach, handoff, origin, label, isPublic, connectionAddrs, connectionNode };
 })();

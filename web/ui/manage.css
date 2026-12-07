@@ -170,6 +170,33 @@
   .grant .icon-btn { grid-column: 3; grid-row: 1; }
 }
 
+.token-section, [data-scope-editor] { border: 0; margin: 0; padding: 0; min-width: 0; }
+.token-section + .token-section { margin-top: 14px; }
+.token-section legend { font: 600 21px var(--font-pixel, var(--font-hand)); padding: 0; margin-bottom: 4px; }
+.token-connection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 14px; }
+.token-connection .f { margin-bottom: 6px; }
+.token-connection select { text-overflow: ellipsis; }
+.token-scope {
+  display: grid; align-items: start; gap: 0 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) 42px;
+  border-top: 1px dashed var(--line-soft); padding: 10px 0 4px; margin-top: 4px;
+}
+.token-scope .f { margin-bottom: 6px; }
+.token-scope .icon-btn { margin-top: 16px; color: var(--danger); }
+.token-scope select { text-overflow: ellipsis; }
+.token-suggestions { list-style: none; margin: 0; padding: 0; max-height: 7rem; overflow-y: auto; }
+.token-suggestions:empty { display: none; }
+.token-suggestions .link-btn { text-align: left; overflow-wrap: anywhere; }
+.token-scope .hint { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+[data-add-scope] { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+[data-add-scope] svg { width: 18px; height: 18px; }
+@media (max-width: 540px) {
+  .token-connection { grid-template-columns: minmax(0, 1fr); }
+  .token-connection [name=addr] { font-size: 0.9em; }
+  .token-scope { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 42px; }
+  .token-folder { grid-row: 2; grid-column: 1 / -1; }
+}
+
 /* Longer sheets scroll inside, keeping the tape visible */
 .sheet.wide { width: min(calc(100% - 20px), 620px); }
 .sheet-scroll { max-height: calc(100vh - 60px); max-height: calc(100dvh - 60px); overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px; margin: -2px -4px; }

@@ -317,7 +317,7 @@ function render() {
 
 /* ---------- account ---------- */
 
-const kindName = (s) => (s.kind === "browser" ? i18n("ui.browser") : s.scope ? i18n("ui.scoped-token") : "Token");
+const kindName = (s) => (s.kind === "browser" ? i18n("ui.browser") : s.scopes?.length ? i18n("ui.scoped-token") : "Token");
 
 async function pageAccount(view) {
   const [mine, nodes] = await Promise.all([call("GET", "/api/me/sessions"), call("GET", "/api/nodes")]);
@@ -328,7 +328,8 @@ async function pageAccount(view) {
     <li class="item">
       <div class="item-main">
         <div class="item-title">${esc(s.name || kindName(s))}${s.id === mine.current ? ` <span class="badge ok">${i18n("ui.this-session")}</span>` : ""}</div>
-        <div class="item-sub">${esc(kindName(s))}${s.scope ? ` · ${esc(nodeName(s.scope.node_id))}: /${esc(s.scope.path === "." ? "" : s.scope.path)} (${s.scope.access === "read" ? i18n("ui.permission.readOnly") : i18n("ui.permission.readWrite")})` : ""}</div>
+        <div class="item-sub">${esc(kindName(s))}</div>
+        ${(s.scopes || []).map((g) => `<div class="item-sub">${esc(nodeName(g.node_id))}: /${esc(g.path === "." ? "" : g.path)} (${i18n(g.access === "read" ? "ui.permission.readOnly" : "ui.permission.readWrite")})</div>`).join("")}
         <div class="item-sub">${i18n("ui.used")}${esc(fmtAgo(s.last_seen || s.created))}${s.last_ip ? " · " + esc(s.last_ip) : ""}${s.expires ? " · " + esc(fmtLeft(s.expires)) : ""}</div>
       </div>
       <button type="button" class="link-btn danger" data-end="${esc(s.id)}">${s.id === mine.current ? i18n("ui.sign-out") : s.kind === "browser" ? i18n("ui.sign-out") : i18n("ui.revoke")}</button>
@@ -526,48 +527,177 @@ function nodeOptions(nodes, selected) {
 
 function tokenSheet(kind, nodes) {
   const mount = kind === "mount";
-  const self = nodes.find((n) => n.self) || nodes[0];
+  const connections = !mount && !nodes.some((n) => n.self)
+    ? [{ id: D.node, name: D.node_name, self: true, addrs: D.addrs }, ...nodes]
+    : nodes;
+  const suggested = P.connectionNode(connections, location.origin);
   const sheet = openSheet(`
     <h3>${mount ? i18n("ui.mount-a-drive") : i18n("ui.agent-token")}</h3>
-    <p class="desc">${mount ? i18n("ui.create-a-separate-password-for-the-drive-revoke-it-any") : i18n("ui.the-agent-uses-this-token-instead-of-your-password")}</p>
+    <p class="desc">${i18n("token.portable")}</p>
     <form>
       <label class="f"><span>${i18n("ui.label")}</span><input name="name" placeholder="${mount ? i18n("ui.macbook-finder") : i18n("ui.my-agent")}" autocomplete="off"></label>
-      <label class="f"><span>${i18n("ui.device")}</span><select name="node">${nodeOptions(nodes, self?.id)}</select></label>
-      <label class="tick"><input type="checkbox" name="limit"> ${i18n("ui.limit-to-one-folder")}</label>
-      <div class="cols" data-limit hidden>
-        <label class="f"><span>${i18n("ui.folder.label")}</span><input name="path" placeholder="/Photos" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="f"><span>${i18n("ui.permission")}</span><select name="access"><option value="write">${i18n("ui.read-and-write")}</option><option value="read">${i18n("ui.read-only")}</option></select></label>
-      </div>
+      <fieldset class="token-section">
+        <legend>${i18n("token.connectThrough")}</legend>
+        <p class="hint">${i18n(mount ? "token.mountConnection" : "token.agentConnection")}</p>
+        <div class="token-connection">
+          <label class="f"><span>${i18n("token.machine")}</span><select name="connection">${nodeOptions(connections, suggested?.id)}</select></label>
+          <label class="f"><span>${i18n("token.address")}</span><select name="addr" required aria-describedby="token-reach"></select></label>
+        </div>
+        <p class="hint" id="token-reach" aria-live="polite"></p>
+      </fieldset>
+      <fieldset class="token-section">
+        <legend>${i18n("token.access")}</legend>
+        <label class="tick"><input type="radio" name="mode" value="all" checked> ${i18n("token.all")}</label>
+        <label class="tick"><input type="radio" name="mode" value="limited"${nodes.length ? "" : " disabled"}> ${i18n("token.limited")}</label>
+        <fieldset data-scope-editor hidden disabled>
+          <div data-scopes></div>
+          <button type="button" class="link-btn" data-add-scope>${svg("plus")}${i18n("token.addFolder")}</button>
+        </fieldset>
+      </fieldset>
       <div class="sheet-buttons">
         <button type="button" class="btn" data-cancel>${i18n("ui.cancel.dismiss")}</button>
         <button type="submit" class="btn primary">${i18n("ui.create")}</button>
       </div>
-    </form>`);
+    </form>`, { wide: true });
   const f = $("form", sheet);
-  f.limit.onchange = () => ($("[data-limit]", sheet).hidden = !f.limit.checked);
+  const editor = $("[data-scope-editor]", f);
+  const rows = $("[data-scopes]", f);
+  const add = $("[data-add-scope]", f);
+  const submit = $("button[type=submit]", f);
+  const node = () => connections.find((n) => n.id === f.connection.value);
+  let addrs = [];
+  const reach = () => {
+    const a = addrs.find((a) => a.url === f.addr.value);
+    const key = !a ? "token.noAddress" : P.isPublic(a.kind) ? "token.publicReach" : a.kind === "tailscale" ? "token.tailnetReach" : isLoopback(a.url) ? "token.localReach" : "token.directReach";
+    $("#token-reach", f).textContent = i18n(key);
+  };
+  let issuing = false;
+  const ready = () => (submit.disabled = issuing || !f.addr.value || (f.mode.value === "limited" && !rows.children.length));
+  f.connection.onchange = () => {
+    addrs = P.connectionAddrs(node(), location.origin);
+    f.addr.innerHTML = addrs.map((a) => `<option value="${esc(a.url)}">${esc(a.kind === "current" ? i18n("ui.current-address") : P.label(a.kind))}: ${esc(a.url)}</option>`).join("");
+    reach();
+    ready();
+  };
+  f.addr.onchange = reach;
+  f.connection.onchange();
+  let next = 0;
+  const addScope = (focus) => {
+    const id = `token-folder-${++next}`;
+    rows.insertAdjacentHTML("beforeend", `
+      <div class="token-scope">
+        <label class="f"><span>${i18n("token.machine")}</span><select name="scope-node">${nodeOptions(nodes, nodes.find((n) => n.id === f.connection.value)?.id || nodes[0]?.id)}</select></label>
+        <div class="token-folder">
+          <label class="f"><span>${i18n("token.folder")}</span><input name="path" aria-describedby="${id}-status" placeholder="/Photos" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <ul class="token-suggestions" aria-label="${i18n("token.suggestions")}"></ul>
+        </div>
+        <label class="f"><span>${i18n("token.permission")}</span><select name="access"><option value="read">${i18n("ui.read-only")}</option><option value="write">${i18n("ui.read-and-write")}</option></select></label>
+        <button type="button" class="icon-btn" data-remove-scope aria-label="${i18n("ui.remove-this-permission")}" title="${i18n("ui.remove-this-permission")}">${svg("close")}</button>
+        <p class="hint" id="${id}-status" role="status">${i18n("token.folderHint")}</p>
+      </div>`);
+    const row = rows.lastElementChild;
+    bindScopeLookup(row);
+    $("[data-remove-scope]", row).onclick = () => {
+      const nextFocus = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (nextFocus ? $("[name=path]", nextFocus) : add).focus();
+      ready();
+    };
+    if (focus) $("[name=path]", row).focus();
+    ready();
+  };
+  add.onclick = () => addScope(true);
+  for (const radio of f.mode) radio.onchange = () => {
+    const limited = f.mode.value === "limited";
+    editor.hidden = editor.disabled = !limited;
+    if (limited && !rows.children.length) addScope(false);
+    ready();
+  };
   f.onsubmit = (e) => {
     e.preventDefault();
-    busy($("button[type=submit]", f), async () => {
-      const body = { name: f.name.value.trim(), kind };
-      if (f.limit.checked) body.scope = { node_id: f.node.value, path: f.path.value.trim() || "/", access: f.access.value };
-      const res = await call("POST", "/api/me/tokens", body);
-      const node = nodes.find((n) => n.id === f.node.value);
-      showToken(kind, res, node);
+    if (submit.disabled) return;
+    const body = { name: f.name.value.trim(), kind };
+    if (f.mode.value === "limited") {
+      body.scopes = $$(".token-scope", rows).map((row) => ({
+        node_id: $("[name=scope-node]", row).value,
+        path: $("[name=path]", row).value.trim(),
+        access: $("[name=access]", row).value,
+      }));
+    }
+    const server = f.addr.value.replace(/\/$/, "");
+    const selected = node();
+    issuing = true;
+    busy(submit, async () => showToken(kind, await call("POST", "/api/me/tokens", body), selected, server)).finally(() => {
+      issuing = false;
+      ready();
     });
   };
 }
 
-function showToken(kind, res, node) {
-  const addrs = (node?.addrs || []).filter((a) => !isLoopback(a.url));
-  const secure = addrs.filter((a) => a.url.startsWith("https://"));
-  const list = (secure.length ? secure : addrs.length ? addrs : node?.addrs || []);
+function bindScopeLookup(row) {
+  const input = $("[name=path]", row);
+  const node = $("[name=scope-node]", row);
+  const list = $(".token-suggestions", row);
+  const status = $("[role=status]", row);
+  const access = $("[name=access]", row);
+  let timer, revision = 0;
+  let result = "";
+  const describe = () => {
+    const key = result === "missing" ? (access.value === "write" ? "token.missingWrite" : "token.missingRead")
+      : result === "exists" ? "token.folderExists" : result === "file" ? "token.folderIsFile"
+      : result === "unknown" ? "token.folderUnavailable" : "token.folderHint";
+    status.textContent = i18n(key);
+    input.setCustomValidity(result === "file" ? i18n(key) : "");
+  };
+  const update = () => {
+    const request = ++revision;
+    clearTimeout(timer);
+    result = "";
+    describe();
+    list.replaceChildren();
+    const path = input.value.trim();
+    timer = setTimeout(async () => {
+      if (!row.isConnected) return;
+      try {
+        const query = new URLSearchParams({ node: node.value, path: path || "/" });
+        const data = await call("GET", "/api/me/token-folders?" + query);
+        if (request !== revision || !row.isConnected) return;
+        for (const folder of data.folders) {
+          const value = path && !path.startsWith("/") ? folder.slice(1) : folder;
+          if (value === path) continue;
+          const item = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "link-btn";
+          button.textContent = value;
+          button.onclick = () => {
+            input.value = value;
+            input.focus();
+            update();
+          };
+          item.append(button);
+          list.append(item);
+        }
+        result = path ? data.status : "";
+      } catch {
+        if (request !== revision || !row.isConnected) return;
+        result = "unknown";
+      }
+      describe();
+    }, 150);
+  };
+  input.oninput = node.onchange = update;
+  input.onfocus = () => { if (!input.value && !list.children.length) update(); };
+  access.onchange = describe;
+}
+
+function showToken(kind, res, node, server) {
   if (kind === "mount") {
-    const sheet = openSheet(`
+    openSheet(`
       <h3>${i18n("manage.drive")} ${i18n("ui.of")}${esc(node?.name || i18n("ui.this-device"))}</h3>
       <div class="warn-note">${i18n("ui.this-token-is-shown-only-once-save-it-in-a-password-ma")}</div>
       <p class="kv">${i18n("ui.address")}</p>
-      ${list.length > 1 ? `<label class="f"><select name="addr">${list.map((a) => `<option value="${esc(a.url)}">${esc(P.label(a.kind))}: ${esc(a.url)}</option>`).join("")}</select></label>` : ""}
-      <div data-url>${copyBox((list[0]?.url || location.origin) + "/dav/", i18n("ui.address"))}</div>
+      ${copyBox(server + "/dav/", i18n("ui.address"))}
       <p class="kv">${i18n("ui.username")}</p>${copyBox(res.user, i18n("ui.username"))}
       <p class="kv">${i18n("ui.password")}</p>${copyBox(res.token, "token")}
       <ul class="steps">
@@ -577,14 +707,8 @@ function showToken(kind, res, node) {
         <li>${i18n("ui.linux-files-other-locations-enter-davs-instead-of-http")}</li>
       </ul>
       <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true, onClose: render });
-    const sel = $("select[name=addr]", sheet);
-    if (sel) sel.onchange = () => {
-      $("[data-url]", sheet).innerHTML = copyBox(sel.value + "/dav/", i18n("ui.address"));
-      bindCopy(sheet);
-    };
     return;
   }
-  const server = list[0]?.url || location.origin;
   openSheet(`
     <h3>${i18n("ui.agent-token")}</h3>
     <div class="warn-note">${i18n("ui.this-token-is-shown-only-once")}</div>

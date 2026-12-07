@@ -5,7 +5,9 @@ package policy
 
 import (
 	"crypto/ed25519"
+	"io/fs"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -52,15 +54,25 @@ type Grant struct {
 	Links  bool   `json:"links,omitempty"`
 }
 
-// Session is an active login. Expires is Unix seconds, 0 for never. Scope, when
-// set, narrows an API token to one folder of one node.
+// Session is an active login. Expires is Unix seconds, 0 for never.
 type Session struct {
-	ID      string `json:"id"`
-	UserID  string `json:"user_id"`
-	Kind    string `json:"kind"`
-	Expires int64  `json:"expires,omitempty"`
-	Scope   *Grant `json:"scope,omitempty"`
+	ID      string  `json:"id"`
+	UserID  string  `json:"user_id"`
+	Kind    string  `json:"kind"`
+	Expires int64   `json:"expires,omitempty"`
+	Scopes  []Grant `json:"scopes,omitempty"`
+	Scope   *Grant  `json:"scope,omitempty"`
 }
+
+// AccessScopes reads old sessions as a one-item list.
+func (s Session) AccessScopes() []Grant {
+	if len(s.Scopes) == 0 && s.Scope != nil {
+		return []Grant{*s.Scope}
+	}
+	return s.Scopes
+}
+
+func (s Session) Scoped() bool { return len(s.Scopes) != 0 || s.Scope != nil }
 
 // Addr is one way to reach a node.
 type Addr struct {
@@ -137,8 +149,8 @@ func (p *Policy) Node(id string) (Node, bool) {
 }
 
 // View is what one user may do on one node.
-func (p *Policy) View(u User, nodeID string, scope *Grant) View {
-	v := View{Admin: u.Role == RoleAdmin, Scope: scope, NodeID: nodeID}
+func (p *Policy) View(u User, nodeID string, scopes []Grant) View {
+	v := View{Admin: u.Role == RoleAdmin, Scopes: scopes, NodeID: nodeID}
 	for _, g := range p.Grants {
 		if g.UserID == u.ID && g.NodeID == nodeID {
 			v.Grants = append(v.Grants, g)
@@ -148,19 +160,13 @@ func (p *Policy) View(u User, nodeID string, scope *Grant) View {
 }
 
 // Visible reports whether a user may see a node at all.
-func (p *Policy) Visible(u User, nodeID string, scope *Grant) bool {
-	if scope != nil && scope.NodeID != nodeID {
+func (p *Policy) Visible(u User, nodeID string, scopes []Grant) bool {
+	if len(scopes) != 0 && !slices.ContainsFunc(scopes, func(s Grant) bool { return s.NodeID == nodeID }) {
 		return false
 	}
-	if u.Role == RoleAdmin {
-		return true
-	}
-	for _, g := range p.Grants {
-		if g.UserID == u.ID && g.NodeID == nodeID {
-			return true
-		}
-	}
-	return false
+	return u.Role == RoleAdmin || slices.ContainsFunc(p.Grants, func(g Grant) bool {
+		return g.UserID == u.ID && g.NodeID == nodeID
+	})
 }
 
 // View holds one user's grants on one node. Paths are root-relative with "."
@@ -169,10 +175,19 @@ type View struct {
 	NodeID string
 	Admin  bool
 	Grants []Grant
-	Scope  *Grant
+	Scopes []Grant
 	// Real resolves the symlinks in a path. When set, a user limited to some
 	// folders must also be allowed on the path a symlink leads to.
 	Real func(p string) (string, bool)
+}
+
+// ScopePath accepts a drive-relative folder with optional leading and trailing slashes.
+func ScopePath(p string) (string, bool) {
+	if p == "/" || p == "." {
+		return ".", true
+	}
+	p = strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/")
+	return p, p != "." && fs.ValidPath(p) && !strings.ContainsAny(p, "\\\x00")
 }
 
 // Within reports whether p is g or inside it.
@@ -185,7 +200,7 @@ func (v View) Can(p string, write bool) bool {
 	if !v.can(p, write) {
 		return false
 	}
-	if v.Real == nil || (v.Admin && v.Scope == nil) {
+	if v.Real == nil || (v.Admin && len(v.Scopes) == 0) {
 		return true
 	}
 	real, ok := v.Real(p)
@@ -193,10 +208,10 @@ func (v View) Can(p string, write bool) bool {
 }
 
 func (v View) can(p string, write bool) bool {
-	if s := v.Scope; s != nil {
-		if s.NodeID != v.NodeID || !Within(p, s.Path) || (write && s.Access != Write) {
-			return false
-		}
+	if len(v.Scopes) != 0 && !slices.ContainsFunc(v.Scopes, func(s Grant) bool {
+		return s.NodeID == v.NodeID && Within(p, s.Path) && (!write || s.Access == Write)
+	}) {
+		return false
 	}
 	if v.Admin {
 		return true
@@ -222,7 +237,7 @@ func (v View) CanChange(p string) bool {
 // always may, a member only under a grant with Links on, which must also cover
 // the place a symlink leads to. Scoped sessions may not.
 func (v View) CanLink(p string) bool {
-	if v.Scope != nil || p == "." && !v.Admin {
+	if len(v.Scopes) != 0 || p == "." && !v.Admin {
 		return false
 	}
 	if v.Admin {
@@ -262,7 +277,7 @@ func (v View) Navigable(p string) bool {
 	return false
 }
 
-// roots are the folders the user can read from, narrowed by the scope.
+// roots are the folders the user can read from, narrowed by the token's scopes.
 func (v View) roots() []string {
 	var out []string
 	if v.Admin {
@@ -272,11 +287,14 @@ func (v View) roots() []string {
 			out = append(out, g.Path)
 		}
 	}
-	if s := v.Scope; s != nil {
+	if len(v.Scopes) == 0 {
+		return out
+	}
+	var narrowed []string
+	for _, s := range v.Scopes {
 		if s.NodeID != v.NodeID {
-			return nil
+			continue
 		}
-		var narrowed []string
 		for _, r := range out {
 			switch {
 			case Within(s.Path, r):
@@ -285,9 +303,8 @@ func (v View) roots() []string {
 				narrowed = append(narrowed, r)
 			}
 		}
-		out = narrowed
 	}
-	return out
+	return narrowed
 }
 
 // Quota returns the most specific quota covering p: the folder it applies to and
