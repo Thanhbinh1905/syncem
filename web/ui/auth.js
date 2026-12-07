@@ -21,17 +21,19 @@ document.querySelectorAll('[role="tab"]').forEach((tab) => {
   });
 });
 
+const keepFragment = (next) => next.includes("#") ? next : next + location.hash;
+const loginNext = document.querySelector('form[action="/login"] input[name="next"]');
+if (loginNext) loginNext.value = keepFragment(loginNext.value);
+
 // A member node: find the control and log in there.
 const status = document.getElementById("remote-status");
 if (status) {
   const urls = JSON.parse(status.dataset.controls || "[]") || [];
-  const next = status.dataset.next || "/";
-  const go = (base) => {
-    location.href = base.replace(/\/$/, "") + "/login?to=" + encodeURIComponent(location.origin) + "&next=" + encodeURIComponent(next);
-  };
+  const next = keepFragment(status.dataset.next || "/");
+  const loginURL = (base) => base.replace(/\/$/, "") + "/login?to=" + encodeURIComponent(location.origin) + "&next=" + encodeURIComponent(next);
   SyncemPaths.reach(urls.map((url) => ({ url })), "").then((first) => {
     if (first) {
-      go(first.url);
+      location.href = loginURL(first.url);
       return;
     }
     status.textContent = urls.length
@@ -41,7 +43,7 @@ if (status) {
     for (const u of urls) {
       const li = document.createElement("li");
       const a = document.createElement("a");
-      a.href = u.replace(/\/$/, "") + "/login?to=" + encodeURIComponent(location.origin) + "&next=" + encodeURIComponent(next);
+      a.href = loginURL(u);
       a.textContent = u;
       li.append(a);
       list.append(li);

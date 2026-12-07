@@ -19,6 +19,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/auth"
 	"github.com/Thanhbinh1905/syncem/internal/cluster"
 	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/files"
 	"github.com/Thanhbinh1905/syncem/internal/node"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
 	"github.com/Thanhbinh1905/syncem/internal/relay"
@@ -37,11 +38,13 @@ type Handler struct {
 	version string
 	urls    func() []string // control URLs, for member nodes
 	themes  Themes
+	files   *files.Service
+	client  *http.Client
 }
 
 // New wires the handler. controlURLs lists where the control is reached from a member node.
-func New(a *auth.Authenticator, rt *node.Runtime, pages *web.Pages, log *slog.Logger, version string, controlURLs func() []string, themes Themes) *Handler {
-	return &Handler{a: a, rt: rt, pages: pages, log: log, version: version, urls: controlURLs, themes: themes}
+func New(a *auth.Authenticator, rt *node.Runtime, pages *web.Pages, log *slog.Logger, version string, controlURLs func() []string, themes Themes, drive *files.Service, client *http.Client) *Handler {
+	return &Handler{a: a, rt: rt, pages: pages, log: log, version: version, urls: controlURLs, themes: themes, files: drive, client: client}
 }
 
 func (h *Handler) ctrl() *control.Service { return h.a.Control() }
@@ -56,6 +59,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	mux.HandleFunc("GET /api/cluster/policy", h.policy)
 	mux.HandleFunc("POST /api/cluster/heartbeat", h.heartbeat)
 	mux.HandleFunc("POST /api/cluster/end-session", h.endSessionFromNode)
+	mux.HandleFunc("GET "+peerFoldersPath, h.peerTokenFolders)
 
 	mux.Handle("GET /__syncem/manage", g(h.page))
 	mux.Handle("GET /api/nodes", g(h.nodes))
@@ -64,6 +68,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	mux.Handle("GET /api/me/sessions", g(h.account(h.mySessions)))
 	mux.Handle("DELETE /api/me/sessions/{id}", g(h.account(h.endMySession)))
 	mux.Handle("POST /api/me/tokens", g(h.account(h.newToken)))
+	mux.Handle("GET /api/me/token-folders", g(h.account(h.tokenFolders)))
 
 	mux.Handle("GET /api/admin/users", g(h.admin(h.users)))
 	mux.Handle("PATCH /api/admin/users/{id}", g(h.admin(h.updateUser)))
@@ -141,6 +146,8 @@ func errorOf(err error) (int, string, []any) {
 		return http.StatusForbidden, "errors.currentPassword", nil
 	case errors.Is(err, control.ErrBadCode):
 		return http.StatusBadRequest, "errors.codeExpired", nil
+	case errors.Is(err, control.ErrScopePath):
+		return http.StatusBadRequest, "errors.invalidPath", nil
 	case errors.Is(err, control.ErrInvalid):
 		msg := err.Error()
 		switch {
@@ -189,7 +196,7 @@ func (h *Handler) admin(fn func(http.ResponseWriter, *http.Request) (any, error)
 // it cannot make more tokens, end other sessions or change the password.
 func (h *Handler) account(fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if p := principal(r); p == nil || p.Session.Scope != nil {
+		if p := principal(r); p == nil || p.Session.Scoped() {
 			respond(w, r, nil, fail(http.StatusForbidden, "errors.scopedToken"))
 			return
 		}
@@ -366,7 +373,7 @@ type pageData struct {
 func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	pol := h.a.Policy()
-	d := pageData{User: p.User.Name, UserID: p.User.ID, Admin: p.Admin(), Scoped: p.Session.Scope != nil,
+	d := pageData{User: p.User.Name, UserID: p.User.ID, Admin: p.Admin(), Scoped: p.Session.Scoped(),
 		Node: h.a.NodeID(), NodeName: h.rt.Name(), Control: h.ctrl() != nil, ControlNode: pol.ControlNode,
 		ControlURLs: h.urls(), Version: h.version, Origin: auth.Origin(r), Addrs: h.rt.Addresses()}
 	if err := h.pages.Manage(w, r, http.StatusOK, d); err != nil {
@@ -389,7 +396,7 @@ func (h *Handler) nodes(w http.ResponseWriter, r *http.Request) {
 	pol := h.a.Policy()
 	out := []nodeView{}
 	for _, n := range pol.Nodes {
-		if !pol.Visible(p.User, n.ID, p.Session.Scope) {
+		if !pol.Visible(p.User, n.ID, p.Session.AccessScopes()) {
 			continue
 		}
 		v := nodeView{ID: n.ID, Name: n.Name, Addrs: n.Addrs, Self: n.ID == h.a.NodeID(), Control: n.ID == pol.ControlNode}
@@ -407,8 +414,13 @@ func (h *Handler) nodes(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
+	scopes := p.Session.AccessScopes()
+	var single *policy.Grant
+	if len(scopes) == 1 {
+		single = &scopes[0]
+	}
 	respond(w, r, map[string]any{"id": p.User.ID, "name": p.User.Name, "role": p.User.Role, "session": p.Session.ID,
-		"scope": p.Session.Scope, "node": h.a.NodeID()}, nil)
+		"scope": single, "scopes": scopes, "node": h.a.NodeID()}, nil)
 }
 
 func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
@@ -471,9 +483,10 @@ func (h *Handler) endMySession(w http.ResponseWriter, r *http.Request) {
 }
 
 type tokenRequest struct {
-	Name   string        `json:"name"`
-	Scope  *policy.Grant `json:"scope"`
-	Expect string        `json:"kind"` // agent or mount, for the default name
+	Name   string         `json:"name"`
+	Scope  *policy.Grant  `json:"scope"`
+	Scopes []policy.Grant `json:"scopes"`
+	Expect string         `json:"kind"` // agent or mount, for the default name
 }
 
 func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
@@ -494,19 +507,26 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 			name = web.T(web.LanguageFromRequest(r), "manage.drive")
 		}
 	}
-	scope := req.Scope
-	if scope != nil {
-		scope.UserID = p.User.ID
-		if scope.Access == "" {
-			scope.Access = policy.Write
+	if req.Scope != nil {
+		if req.Scopes != nil {
+			respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidData"))
+			return
 		}
+		if req.Scope.Access == "" {
+			req.Scope.Access = policy.Write
+		}
+		req.Scopes = []policy.Grant{*req.Scope}
 	}
-	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, 0, scope, auth.ClientIP(r))
+	if req.Scopes != nil && len(req.Scopes) == 0 {
+		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidData"))
+		return
+	}
+	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, 0, req.Scopes, auth.ClientIP(r))
 	if err != nil {
 		respond(w, r, nil, err)
 		return
 	}
-	h.log.Info("token created", "user", p.User.Name, "name", name, "scoped", scope != nil)
+	h.log.Info("token created", "user", p.User.Name, "name", name, "scoped", sess.Scoped())
 	respond(w, r, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name}, nil)
 }
 

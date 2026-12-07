@@ -267,7 +267,7 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 			Registry: reg,
 			GitHub:   &theme.GitHub{API: cfg.GitHubAPI, Codeload: cfg.GitHubCodeload, Client: &http.Client{Timeout: time.Minute}},
 			Sync:     syncThemes,
-		}),
+		}, fsvc, client),
 		Files:  fh,
 		Links:  lh,
 		DAV:    dav.NewHandler(fsvc, log),
@@ -277,7 +277,16 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	a.Router = router
 	rt.Start(ctx)
 	if member != nil {
-		go member.Run(ctx)
+		memberCtx, stopMember := context.WithCancel(ctx)
+		memberDone := make(chan struct{})
+		go func() {
+			defer close(memberDone)
+			member.Run(memberCtx)
+		}()
+		a.closers = append(a.closers, func() {
+			stopMember()
+			<-memberDone
+		})
 	}
 	if ctrl != nil {
 		if err := ctrl.SetSelf(rt.Name(), rt.Addresses(), version); err != nil {

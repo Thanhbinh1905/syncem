@@ -85,6 +85,47 @@ func TestCLIFlow(t *testing.T) {
 	}
 }
 
+func TestCLIUsesMultiScopeTokenAcrossNodes(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	if err := os.Mkdir(filepath.Join(pc.Root, "Archive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u, err := pc.App.Control.Login(apptest.Admin, apptest.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, sess, err := pc.App.Control.NewSession(u.ID, policy.KindAPI, "cli test", 0, []policy.Grant{
+		{NodeID: pc.App.NodeID, Path: "Archive", Access: policy.Read},
+		{NodeID: laptop.App.NodeID, Path: "Drop", Access: policy.Write},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apptest.WaitFor(t, "scopes replicated and Laptop address advertised", func() bool {
+		_, ok := laptop.App.Member.Policy().Session(sess.ID)
+		n, found := pc.App.Control.Policy().Node(laptop.App.NodeID)
+		return ok && found && len(n.Addrs) > 0
+	})
+	app := newCLI(t, pc.URL)
+	app.Config.Token = secret
+	if out, code := run(app, "", "--json"); code != 0 || !strings.Contains(out, `"scopes"`) || !strings.Contains(out, `"path":"Archive"`) || !strings.Contains(out, `"path":"Drop"`) {
+		t.Errorf("CLI status did not report both scopes: %d %s", code, out)
+	}
+	if out, code := run(app, "", "ls", "PC:/Archive"); code != 0 {
+		t.Errorf("read archive: %d %s", code, out)
+	}
+	if out, code := run(app, "not allowed", "push", "-", "--to", "PC:/Archive", "--name", "report.txt"); code == 0 {
+		t.Errorf("wrote with read-only scope: %s", out)
+	}
+	if out, code := run(app, "from the CLI", "push", "-", "--to", "Laptop:/Drop", "--name", "report.txt"); code != 0 {
+		t.Fatalf("upload to new folder on Laptop: %d %s", code, out)
+	}
+	if out, code := run(app, "", "pull", "Laptop:/Drop/report.txt", "-o", "-"); code != 0 || out != "from the CLI" {
+		t.Errorf("read back from Laptop: %d %s", code, out)
+	}
+}
+
 func TestLoginReplacesOnlySavedToken(t *testing.T) {
 	n := apptest.Start(t, apptest.Options{})
 	first, second := newCLI(t, n.URL), newCLI(t, n.URL)

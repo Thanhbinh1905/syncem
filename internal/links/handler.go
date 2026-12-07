@@ -559,7 +559,7 @@ type createRequest struct {
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	p := auth.PrincipalFrom(r.Context())
-	if p.Session.Scope != nil {
+	if p.Session.Scoped() {
 		respond(w, r, nil, errScoped)
 		return
 	}

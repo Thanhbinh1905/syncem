@@ -28,6 +28,7 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrExists         = errors.New("already exists")
 	ErrInvalid        = errors.New("invalid input")
+	ErrScopePath      = errors.New("invalid scope folder")
 	ErrBadCredentials = errors.New("wrong user name or password")
 	ErrBadCode        = errors.New("the code is wrong or has expired")
 	ErrSetupDone      = errors.New("setup is already done")
@@ -161,7 +162,7 @@ func (s *Service) publishLocked() error {
 		p.Themes = append(p.Themes, policy.Theme{ID: r.ID, Hash: r.Hash})
 	}
 	for _, r := range s.st.Sessions {
-		p.Sessions = append(p.Sessions, policy.Session{ID: r.ID, UserID: r.UserID, Kind: r.Kind, Expires: r.Expires, Scope: r.Scope})
+		p.Sessions = append(p.Sessions, r.session())
 	}
 	for _, n := range s.st.Nodes {
 		p.Nodes = append(p.Nodes, policy.Node{ID: n.ID, Name: n.Name, Addrs: n.Addrs})
@@ -327,22 +328,32 @@ func (s *Service) Login(name, password string) (policy.User, error) {
 // --- sessions ---
 
 // NewSession starts a session and signs its token. ttl 0 means it never expires.
-func (s *Service) NewSession(userID, kind, name string, ttl time.Duration, scope *policy.Grant, ip string) (string, policy.Session, error) {
+func (s *Service) NewSession(userID, kind, name string, ttl time.Duration, scopes []policy.Grant, ip string) (string, policy.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u := s.userLocked(userID)
 	if u == nil || u.Locked {
 		return "", policy.Session{}, ErrNotFound
 	}
-	if scope != nil {
-		g, err := s.cleanGrantLocked(*scope)
-		if err != nil {
+	now := s.now()
+	r := sessionRec{ID: NewID(), UserID: userID, Kind: kind, Name: truncate(name, 80), Created: now.Unix(), LastSeen: now.Unix(), LastIP: ip}
+	for _, scope := range scopes {
+		folder, ok := policy.ScopePath(strings.TrimSpace(scope.Path))
+		if !ok {
+			return "", policy.Session{}, ErrScopePath
+		}
+		g := policy.Grant{UserID: userID, NodeID: scope.NodeID, Path: folder, Access: scope.Access}
+		if err := s.validateGrantLocked(g); err != nil {
 			return "", policy.Session{}, err
 		}
-		scope = &g
+		r.Scopes = append(r.Scopes, g)
 	}
-	now := s.now()
-	r := sessionRec{ID: NewID(), UserID: userID, Kind: kind, Name: truncate(name, 80), Created: now.Unix(), LastSeen: now.Unix(), LastIP: ip, Scope: scope}
+	if len(r.Scopes) == 1 {
+		r.Scope = &r.Scopes[0]
+	} else if len(r.Scopes) > 1 {
+		// Older nodes ignore scopes. A legacy scope for no node makes them deny access.
+		r.Scope = &policy.Grant{UserID: userID, Path: ".", Access: policy.Read}
+	}
 	if ttl > 0 {
 		r.Expires = now.Add(ttl).Unix()
 	}
@@ -350,8 +361,18 @@ func (s *Service) NewSession(userID, kind, name string, ttl time.Duration, scope
 	if err := s.publishLocked(); err != nil {
 		return "", policy.Session{}, err
 	}
-	sess := policy.Session{ID: r.ID, UserID: r.UserID, Kind: r.Kind, Expires: r.Expires, Scope: r.Scope}
+	sess := r.session()
 	return s.signLocked(sess), sess, nil
+}
+
+const FolderLookupKind = "folder-lookup"
+
+func FolderLookupID(nodeID, path string) string {
+	return FolderLookupKind + ":" + nodeID + ":" + path
+}
+
+func (s *Service) SignFolderLookup(userID, nodeID, path string) string {
+	return token.Sign(s.key, token.Claims{Cluster: s.ClusterID(), Session: FolderLookupID(nodeID, path), User: userID, Kind: FolderLookupKind, Expires: s.now().Add(10 * time.Second).Unix()})
 }
 
 func (s *Service) signLocked(sess policy.Session) string {
@@ -393,16 +414,16 @@ func (s *Service) endUserSessionsLocked(userID string) {
 
 // SessionInfo describes a session for the UI.
 type SessionInfo struct {
-	ID       string        `json:"id"`
-	UserID   string        `json:"user_id"`
-	UserName string        `json:"user_name"`
-	Kind     string        `json:"kind"`
-	Name     string        `json:"name"`
-	Created  int64         `json:"created"`
-	Expires  int64         `json:"expires,omitempty"`
-	LastSeen int64         `json:"last_seen,omitempty"`
-	LastIP   string        `json:"last_ip,omitempty"`
-	Scope    *policy.Grant `json:"scope,omitempty"`
+	ID       string         `json:"id"`
+	UserID   string         `json:"user_id"`
+	UserName string         `json:"user_name"`
+	Kind     string         `json:"kind"`
+	Name     string         `json:"name"`
+	Created  int64          `json:"created"`
+	Expires  int64          `json:"expires,omitempty"`
+	LastSeen int64          `json:"last_seen,omitempty"`
+	LastIP   string         `json:"last_ip,omitempty"`
+	Scopes   []policy.Grant `json:"scopes,omitempty"`
 }
 
 // Sessions lists sessions, newest first; userID "" lists everyone's.
@@ -419,7 +440,7 @@ func (s *Service) Sessions(userID string) []SessionInfo {
 			name = u.Name
 		}
 		out = append(out, SessionInfo{ID: r.ID, UserID: r.UserID, UserName: name, Kind: r.Kind, Name: r.Name,
-			Created: r.Created, Expires: r.Expires, LastSeen: r.LastSeen, LastIP: r.LastIP, Scope: r.Scope})
+			Created: r.Created, Expires: r.Expires, LastSeen: r.LastSeen, LastIP: r.LastIP, Scopes: r.session().AccessScopes()})
 	}
 	slices.SortFunc(out, func(a, b SessionInfo) int { return int(b.Created - a.Created) })
 	return out
@@ -551,17 +572,21 @@ func CleanPath(p string) string {
 }
 
 func (s *Service) cleanGrantLocked(g policy.Grant) (policy.Grant, error) {
+	g.Path = CleanPath(g.Path)
+	return g, s.validateGrantLocked(g)
+}
+
+func (s *Service) validateGrantLocked(g policy.Grant) error {
 	if s.nodeLocked(g.NodeID) == nil {
-		return g, fmt.Errorf("%w: unknown machine", ErrInvalid)
+		return fmt.Errorf("%w: unknown machine", ErrInvalid)
 	}
 	if g.Access != policy.Read && g.Access != policy.Write {
-		return g, fmt.Errorf("%w: access must be read or write", ErrInvalid)
+		return fmt.Errorf("%w: access must be read or write", ErrInvalid)
 	}
 	if g.Quota < 0 {
-		return g, fmt.Errorf("%w: quota", ErrInvalid)
+		return fmt.Errorf("%w: quota", ErrInvalid)
 	}
-	g.Path = CleanPath(g.Path)
-	return g, nil
+	return nil
 }
 
 // ChangePassword sets a new password after checking the old one, and ends every
@@ -1025,7 +1050,9 @@ func (s *Service) RemoveNode(id string) error {
 	}
 	s.st.Nodes = slices.DeleteFunc(s.st.Nodes, func(n nodeRec) bool { return n.ID == id })
 	s.st.Grants = slices.DeleteFunc(s.st.Grants, func(g policy.Grant) bool { return g.NodeID == id })
-	s.st.Sessions = slices.DeleteFunc(s.st.Sessions, func(r sessionRec) bool { return r.Scope != nil && r.Scope.NodeID == id })
+	s.st.Sessions = slices.DeleteFunc(s.st.Sessions, func(r sessionRec) bool {
+		return slices.ContainsFunc(r.session().AccessScopes(), func(g policy.Grant) bool { return g.NodeID == id })
+	})
 	for i := range s.st.Invites {
 		s.st.Invites[i].Grants = slices.DeleteFunc(s.st.Invites[i].Grants, func(g policy.Grant) bool { return g.NodeID == id })
 	}

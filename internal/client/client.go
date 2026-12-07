@@ -171,17 +171,31 @@ func (c *Client) login(ctx context.Context, server, user, password, name string)
 	return body.Token, nil
 }
 
-// Whoami returns the user the token belongs to.
-func (c *Client) Whoami(ctx context.Context) (string, error) {
+type Scope struct {
+	NodeID string `json:"node_id"`
+	Path   string `json:"path"`
+	Access string `json:"access"`
+}
+
+// Whoami returns the user and any folder scopes of the current token.
+func (c *Client) Whoami(ctx context.Context) (string, []Scope, error) {
 	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/me", nil, 0, nil)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer res.Body.Close()
 	var body struct {
-		Name string `json:"name"`
+		Name   string  `json:"name"`
+		Scopes []Scope `json:"scopes"`
+		Scope  *Scope  `json:"scope"`
 	}
-	return body.Name, json.NewDecoder(res.Body).Decode(&body)
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		return "", nil, fmt.Errorf("decode account: %w", err)
+	}
+	if len(body.Scopes) == 0 && body.Scope != nil {
+		body.Scopes = []Scope{*body.Scope}
+	}
+	return body.Name, body.Scopes, nil
 }
 
 // Addr is one way to reach a node.
