@@ -345,7 +345,7 @@ async function pageAccount(view) {
 
     <div class="tiles">
       <button type="button" class="tile" id="pw-open"><span class="ico">${svg("key")}</span><span class="tile-t"><span class="hl">${i18n("ui.change-password")}</span></span><span class="tile-s">${i18n("ui.other-sessions-will-be-signed-out")}</span></button>
-      <button type="button" class="tile" id="new-mount"><span class="ico yellow">${svg("drive")}</span><span class="tile-t"><span class="hl">${i18n("ui.mount-a-drive")}</span></span><span class="tile-s">Finder, File Explorer, Files</span></button>
+      <button type="button" class="tile" id="new-mount"><span class="ico yellow">${svg("drive")}</span><span class="tile-t"><span class="hl">${i18n("ui.mount-a-drive")}</span></span><span class="tile-s">${i18n("ui.mount-apps")}</span></button>
       <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">${i18n("ui.agent-token")}</span></span><span class="tile-s">${i18n("ui.for-cli-and-scripts")}</span></button>
     </div>
 
@@ -1004,7 +1004,7 @@ function relayBox(r, i) {
   const devices = esc(count === 1 ? i18n("manage.relay.deviceCount.one", { count }) : i18n("manage.relay.deviceCount.other", { count }));
   return `
     <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.relay")} ${esc(r.via ? shortVia(r.via) : "")}: ${devices}. ${i18n("ui.view-details")}">
-      <span class="mbox-top"><span class="ico">${svg("server")}</span><span class="mbox-role">relay</span></span>
+      <span class="mbox-top"><span class="ico">${svg("server")}</span><span class="mbox-role">${i18n("ui.relay")}</span></span>
       <span class="mbox-name">${esc(r.via ? shortVia(r.via) : i18n("ui.unknown"))}</span>
       <span class="mbox-sub">${devices}</span>
     </button>`;
@@ -1122,13 +1122,13 @@ async function pageMachines(view) {
           </div>
           ${relays.length ? `
           <div class="lane">
-            <span class="lane-label">relay</span>
+            <span class="lane-label">${i18n("ui.relay")}</span>
             <div class="lane-boxes">${relays.map(relayBox).join("")}</div>
           </div>` : ""}
         </div>
         <ul class="legend" aria-label="${i18n("ui.legend")}">
           <li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.accounts-and-permissions-sync")}</li>
-          ${relays.length ? `<li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire relay" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.via")}relay</li>` : ""}
+          ${relays.length ? `<li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="wire relay" d="M2 5c10-3 20 3 30 0"/></svg>${i18n("ui.via-relay")}</li>` : ""}
           ${Object.entries(ROUTE_ICON).filter(([k]) => nodes.some((n) => n.addrs.some((a) => a.kind === k))).map(([k, ic]) => `<li><span class="rchip">${svg(ic)}</span>${esc(P.label(k))}</li>`).join("")}
         </ul>
       </section>`;
@@ -1280,7 +1280,7 @@ function relayArt(name, host, layout) {
       <text class="relay-art-small halo" x="202" y="110" text-anchor="middle">HTTPS</text>
       <path class="relay-art-relay" d="${sketchBox(265, 62, 172, 150)}"/>
       ${artIcon("server", 277, 76, 36)}
-      <text class="relay-art-strong" x="322" y="92">Relay · VPS</text>
+      <text class="relay-art-strong" x="322" y="92">${esc(i18n("manage.relay.art.vps"))}</text>
       <text class="relay-art-small" x="322" y="113">${T("port")}</text>
       <path class="relay-art-rule" d="M279 131c48-1 96 1 144 0"/>
       <text class="relay-art-small" x="351" y="157" text-anchor="middle">${T("seesDomain")}</text>
@@ -1303,7 +1303,7 @@ function relayArt(name, host, layout) {
     <text class="relay-art-small halo" x="134" y="144">HTTPS</text>
     <path class="relay-art-relay" d="${sketchBox(20, 172, 220, 136)}"/>
     ${artIcon("server", 34, 184, 36)}
-    <text class="relay-art-strong" x="80" y="200">Relay · VPS</text>
+    <text class="relay-art-strong" x="80" y="200">${esc(i18n("manage.relay.art.vps"))}</text>
     <text class="relay-art-small" x="80" y="221">${T("port")}</text>
     <path class="relay-art-rule" d="M34 238c64-1 128 1 192 0"/>
     <text class="relay-art-small" x="130" y="262" text-anchor="middle">${T("seesDomain")}</text>
@@ -1421,7 +1421,7 @@ const offCmd = (url, port) => {
   return `tailscale funnel --https=${p} off && tailscale serve --bg ${p === "443" ? "" : `--https=${p} `}${port}`;
 };
 const tsBadge = (a) => !a.tailscale ? `<span class="badge">${i18n("ui.not-enabled")}</span>`
-  : a.funnel ? `<span class="badge ok">${i18n("ui.public-via-funnel")}</span>` : '<span class="badge ok">trong tailnet</span>';
+  : a.funnel ? `<span class="badge ok">${i18n("ui.public-via-funnel")}</span>` : `<span class="badge ok">${i18n("ui.tailnet-only")}</span>`;
 
 function tailscaleBody(a, name) {
   const port = a.port || "7460";
