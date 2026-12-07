@@ -81,6 +81,77 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 	}
 }
 
+func TestAddDeviceCopyClarifiesAddressesAndNextStep(t *testing.T) {
+	source, err := embedded.ReadFile("ui/manage.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"ui.the-new-device-connects-to-the-control-device-at-these",
+		"ui.other-address-if-any",
+		"ui.address-hint-same-network-not-new-device",
+		"ui.install-on-new-device-with-join-code",
+	} {
+		if !strings.Contains(string(source), key) {
+			t.Errorf("Add device flow does not use %q", key)
+		}
+		for _, lang := range []string{"vi", "en"} {
+			if _, ok := catalogs[lang][key]; !ok {
+				t.Errorf("%s catalog is missing %q", lang, key)
+			}
+		}
+	}
+	for lang, entries := range map[string]map[string]string{
+		"vi": {
+			"ui.the-new-device-connects-to-the-control-device-at-these": "C\u00e1c \u0111\u1ecba ch\u1ec9 d\u01b0\u1edbi \u0111\u00e2y thu\u1ed9c v\u1ec1 {name}",
+			"ui.other-address-if-any":                                   "{name}",
+			"ui.address-hint-same-network-not-new-device":               "V\u00ed d\u1ee5 \u0111\u1ecba ch\u1ec9 m\u1ea1ng n\u1ed9i b\u1ed9 n\u1ebfu hai m\u00e1y c\u00f9ng m\u1ea1ng. Kh\u00f4ng nh\u1eadp \u0111\u1ecba ch\u1ec9 c\u1ee7a m\u00e1y m\u1edbi",
+			"ui.install-on-new-device-with-join-code":                   "ch\u1ea1y l\u1ec7nh c\u00e0i \u0111\u1eb7t b\u00ean d\u01b0\u1edbi",
+		},
+		"en": {
+			"ui.the-new-device-connects-to-the-control-device-at-these": "addresses below belong to {name}",
+			"ui.other-address-if-any":                                   "{name}",
+			"ui.address-hint-same-network-not-new-device":               "For example, its LAN address if both devices share a network. Not the new device's address.",
+			"ui.install-on-new-device-with-join-code":                   "run the install command below",
+		},
+	} {
+		for key, phrase := range entries {
+			if !strings.Contains(catalogs[lang][key], phrase) {
+				t.Errorf("%s catalog entry %q is missing %q", lang, key, phrase)
+			}
+		}
+	}
+	if !strings.Contains(string(source), "--join ${res.code}") {
+		t.Fatal("join code view does not show the install command with --join")
+	}
+}
+
+func TestAddDeviceRelayHintLinksToRelaySettings(t *testing.T) {
+	manage, err := embedded.ReadFile("ui/manage.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{
+		"ui.no-tailscale-devices-can-connect-through-a-relay",
+		"ui.set-up-a-relay",
+		"#access-relay",
+		"!addrs.some((a) => a.kind === \"relay\")",
+		"id=\"access-relay\"",
+	} {
+		if !strings.Contains(string(manage), part) {
+			t.Errorf("Add device relay guidance is missing %q", part)
+		}
+	}
+	for lang, want := range map[string]string{
+		"vi": "M\u00e1y kh\u00f4ng c\u00f3 Tailscale c\u00f3 th\u1ec3 k\u1ebft n\u1ed1i qua relay.",
+		"en": "Devices without Tailscale can connect through a relay.",
+	} {
+		if catalogs[lang]["ui.no-tailscale-devices-can-connect-through-a-relay"] != want {
+			t.Errorf("%s relay guidance is %q, want %q", lang, catalogs[lang]["ui.no-tailscale-devices-can-connect-through-a-relay"], want)
+		}
+	}
+}
+
 func TestOpenNodesTitleUsesCatalog(t *testing.T) {
 	source, err := embedded.ReadFile("ui/index.js")
 	if err != nil {
