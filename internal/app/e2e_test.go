@@ -599,10 +599,11 @@ func TestCluster(t *testing.T) {
 		t.Errorf("next = %q", frag.Get("n"))
 	}
 	hb, _ := json.Marshal(map[string]string{"token": frag.Get("t")})
-	res, _ = send(t, c, req{method: "POST", url: laptop.URL + "/api/session", hdr: api, body: string(hb)})
-	if res.StatusCode != 204 {
-		t.Fatalf("session on the laptop: %d", res.StatusCode)
-	}
+	// Like handoff.js, retry while the new session has not reached the laptop's policy.
+	apptest.WaitFor(t, "session on the laptop", func() bool {
+		res, _ := send(t, c, req{method: "POST", url: laptop.URL + "/api/session", hdr: api, body: string(hb)})
+		return res.StatusCode == 204
+	})
 	if res, body := send(t, c, req{method: "GET", url: laptop.URL + "/Drop/?json"}); res.StatusCode != 200 || !strings.Contains(body, "x.txt") {
 		t.Errorf("browser on the laptop: %d %s", res.StatusCode, body)
 	}

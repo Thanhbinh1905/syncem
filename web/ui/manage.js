@@ -44,6 +44,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 const TABS = [
   { id: "account", label: i18n("ui.account"), icon: "user", control: true },
+  { id: "links", label: i18n("links.tab"), icon: "link" },
   { id: "users", label: i18n("ui.users"), icon: "users", admin: true, control: true },
   { id: "machines", label: i18n("ui.devices"), icon: "network", admin: true, control: true },
   { id: "access", label: i18n("ui.access"), icon: "globe", admin: true },
@@ -272,7 +273,7 @@ function current() {
   const id = hash === "access-relay" ? "access" : hash;
   const t = TABS.find((x) => x.id === id && allowed(x));
   if (t) return t;
-  return TABS.find((x) => allowed(x) && local(x)) || TABS[0];
+  return TABS.find((x) => allowed(x) && local(x) && x.id !== "links") || TABS[0];
 }
 
 let stopTimers = [];
@@ -607,6 +608,7 @@ function grantRow(g, nodes) {
       <label class="f g-access"><span>${i18n("ui.permission")}</span><select name="access"><option value="read"${g.access === "read" ? " selected" : ""}>${i18n("ui.read.action")}</option><option value="write"${g.access !== "read" ? " selected" : ""}>${i18n("ui.write.action")}</option></select></label>
       <label class="f g-quota"><span>${i18n("ui.limit")}</span><span class="quota"><input name="quota" type="number" min="0" step="any" inputmode="decimal" value="${esc(qv)}" placeholder="∞" title="${i18n("ui.leave-blank-for-unlimited")}${i18n("ui.limit")}"><select name="unit" aria-label="${i18n("ui.unit")}">${Object.keys(UNITS).map((u) => `<option${u === qu ? " selected" : ""}>${u}</option>`).join("")}</select></span></label>
       <button type="button" class="icon-btn" data-drop aria-label="${i18n("ui.remove-this-permission")}" title="${i18n("ui.remove-this-permission")}">${svg("close")}</button>
+      <label class="tick g-links"><input type="checkbox" name="links"${g.links ? " checked" : ""}> ${i18n("links.grant.option")}</label>
     </div>`;
 }
 
@@ -634,13 +636,14 @@ function grantsEditor(box, grants, nodes) {
       path: $("[name=path]", row).value.trim() || "/",
       access: $("[name=access]", row).value,
       quota: untouched ? +row.dataset.quota : q > 0 ? Math.round(q * UNITS[qu]) : 0,
+      links: $("[name=links]", row).checked,
     };
   });
 }
 
 function grantText(g, nodes) {
   const n = nodes.find((x) => x.id === g.node_id);
-  return `${n ? n.name : i18n("ui.removed-device")}: /${g.path === "." ? "" : g.path} (${g.access === "read" ? i18n("ui.read") : i18n("ui.write")}${g.quota ? `, ${i18n("ui.up-to")}` + fmtSize(g.quota) : ""})`;
+  return `${n ? n.name : i18n("ui.removed-device")}: /${g.path === "." ? "" : g.path} (${g.access === "read" ? i18n("ui.read") : i18n("ui.write")}${g.quota ? `, ${i18n("ui.up-to")}` + fmtSize(g.quota) : ""}${g.links ? `, ${i18n("links.grant.short")}` : ""})`;
 }
 
 // inviteBases lists where an invitee can open the link, best guess first.
@@ -1362,7 +1365,55 @@ async function pageAccess(view, pre) {
   });
 }
 
-const PAGES = { account: pageAccount, users: pageUsers, machines: pageMachines, access: pageAccess };
+/* ---------- public links ---------- */
+
+const LINK_STATE = { expired: "links.state.expired", used_up: "links.state.usedUp", missing: "links.state.missing", forbidden: "links.state.forbidden" };
+
+async function pageLinks(view) {
+  const all = D.admin && sessionStorage.getItem("syncem-links-all") === "1";
+  const [res, nodes] = await Promise.all([call("GET", "/api/links" + (all ? "?all" : "")), call("GET", "/api/nodes")]);
+  const others = nodes.nodes.filter((n) => !n.self);
+  const linkItem = (l) => `
+    <li class="item${l.state === "active" ? "" : " dim"}">
+      <span class="ico small">${svg(l.dir ? "folder" : "link")}</span>
+      <div class="item-main">
+        <div class="item-title"><span class="link-path">/${esc(l.path === "." ? "" : l.path)}</span>${l.state === "active" ? "" : ` <span class="badge${l.state === "missing" || l.state === "forbidden" ? " warn" : ""}">${i18n(LINK_STATE[l.state])}</span>`}${l.password ? ` <span class="badge">${i18n("links.password")}</span>` : ""}</div>
+        <div class="item-sub">${all ? esc(l.user_name) + " · " : ""}${i18n("ui.created")}${esc(fmtAgo(l.created))} · ${l.expires ? esc(fmtLeft(l.expires)) : i18n("links.neverExpires")}</div>
+        <div class="item-sub">${l.limit ? i18n("links.downloads.limit", { used: l.used, limit: l.limit }) : i18n("links.downloads.count", { used: l.used })}</div>
+      </div>
+      <button type="button" class="link-btn danger" data-revoke="${esc(l.id)}">${i18n("ui.revoke")}</button>
+    </li>`;
+  view.innerHTML = `
+    <section class="section card">
+      ${head("link", i18n("links.title"), D.admin ? `<label class="tick small"><input type="checkbox" id="links-all"${all ? " checked" : ""}> ${i18n("links.everyone")}</label>` : "")}
+      <p class="hint">${i18n("links.hint", { name: D.node_name })}</p>
+      ${res.public.length ? "" : `<p class="warn-note">${i18n("links.noPublicAddress")} ${D.admin ? `<a href="#access-relay">${i18n("links.setUpAccess")}</a>` : i18n("links.askAdmin")}</p>`}
+      ${res.links.length ? `<ul class="items">${res.links.map(linkItem).join("")}</ul>` : `<p class="empty-line">${i18n("links.empty")}</p>`}
+    </section>
+    ${others.length ? `<section class="section card">
+      ${head("network", i18n("links.otherDevices"))}
+      <p class="hint">${i18n("links.otherDevices.hint")}</p>
+      <ul class="items">${others.map((n, i) => `
+        <li class="item"><div class="item-main"><div class="item-title">${esc(n.name)}</div></div>
+          <button type="button" class="btn small" data-node="${i}">${i18n("links.open")}${svg("out")}</button></li>`).join("")}</ul>
+    </section>` : ""}`;
+
+  const toggle = $("#links-all", view);
+  if (toggle) toggle.onchange = () => {
+    sessionStorage.setItem("syncem-links-all", toggle.checked ? "1" : "0");
+    render();
+  };
+  $$("[data-node]", view).forEach((b) => (b.onclick = () => openNode(others[+b.dataset.node], "/__syncem/manage#links")));
+  $$("[data-revoke]", view).forEach((b) => (b.onclick = async () => {
+    const ok = await confirmSheet({ title: i18n("links.revoke.title"), desc: i18n("links.revoke.desc"), confirm: i18n("ui.revoke") });
+    if (ok) busy(b, async () => {
+      await call("DELETE", "/api/links/" + encodeURIComponent(b.dataset.revoke));
+      render();
+    });
+  }));
+}
+
+const PAGES = { account: pageAccount, links: pageLinks, users: pageUsers, machines: pageMachines, access: pageAccess };
 
 /* ---------- start ---------- */
 

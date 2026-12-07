@@ -166,6 +166,8 @@
 .badge.warn { color: var(--danger); }
 .badge.me { color: var(--link); }
 .item > .dot { align-self: flex-start; margin-top: 9px; }
+.item.dim .item-title, .item.dim > .ico { color: var(--text-3); }
+.section h2 .tick { padding: 0; font-size: 17px; }
 .dot { display: inline-block; width: 11px; height: 11px; flex: none; border: 2px solid var(--text-3); border-radius: 50%; }
 .dot.on { background: var(--ok); border-color: var(--ok-text); }
 
@@ -199,6 +201,7 @@
 .quota input { flex: 1; min-width: 0; }
 .quota select { width: 62px; flex: none; }
 .grant .icon-btn { margin-bottom: 6px; color: var(--danger); }
+.grant .g-links { grid-column: 1 / -1; padding: 0 0 10px; font-size: 17px; }
 @media (max-width: 640px) {
   .grant { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
   .grant .g-path { grid-column: 1 / -1; grid-row: 2; }

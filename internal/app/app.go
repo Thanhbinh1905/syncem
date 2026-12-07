@@ -20,6 +20,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/dav"
 	"github.com/Thanhbinh1905/syncem/internal/files"
+	"github.com/Thanhbinh1905/syncem/internal/links"
 	"github.com/Thanhbinh1905/syncem/internal/manage"
 	"github.com/Thanhbinh1905/syncem/internal/node"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
@@ -245,6 +246,13 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	fh := files.NewHandler(fsvc, pages, log, func() files.NodeInfo {
 		return files.NodeInfo{ID: src.NodeID(), Name: rt.Name(), Control: ctrl != nil}
 	})
+	linkStore, err := links.Open(state("links.json"), now)
+	if err != nil {
+		return nil, err
+	}
+	a.closers = append(a.closers, func() { _ = linkStore.Flush() })
+	lh := links.NewHandler(linkStore, fsvc, pages, src, rt.Addresses, log, now)
+	go lh.Run(ctx)
 	router = server.New(log, server.Deps{
 		Login: login,
 		Manage: manage.New(authn, rt, pages, log, version, controlURLs, manage.Themes{
@@ -253,6 +261,7 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 			Sync:     syncThemes,
 		}),
 		Files:  fh,
+		Links:  lh,
 		DAV:    dav.NewHandler(fsvc, log),
 		Pages:  pages,
 		Themes: reg.Handler(),

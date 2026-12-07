@@ -81,7 +81,7 @@
 [data-icon="upload"] > * { display: none; }
 
 /* Sign-in pages share the classes .card, .field, .line, .go and .doodle. */
-[data-page=auth] .card, [data-page=handoff] .card { border-width: 1px; border-color: var(--line-soft); box-shadow: var(--shadow); }
+[data-page=auth] .card, [data-page=handoff] .card, [data-page=share] .card { border-width: 1px; border-color: var(--line-soft); box-shadow: var(--shadow); }
 .go { border: 0; box-shadow: var(--shadow); }
 .go:active { transform: translateY(1px); box-shadow: none; }
 .doodle { display: none; }

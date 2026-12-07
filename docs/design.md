@@ -23,7 +23,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 
 ## Permissions
 
-- A **grant** gives one user `read` or `write` on one folder of one node, with an optional quota in bytes for that folder.
+- A **grant** gives one user `read` or `write` on one folder of one node, with an optional quota in bytes for that folder, and an option to create [public links](#public-links) under it, off by default.
 - Admins can read and write everything.
 - A user sees a node only when it grants them a folder, and sees a folder only when it is granted or leads to a grant. Search and zip skip everything else.
 - A symlink inside a granted folder opens only what its target's own grants allow, so links the owner made cannot widen a grant.
@@ -76,13 +76,14 @@ A node can be reached through these paths, configured on its Access page:
 | Page | Who | What |
 | --- | --- | --- |
 | Setup | first visit | create the admin, or join an existing cluster |
-| Files | everyone | browse, upload, move, delete; a node switcher and the path badge |
+| Files | everyone | browse, upload, move, delete, create public links; a node switcher and the path badge |
 | Account | everyone | change password, sessions, agent tokens, drive mount address, theme |
+| Links | everyone | this node's public links: your own, or everyone's for an admin; revoke |
 | Users | admin | invite, edit grants and quotas, reset passwords, lock, delete, sessions |
 | Machines | admin | nodes with status, join codes, remove a node |
 | Access | admin | this node's name, domain, TLS port, relay pairing and a reachability check |
 
-On a node that is not the control, admin pages open on the control.
+On a node that is not the control, Account, Users and Machines open on the control. Links and Access always show the node you are on.
 
 ### Themes
 
@@ -93,13 +94,29 @@ A theme is CSS, fonts and pictures with a `theme.json` and a `preview.png`; [the
 - Checks refuse scripts, HTML, `@import`, any `url()` outside the theme, unsafe SVG, mislabelled files, links and paths that leave the archive, and size limits. Pages also send a Content-Security-Policy that loads styles, fonts and pictures from the node only; theme files are served with a sandbox policy.
 - The signed-in user's theme wins, then a cookie the browser keeps for sign-in pages, then Notebook.
 
+## Public links
+
+A public link lets anyone without an account download one file or folder.
+
+- **Where links live.** The node that holds the item keeps its links in `links.json` in its state directory, not in the policy. Only that node can serve the item, every download changes a counter that should not bump the cluster-wide policy version, and links keep working while the control is off. Permission checks still read the policy, so a lost permission reaches links as fast as it reaches grants.
+- **Who may create one.** Admins always. A member only for an item under one of their grants with the link option on; read access is enough. Scoped tokens cannot. The real path is checked too, so a symlink cannot reach outside such a grant.
+- **Settings.** Expiry 1 hour, 1 day, 7 days (default), 30 days or never; an optional download limit; an optional password, stored as argon2id.
+- **Secret.** 144 random bits in the URL `/__syncem/s/<secret>`, under the reserved prefix so a drive folder named `s` stays reachable. The node stores only its SHA-256.
+- **URL.** Built from the node's public address: its own domain, then a relay, then Funnel. A node with none refuses to create links and points admins to the Access page. The plain-HTTP rule applies as everywhere.
+- **Pages.** A file link shows name, size and a download button. A folder link shows a read-only listing with subfolders, a download per file and the whole folder as a zip. Paths are cleaned and resolved inside the drive root; a path that leaves the item through `..`, an encoded separator or a symlink gets nothing. Symlinks that point outside the item are not listed.
+- **Counting.** Each download counts once; a folder zip counts once. Only a response that sends content (200 or 206) counts: HEAD, 304, 412 and 416 do not. A link with a limit saves its counter at once; one without saves it every few seconds and at shutdown, so visitors cannot force a disk write per request. A counted download gives the browser an HttpOnly cookie for that file, valid for a day. A Range request carrying it resumes the download for free, even after the limit is reached, if it does not start from byte 0. Over its life one cookie serves the file once plus a quarter of it (at most 64 MiB) for bytes a broken connection lost, so it can finish a download but never repeat it. Any other request counts as a new download. A link keeps at most 100 such cookies; a new one drops the oldest.
+- **Death.** A link stops serving when it expires, reaches its limit, is revoked, its item is deleted or moved, its creator loses read access or is locked or deleted, or the grant's link option is turned off. The last three are recorded on the link, which then stays dead even if the item or permission comes back. The node checks its links on every policy change and every minute, and again on each request. A dead link shows "link no longer available" and serves nothing.
+- **Password.** Asked before anything about the item is shown. 5 wrong attempts from one client, or 20 on one link, lock it for a minute. Each attempt is counted before the password is checked, and checks run one at a time per client and four at a time per link, so parallel requests cannot get past the limit. A correct password sets an HttpOnly cookie scoped to `/__syncem/s/<secret>` for an hour, signed with a key that never leaves the node. Behind Tailscale Serve or Funnel, the client is the last `X-Forwarded-For` hop, the one the local proxy added.
+- **Headers.** Public pages send `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` and the usual Content-Security-Policy. They never expose the session or show another path, user or node detail. Server logs show `/__syncem/s/…` instead of the secret.
+- **Managing.** Users see their links on the Links page with item, created, expiry, downloads used and limit, and whether a password is set, and revoke them. Admins see and revoke everyone's.
+
 ## Drive mount
 
 `/dav/` on every node is full WebDAV (class 1 and 2). Finder, Windows Explorer and Linux file managers mount it with the user name and a mount token as the password; the Account page creates the token and shows the address. The control also accepts the account password. Permissions and quotas apply as in the UI.
 
 ## CLI
 
-The CLI is for agents: `login`, `ls`, `push`, `pull`, `rm`, `mkdir`, `mv`, `url`, `nodes` and `axi`. A remote path may start with a node name, as in `laptop:/Drop`; the CLI looks up that node's addresses and uses the first that answers. Administration has no CLI.
+The CLI is for agents: `login`, `ls`, `push`, `pull`, `rm`, `mkdir`, `mv`, `url`, `nodes`, `share`, `links`, `unshare` and `axi`. A remote path may start with a node name, as in `laptop:/Drop`; the CLI looks up that node's addresses and uses the first that answers. The only administration command is `link-option`, which turns a grant's public link option on or off.
 
 ## Settings
 

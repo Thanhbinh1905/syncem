@@ -41,13 +41,15 @@ type User struct {
 }
 
 // Grant gives one user access to one folder of one node. Path is root-relative,
-// "." for the whole drive. Quota is in bytes; 0 means none.
+// "." for the whole drive. Quota is in bytes; 0 means none. Links lets the user
+// create public links to what the grant covers.
 type Grant struct {
 	UserID string `json:"user_id"`
 	NodeID string `json:"node_id"`
 	Path   string `json:"path"`
 	Access Access `json:"access"`
 	Quota  int64  `json:"quota,omitempty"`
+	Links  bool   `json:"links,omitempty"`
 }
 
 // Session is an active login. Expires is Unix seconds, 0 for never. Scope, when
@@ -212,6 +214,35 @@ func (v View) CanChange(p string) bool {
 		return false
 	}
 	return v.Can(path.Dir(p), true)
+}
+
+// CanLink reports whether the user may create a public link to p: an admin
+// always may, a member only under a grant with Links on, which must also cover
+// the place a symlink leads to. Scoped sessions may not.
+func (v View) CanLink(p string) bool {
+	if v.Scope != nil || p == "." && !v.Admin {
+		return false
+	}
+	if v.Admin {
+		return true
+	}
+	if !v.linkable(p) {
+		return false
+	}
+	if v.Real == nil {
+		return true
+	}
+	real, ok := v.Real(p)
+	return ok && v.linkable(real)
+}
+
+func (v View) linkable(p string) bool {
+	for _, g := range v.Grants {
+		if g.Links && Within(p, g.Path) {
+			return true
+		}
+	}
+	return false
 }
 
 // Navigable reports whether p may be shown: it is readable, or a folder on the

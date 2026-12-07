@@ -108,7 +108,7 @@ The page tells you where you are:
 | Attribute | Values |
 | --- | --- |
 | `<html data-theme>` | the theme's ID: `notebook`, `pixel-paper`, `arcade`, `owner/repo` for installed themes, `local` for `--theme-dir` |
-| `<body data-page>` | `files`, `manage`, `auth` (sign-in, invite, setup, notices), `handoff` |
+| `<body data-page>` | `files`, `manage`, `auth` (sign-in, invite, setup, notices), `handoff`, `share` (public link pages) |
 | `<html lang>` | `vi` or `en` |
 
 Use `[data-page=auth] .card` to style the sign-in card without touching the cards on other pages. The sign-in pages and the app pages share class names such as `.card`, `.sub`, `.hint` and `.tabs`, so scope rules for either side.
@@ -221,7 +221,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.theme-shot`, `.theme-name`, `.theme-meta` | preview picture, name, author and version |
 | `.theme-found` | repository details shown before an admin confirms an install |
 
-**Sign-in pages** (`[data-page=auth]`, `[data-page=handoff]`)
+**Sign-in and public link pages** (`[data-page=auth]`, `[data-page=handoff]`, `[data-page=share]`)
 
 | Selector | What |
 | --- | --- |
@@ -235,6 +235,10 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.notice-text`, `.routes`, `.spinner` | notices and the hand-off page |
 | `.foot` | line under the card |
 | `.doodle`, `.plane`, `.trail` | paper plane doodle |
+| `body[data-share]` | public link page: `file`, `folder`, `password` or `gone` |
+| `.share-item`, `.share-name`, `.share-meta`, `.thumb` | the shared file, its size and its type icon (`.thumb.dir`, `.img`, `.vid`, `.doc`, `.zip`, `.aud`) |
+| `.share-crumbs`, `.share-list`, `.share-row`, `.share-main`, `.icon-btn` | folder listing: path, rows, the link that opens a row, its download button |
+| `.share-note` | expiry and downloads left |
 
 ## Icons
 
@@ -375,7 +379,7 @@ You are making a syncem theme. Work in a copy of this folder and follow these ru
 2. Every `url()` is a relative path to a file you ship. No `@import`, no `http`, no `data:` URLs, no web fonts from a CDN. Download fonts (with their license) into `fonts/`.
 3. Set every [token](#tokens) on `:root` first. Restyle components only with the selectors in [CSS hooks](#css-hooks); you cannot change HTML.
 4. Your rules beat syncem's whatever the specificity. When you set a property on `.btn` or `.tab`, also set it on their variants and states (`.btn.primary`, `.btn.danger`, `:hover`, `:active`, `.tab.current`) or they take yours, and write states after the base rule.
-5. Scope sign-in rules with `[data-page=auth]` and `[data-page=handoff]`; `.card`, `.sub`, `.hint` and `.tabs` also exist on the app pages.
+5. Scope sign-in rules with `[data-page=auth]`, `[data-page=handoff]` and `[data-page=share]`; `.card`, `.sub`, `.hint` and `.tabs` also exist on the app pages.
 6. For dark themes set `"color_scheme": "dark"` and a dark `theme_color`, restyle the [fixed colors](#tokens), and check text contrast (4.5:1 for small text).
 7. syncem stops all animation for people who ask for reduced motion; make sure the page still looks right without yours.
 8. Run `syncem serve --theme-dir <folder>` and fix every error it prints. Then take screenshots of the pages listed in [Preview locally](#preview-locally) at 390 px and 1280 px wide, and compare them with your design.

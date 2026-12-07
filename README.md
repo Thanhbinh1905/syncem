@@ -26,6 +26,7 @@ Run the same command again to update. Docker: `docker compose -f deployments/com
 | Page | What you do there |
 | --- | --- |
 | Account | Change your password, sign devices out, make a token for an agent or for mounting a drive, pick a theme |
+| Links | See and revoke public links: a file or folder anyone can download without an account, created from the file's menu |
 | Users | Invite people by link, choose which folders on which machine they see, read or write, with a size limit |
 | Machines | A diagram of the machines and their relays; add one with a join code, open one for its addresses, remove one |
 | Access | Name this machine and choose how it is reached: Tailscale, your own domain, a relay |
@@ -56,6 +57,7 @@ syncem push report.pdf --to inbox
 syncem ls laptop:/Photos
 syncem pull inbox/IMG_0042.HEIC -o ~/Downloads
 syncem nodes
+syncem share inbox/report.pdf --expires 1d --limit 3
 ```
 
 A path may start with a machine name (`laptop:/Photos`), or pass `--node laptop`. Without one, the command runs on the machine you logged in to.

@@ -48,8 +48,9 @@ func NewHandler(svc *Service, pages *web.Pages, log *slog.Logger, node func() No
 type pathItem struct {
 	PathType string `json:"path_type"` // Dir, SymlinkDir, File, SymlinkFile
 	Name     string `json:"name"`
-	MTime    int64  `json:"mtime"` // Unix milliseconds
-	Size     int64  `json:"size"`  // bytes, or number of children for a directory
+	MTime    int64  `json:"mtime"`          // Unix milliseconds
+	Size     int64  `json:"size"`           // bytes, or number of children for a directory
+	Link     bool   `json:"link,omitempty"` // the user may create a public link to it
 }
 
 type indexData struct {
@@ -298,8 +299,11 @@ func (h *Handler) index(w http.ResponseWriter, r *http.Request, rel string, entr
 	data := h.data(r, rel, "Index")
 	data.DirExists = exists
 	data.Paths = make([]pathItem, 0, len(entries))
+	v := h.view(r)
 	for _, e := range entries {
-		data.Paths = append(data.Paths, toItem(e))
+		it := toItem(e)
+		it.Link = v.CanLink(path.Join(rel, e.Name))
+		data.Paths = append(data.Paths, it)
 	}
 	if r.URL.Query().Has("json") {
 		w.Header().Set("Content-Type", "application/json")

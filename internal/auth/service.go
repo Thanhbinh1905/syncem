@@ -191,16 +191,19 @@ func (a *Authenticator) Throttle(ip string, fn func() error, counted ...error) e
 }
 
 // ClientIP is the caller's address. X-Forwarded-For is trusted only from loopback,
-// where a local proxy such as Tailscale Serve sits.
+// where a local proxy such as Tailscale Serve sits, and only its last hop: the one
+// that proxy appended. The client controls the hops before it.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			return strings.TrimSpace(first)
+		if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+			hops := strings.Split(xff[len(xff)-1], ",")
+			if last := strings.TrimSpace(hops[len(hops)-1]); last != "" {
+				return last
+			}
 		}
 	}
 	return host

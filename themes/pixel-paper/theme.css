@@ -312,7 +312,7 @@ select.chip { padding-right: 28px; }
 .theme-meta { font-size: 17px; text-transform: uppercase; }
 
 /* Sign-in pages: brand above a framed panel */
-[data-page=auth], [data-page=handoff] { padding-left: 26px; padding-right: 26px; }
+[data-page=auth], [data-page=handoff], [data-page=share] { padding-left: 26px; padding-right: 26px; }
 [data-page=auth] .card:has(form) { width: min(100%, 338px); padding: 0; background: none; box-shadow: none; animation: none; }
 [data-page=auth] .card:has(form) form {
   position: relative; margin-top: 26px; padding: 26px 18px 20px; background: var(--surface); box-shadow: 0 -4px 0 0 var(--line), 0 4px 0 0 var(--line), -4px 0 0 0 var(--line), 4px 0 0 0 var(--line), 8px 12px 0 0 rgb(29 43 83 / .2);
@@ -322,45 +322,45 @@ select.chip { padding-right: 28px; }
   font-family: var(--font-pixel); font-size: 13px; letter-spacing: 1px; color: var(--on-accent); background: var(--line);
 }
 [data-page=auth] .card:has(.tabs) form { margin-top: 0; }
-:is([data-page=auth], [data-page=handoff]) .card:not(:has(form)) { box-shadow: 0 -4px 0 0 var(--line), 0 4px 0 0 var(--line), -4px 0 0 0 var(--line), 4px 0 0 0 var(--line), 8px 12px 0 0 rgb(29 43 83 / .2); }
-:is([data-page=auth], [data-page=handoff]) .card.shake { animation: shake .45s steps(6); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card:not(:has(form)) { box-shadow: 0 -4px 0 0 var(--line), 0 4px 0 0 var(--line), -4px 0 0 0 var(--line), 4px 0 0 0 var(--line), 8px 12px 0 0 rgb(29 43 83 / .2); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card.shake { animation: shake .45s steps(6); }
 [data-page=auth] .brand { flex-direction: column; gap: 10px; }
 [data-page=auth] .brand > svg { width: 72px; height: 72px; animation: px-bob 1.6s steps(2) infinite; }
 @keyframes px-bob { 50% { transform: translateY(-4px); } }
-:is([data-page=auth], [data-page=handoff]) h1 { font-family: var(--font-pixel); font-size: 40px; letter-spacing: 4px; text-transform: uppercase; text-shadow: 3px 3px 0 var(--marker); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) h1 { font-family: var(--font-pixel); font-size: 40px; letter-spacing: 4px; text-transform: uppercase; text-shadow: 3px 3px 0 var(--marker); }
 [data-page=auth] .sub { margin: 10px 0 0; text-align: center; font-family: var(--font-hand); font-size: 20px; color: var(--text-2); }
-:is([data-page=auth], [data-page=handoff]) .card:not(:has(form)) .sub { margin-bottom: 14px; }
-:is([data-page=auth], [data-page=handoff]) .field { padding: 0; background: none; }
-:is([data-page=auth], [data-page=handoff]) .field > span:first-child { margin-bottom: 8px; font-family: var(--font-pixel); font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: var(--text); }
-:is([data-page=auth], [data-page=handoff]) .line, :is([data-page=auth], [data-page=handoff]) .field:nth-of-type(even) .line { height: 44px; margin: 0 4px; border: 0; border-radius: 0; background: var(--bg); box-shadow: var(--px); }
-:is([data-page=auth], [data-page=handoff]) .field:focus-within .line { box-shadow: 0 -3px 0 0 var(--info), 0 3px 0 0 var(--info), -3px 0 0 0 var(--info), 3px 0 0 0 var(--info); }
-:is([data-page=auth], [data-page=handoff]) .line input { height: 44px; padding: 0 12px; font-size: 26px; }
-:is([data-page=auth], [data-page=handoff]) .eye svg { width: 22px; height: 22px; }
-:is([data-page=auth], [data-page=handoff]) .check { font-size: 22px; color: var(--text); text-transform: uppercase; }
-:is([data-page=auth], [data-page=handoff]) .check svg { width: 24px; height: 24px; background: url(img/check-off.svg) center / contain no-repeat; }
-:is([data-page=auth], [data-page=handoff]) .check input:checked + svg { background-image: url(img/check-on.svg); }
-:is([data-page=auth], [data-page=handoff]) .check svg > * { display: none; }
-:is([data-page=auth], [data-page=handoff]) .check input:focus-visible + svg { outline: 3px solid var(--info); outline-offset: 3px; }
-:is([data-page=auth], [data-page=handoff]) .go {
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card:not(:has(form)) .sub { margin-bottom: 14px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .field { padding: 0; background: none; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .field > span:first-child { margin-bottom: 8px; font-family: var(--font-pixel); font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: var(--text); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .line, :is([data-page=auth], [data-page=handoff], [data-page=share]) .field:nth-of-type(even) .line { height: 44px; margin: 0 4px; border: 0; border-radius: 0; background: var(--bg); box-shadow: var(--px); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .field:focus-within .line { box-shadow: 0 -3px 0 0 var(--info), 0 3px 0 0 var(--info), -3px 0 0 0 var(--info), 3px 0 0 0 var(--info); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .line input { height: 44px; padding: 0 12px; font-size: 26px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .eye svg { width: 22px; height: 22px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check { font-size: 22px; color: var(--text); text-transform: uppercase; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check svg { width: 24px; height: 24px; background: url(img/check-off.svg) center / contain no-repeat; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check input:checked + svg { background-image: url(img/check-on.svg); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check svg > * { display: none; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .check input:focus-visible + svg { outline: 3px solid var(--info); outline-offset: 3px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go {
   height: 54px; margin: 6px 4px 8px; font-family: var(--font-pixel); font-size: 18px; letter-spacing: 2px; text-transform: uppercase;
   border: 0; border-radius: 0; flex-direction: row-reverse;
   box-shadow: var(--px), 0 8px 0 0 var(--line), inset 0 -5px 0 0 rgb(0 0 0 / .2), inset 0 3px 0 0 rgb(255 255 255 / .35);
   transition: none;
 }
-:is([data-page=auth], [data-page=handoff]) .go:hover { transform: none; background: var(--accent-hover); }
-:is([data-page=auth], [data-page=handoff]) .go:active { transform: translateY(4px); box-shadow: var(--px), 0 4px 0 0 var(--line), inset 0 -5px 0 0 rgb(0 0 0 / .2); }
-:is([data-page=auth], [data-page=handoff]) .go svg { width: 18px; height: 18px; }
-:is([data-page=auth], [data-page=handoff]) .error { color: var(--danger); background: var(--note); border-radius: 0; transform: none; box-shadow: var(--px-2); margin: 0 3px 2px; font-size: 20px; }
-:is([data-page=auth], [data-page=handoff]) .foot { margin-top: 30px; font-family: var(--font-pixel); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--text-2); transform: none; text-align: center; animation: px-blink 1.1s steps(1) infinite; }
-:is([data-page=auth], [data-page=handoff]) .tabs { gap: 8px; margin: 22px 3px 22px; }
-:is([data-page=auth], [data-page=handoff]) .tabs button { font-family: var(--font-pixel); font-size: 14px; letter-spacing: 1px; text-transform: uppercase; border: 0; border-radius: 0; background: var(--surface); box-shadow: var(--px), 0 6px 0 0 var(--line); }
-:is([data-page=auth], [data-page=handoff]) .tabs button[aria-selected="true"] { color: var(--on-accent); background: var(--accent); transform: translateY(3px); box-shadow: var(--px), 0 3px 0 0 var(--line); }
-:is([data-page=auth], [data-page=handoff]) .hint { color: var(--text-2); }
-:is([data-page=auth], [data-page=handoff]) .notice-text { font-size: 22px; }
-:is([data-page=auth], [data-page=handoff]) .routes a { font-size: 20px; }
-[data-page=auth] .card, [data-page=handoff] .card { transform: none; }
-:is([data-page=auth], [data-page=handoff]) .card > .notice-text:first-child { margin-top: 0; }
-[data-page=auth] a, [data-page=handoff] a { color: var(--link); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go:hover { transform: none; background: var(--accent-hover); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go:active { transform: translateY(4px); box-shadow: var(--px), 0 4px 0 0 var(--line), inset 0 -5px 0 0 rgb(0 0 0 / .2); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .go svg { width: 18px; height: 18px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .error { color: var(--danger); background: var(--note); border-radius: 0; transform: none; box-shadow: var(--px-2); margin: 0 3px 2px; font-size: 20px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .foot { margin-top: 30px; font-family: var(--font-pixel); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--text-2); transform: none; text-align: center; animation: px-blink 1.1s steps(1) infinite; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .tabs { gap: 8px; margin: 22px 3px 22px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .tabs button { font-family: var(--font-pixel); font-size: 14px; letter-spacing: 1px; text-transform: uppercase; border: 0; border-radius: 0; background: var(--surface); box-shadow: var(--px), 0 6px 0 0 var(--line); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .tabs button[aria-selected="true"] { color: var(--on-accent); background: var(--accent); transform: translateY(3px); box-shadow: var(--px), 0 3px 0 0 var(--line); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .hint { color: var(--text-2); }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .notice-text { font-size: 22px; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .routes a { font-size: 20px; }
+[data-page=auth] .card, [data-page=handoff] .card, [data-page=share] .card { transform: none; }
+:is([data-page=auth], [data-page=handoff], [data-page=share]) .card > .notice-text:first-child { margin-top: 0; }
+[data-page=auth] a, [data-page=handoff] a, [data-page=share] a:not(.go) { color: var(--link); }
 
 /* Pixel icons drawn in the text color: each icon file is a mask */
 [data-icon="more"], [data-icon="download"], [data-icon="upload"], [data-icon="new-folder"], [data-icon="plus"], [data-icon="search"], [data-icon="logout"], [data-icon="settings"], [data-icon="eye"], [data-icon="close"], [data-icon="back"], [data-icon="caret"], [data-icon="chev"], [data-icon="share"], [data-icon="rename"], [data-icon="trash"], [data-icon="open"], [data-icon="out"], [data-icon="node"], [data-icon="monitor"], [data-icon="copy"], [data-icon="user"], [data-icon="users"], [data-icon="network"], [data-icon="globe"], [data-icon="key"], [data-icon="drive"], [data-icon="server"], [data-icon="term"], [data-icon="phone"], [data-icon="mail"], [data-icon="clock"], [data-icon="tailscale"], [data-icon="funnel"], [data-icon="link"], [data-icon="pin"], [data-icon="tune"], [data-icon="pulse"], [data-icon="folder"], [data-icon="palette"], [data-icon="go"] {
