@@ -651,7 +651,8 @@ func TestCluster(t *testing.T) {
 
 func TestMemberRelayFromJoinAndAdminOverride(t *testing.T) {
 	pc := apptest.Start(t, apptest.Options{Name: "PC"})
-	code := relay.Pairing{Addr: "localhost:1", Fingerprint: strings.Repeat("0", 64), Secret: "test-relay-secret"}.Encode()
+	pairing := relay.Pairing{Addr: "localhost:1", Fingerprint: strings.Repeat("0", 64), Secret: "test-relay-secret"}
+	code := pairing.Encode()
 	settings := pc.App.Runtime.Settings()
 	settings.RelayCode, settings.RelayHost = code, "pc.example.invalid"
 	if _, err := pc.App.Runtime.Update(settings); err != nil {
@@ -692,6 +693,31 @@ func TestMemberRelayFromJoinAndAdminOverride(t *testing.T) {
 	apptest.WaitFor(t, "member relay override", func() bool {
 		s := member.App.Runtime.Settings()
 		return s.RelayHost == "localhost" && s.RelayCode == code && s.RelayNote == ""
+	})
+
+	pairing.Secret = "rotated-relay-secret"
+	rotated := pairing.Encode()
+	settings.RelayCode = rotated
+	if _, err := pc.App.Runtime.Update(settings); err != nil {
+		t.Fatal(err)
+	}
+	// Wake the policy poll without waiting for its timeout: the addresses did not change.
+	if res, body := setName("localhost"); res.StatusCode != http.StatusOK {
+		t.Fatalf("republish relay assignment: %d %s", res.StatusCode, body)
+	}
+	apptest.WaitFor(t, "rotated pairing saved for the same member hostname", func() bool {
+		b, err := os.ReadFile(filepath.Join(member.StateDir, "access.json"))
+		return err == nil && bytes.Contains(b, []byte(rotated)) && !bytes.Contains(b, []byte(code))
+	})
+
+	pairing.Addr = "192.0.2.1:1"
+	settings.RelayCode = pairing.Encode()
+	if _, err := pc.App.Runtime.Update(settings); err != nil {
+		t.Fatal(err)
+	}
+	apptest.WaitFor(t, "DNS check on relay address change", func() bool {
+		s := member.App.Runtime.Settings()
+		return s.RelayHost == "localhost" && s.RelayCode == rotated && strings.Contains(s.RelayNote, "point DNS for localhost to 192.0.2.1")
 	})
 }
 

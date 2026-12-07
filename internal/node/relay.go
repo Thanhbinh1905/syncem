@@ -17,11 +17,11 @@ func CheckRelayName(ctx context.Context, s cluster.Settings, name, code string) 
 	if name == "" || (code == "" && s.RelayCode == "") {
 		return s
 	}
-	if s.RelayTarget == name && s.RelayNote == "" {
-		return s
-	}
 	if code == "" {
 		code = s.RelayCode
+	}
+	if s.RelayTarget == name && s.RelayCode == code && s.RelayNote == "" {
+		return s
 	}
 	s.RelayTarget = name
 	s.RelayNote = ""
