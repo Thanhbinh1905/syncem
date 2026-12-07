@@ -1297,16 +1297,16 @@ async function pageAccess(view, pre) {
   const s = a.settings;
   const st = a.status;
   const advancedOn = [s.domain && i18n("ui.domain.label"), s.relay_host && "relay", (s.extra || []).length && i18n("ui.address.other")].filter(Boolean);
-  const advancedWarn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
+  const advancedWarn = (s.domain && st.tls_error) || s.relay_note || (s.relay_host && !st.relay_up);
   const live = (st) => {
     const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
-    const warn = (s.domain && st.tls_error) || (s.relay_host && !st.relay_up);
+    const warn = (s.domain && st.tls_error) || s.relay_note || (s.relay_host && !st.relay_up);
     return {
       "adv-badge": warn ? `<span class="badge warn">${i18n("ui.needs-review")}</span>` : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
       "domain-badge": s.domain ? (st.tls_error ? `<span class="badge warn">${i18n("ui.error.status")}</span>` : st.tls_addr ? `<span class="badge ok">${i18n("ui.running")}</span>` : "") : `<span class="badge">${i18n("ui.not-enabled")}</span>`,
       "relay-badge": s.relay_host ? (st.relay_up ? `<span class="badge ok">${i18n("ui.connected.status")}</span>` : `<span class="badge warn">${i18n("ui.disconnected")}</span>`) : `<span class="badge">${i18n("ui.not-enabled")}</span>`,
       "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc(i18n("ui.could-not-open-port") + st.tls_error) : hasCert(s.domain) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")}</p>` : "",
-      "relay-state": s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")) : esc(st.relay_error || i18n("ui.connecting"))}</p>` : "",
+      "relay-state": s.relay_note ? `<p class="hint">${esc(s.relay_note)}</p>` : s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")) : esc(st.relay_error || i18n("ui.connecting"))}</p>` : "",
     };
   };
   const L = live(st);

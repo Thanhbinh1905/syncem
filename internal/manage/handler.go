@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,8 +19,10 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/node"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/relay"
 	"github.com/Thanhbinh1905/syncem/internal/token"
 	"github.com/Thanhbinh1905/syncem/web"
+	"golang.org/x/net/publicsuffix"
 )
 
 // Handler serves /api/me, /api/admin, /api/node, /api/nodes, /api/cluster and the
@@ -72,6 +75,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	mux.Handle("GET /api/admin/nodes", g(h.admin(h.adminNodes)))
 	mux.Handle("POST /api/admin/join-codes", g(h.admin(h.joinCode)))
 	mux.Handle("DELETE /api/admin/nodes/{id}", g(h.admin(h.removeNode)))
+	mux.Handle("PUT /api/admin/nodes/{id}/relay-name", g(h.admin(h.setRelayName)))
 
 	mux.Handle("GET /api/node/access", g(h.nodeAdmin(h.access)))
 	mux.Handle("PUT /api/node/access", g(h.nodeAdmin(h.setAccess)))
@@ -124,6 +128,8 @@ func errorOf(err error) (int, string, []any) {
 		return ae.status, ae.msg, ae.params
 	case errors.Is(err, control.ErrNotFound):
 		return http.StatusNotFound, "errors.notFound", nil
+	case errors.Is(err, control.ErrRelayNameTaken):
+		return http.StatusConflict, "errors.relayNameTaken", nil
 	case errors.Is(err, control.ErrExists):
 		return http.StatusConflict, "errors.userExists", nil
 	case errors.Is(err, control.ErrLastAdmin):
@@ -223,10 +229,36 @@ func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, err)
 		return
 	}
+	settings := h.rt.Settings()
+	var inherited control.JoinRelay
+	if pairing, err := relay.ParsePairing(settings.RelayCode); err == nil {
+		host := relayHostname(settings.RelayHost)
+		if host == "" {
+			respond(w, r, nil, fail(http.StatusConflict, "errors.relayNameRequired"))
+			return
+		}
+		relayHost, _, _ := net.SplitHostPort(pairing.Addr)
+		domain := host
+		if apex, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil && host != apex && !strings.EqualFold(host, relayHost) {
+			_, domain, _ = strings.Cut(host, ".")
+		}
+		inherited = control.JoinRelay{Code: settings.RelayCode, Domain: domain}
+	}
+	if req.RelayName != "" {
+		inherited.Name = relayHostname(req.RelayName)
+		if inherited.Name == "" {
+			respond(w, r, nil, fail(http.StatusConflict, "errors.relayNameRequired"))
+			return
+		}
+		if inherited.Code == "" {
+			respond(w, r, nil, fail(http.StatusConflict, "errors.relayUnavailable"))
+			return
+		}
+	}
 	ip := auth.ClientIP(r)
 	var j control.Joined
 	err := h.a.Throttle(ip, func() (err error) {
-		j, err = h.ctrl().Join(req.Secret, req.Name, req.Addrs, req.Version)
+		j, err = h.ctrl().Join(req.Secret, req.Name, req.Addrs, req.Version, inherited)
 		return err
 	}, control.ErrBadCode)
 	if err != nil {
@@ -268,7 +300,11 @@ func (h *Handler) policy(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	writeJSON(w, http.StatusOK, h.ctrl().WaitPolicy(ctx, id, after))
+	p := h.ctrl().WaitPolicy(ctx, id, after)
+	if p.RelayName != "" {
+		p.RelayCode = h.rt.Settings().RelayCode
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
@@ -561,6 +597,36 @@ func (h *Handler) joinCode(_ http.ResponseWriter, r *http.Request) (any, error) 
 	return map[string]any{"code": code, "expires": exp}, nil
 }
 
+func relayHostname(s string) string {
+	s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
+	if len(s) > 253 || net.ParseIP(s) != nil {
+		return ""
+	}
+	for _, label := range strings.Split(s, ".") {
+		if label != control.SanitizeNodeName(label) {
+			return ""
+		}
+	}
+	return s
+}
+
+func (h *Handler) setRelayName(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var req struct {
+		Name string `json:"relay_name"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	name := relayHostname(req.Name)
+	if name == "" {
+		return nil, fail(http.StatusBadRequest, "errors.relayNameRequired")
+	}
+	if err := h.ctrl().SetRelayName(r.PathValue("id"), name); err != nil {
+		return nil, err
+	}
+	return map[string]string{"relay_name": name}, nil
+}
+
 func (h *Handler) removeNode(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return nil, h.ctrl().RemoveNode(r.PathValue("id"))
 }
@@ -590,6 +656,11 @@ func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
+	}
+	current := h.rt.Settings()
+	req.RelayTarget, req.RelayNote = current.RelayTarget, ""
+	if req.RelayCode == current.RelayCode && req.RelayHost == current.RelayHost {
+		req.RelayNote = current.RelayNote
 	}
 	saved, err := h.rt.UpdateFrom(req.Base, req.Settings)
 	if errors.Is(err, node.ErrStale) {

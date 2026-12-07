@@ -102,14 +102,18 @@ func (s *Service) WaitPolicy(ctx context.Context, nodeID string, after int64) *p
 	for {
 		s.mu.Lock()
 		p, ch := s.snap.Load(), s.changed
+		var relayName string
+		if n := s.nodeLocked(nodeID); n != nil {
+			relayName = n.RelayName
+		}
 		s.mu.Unlock()
 		if p.Version > after {
-			return forNode(p, nodeID)
+			return forNode(p, nodeID, relayName)
 		}
 		select {
 		case <-ch:
 		case <-ctx.Done():
-			return forNode(p, nodeID)
+			return forNode(p, nodeID, relayName)
 		}
 	}
 }
@@ -117,8 +121,9 @@ func (s *Service) WaitPolicy(ctx context.Context, nodeID string, after int64) *p
 // forNode keeps the grants of one node in full. Of other nodes' grants it keeps
 // only who may see which node, so the node can list machines without learning
 // their folders.
-func forNode(p *policy.Policy, nodeID string) *policy.Policy {
+func forNode(p *policy.Policy, nodeID, relayName string) *policy.Policy {
 	q := *p
+	q.RelayName = relayName
 	q.Grants = nil
 	seen := map[[2]string]bool{}
 	for _, g := range p.Grants {
@@ -760,10 +765,11 @@ func (s *Service) nodeLocked(id string) *nodeRec {
 // NodeInfo describes a node for the Machines page.
 type NodeInfo struct {
 	policy.Node
-	Joined  int64  `json:"joined"`
-	Self    bool   `json:"self"`
-	Online  bool   `json:"online"`
-	Version string `json:"version,omitempty"`
+	Joined    int64  `json:"joined"`
+	Self      bool   `json:"self"`
+	Online    bool   `json:"online"`
+	Version   string `json:"version,omitempty"`
+	RelayName string `json:"relay_name,omitempty"`
 }
 
 // onlineWindow is how long after its last report a node counts as online.
@@ -779,9 +785,46 @@ func (s *Service) Nodes() []NodeInfo {
 		self := n.ID == s.st.SelfNode
 		online := self || now.Sub(time.Unix(n.LastSeen, 0)) < onlineWindow
 		out = append(out, NodeInfo{Node: policy.Node{ID: n.ID, Name: n.Name, Addrs: n.Addrs, LastSeen: n.LastSeen},
-			Joined: n.Joined, Self: self, Online: online, Version: n.Version})
+			Joined: n.Joined, Self: self, Online: online, Version: n.Version, RelayName: nodeRelayName(n)})
 	}
 	return out
+}
+
+func nodeRelayName(n nodeRec) string {
+	if n.RelayName != "" {
+		return n.RelayName
+	}
+	return advertisedRelayName(n.Addrs)
+}
+
+func advertisedRelayName(addrs []policy.Addr) string {
+	for _, a := range addrs {
+		if a.Kind == "relay" {
+			return strings.TrimPrefix(a.URL, "https://")
+		}
+	}
+	return ""
+}
+
+// SetRelayName assigns the relay hostname a member should claim.
+func (s *Service) SetRelayName(id, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.nodeLocked(id)
+	if n == nil || id == s.st.SelfNode {
+		return ErrNotFound
+	}
+	if s.relayNameTakenLocked(name, id) {
+		return ErrRelayNameTaken
+	}
+	n.RelayName = name
+	return s.publishLocked()
+}
+
+func (s *Service) relayNameTakenLocked(name, except string) bool {
+	return slices.ContainsFunc(s.st.Nodes, func(n nodeRec) bool {
+		return n.ID != except && (strings.EqualFold(n.RelayName, name) || strings.EqualFold(advertisedRelayName(n.Addrs), name))
+	})
 }
 
 // Online reports whether a node reported recently. The control itself is always online.
@@ -825,7 +868,7 @@ func (s *Service) updateNodeLocked(id, name string, addrs []policy.Addr, version
 	return s.publishLocked()
 }
 
-const maxNodeName = 40
+const maxNodeName = 63
 
 // JoinCode is what an admin copies to a new machine.
 type JoinCode struct {
@@ -881,10 +924,19 @@ type Joined struct {
 	ControlKey  ed25519.PublicKey `json:"control_key"`
 	ControlNode string            `json:"control_node"`
 	Name        string            `json:"name"` // the asked name, made unique in the cluster
+	RelayCode   string            `json:"relay_code,omitempty"`
+	RelayName   string            `json:"relay_name,omitempty"`
 }
 
+// JoinRelay describes the control's relay and the member's preferred name.
+type JoinRelay struct {
+	Code, Domain, Name string
+}
+
+var ErrRelayNameTaken = errors.New("relay name is already assigned")
+
 // Join uses up a join code and registers a node.
-func (s *Service) Join(secret, name string, addrs []policy.Addr, version string) (Joined, error) {
+func (s *Service) Join(secret, name string, addrs []policy.Addr, version string, relay JoinRelay) (Joined, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := hashSecret(secret)
@@ -895,7 +947,6 @@ func (s *Service) Join(secret, name string, addrs []policy.Addr, version string)
 	if i < 0 {
 		return Joined{}, ErrBadCode
 	}
-	s.st.JoinCodes = slices.Delete(s.st.JoinCodes, i, i+1)
 	name = truncate(strings.TrimSpace(name), maxNodeName)
 	if name == "" {
 		name = "may-moi"
@@ -904,14 +955,28 @@ func (s *Service) Join(secret, name string, addrs []policy.Addr, version string)
 	if addrs == nil {
 		addrs = []policy.Addr{}
 	}
+	if relay.Code != "" {
+		if relay.Name == "" {
+			label := SanitizeNodeName(name)
+			relay.Name = label + "." + relay.Domain
+			for i := 2; s.relayNameTakenLocked(relay.Name, ""); i++ {
+				suffix := fmt.Sprintf("-%d", i)
+				relay.Name = strings.TrimRight(truncate(label, 63-len(suffix)), "-") + suffix + "." + relay.Domain
+			}
+		} else if s.relayNameTakenLocked(relay.Name, "") {
+			return Joined{}, ErrRelayNameTaken
+		}
+	}
+	s.st.JoinCodes = slices.Delete(s.st.JoinCodes, i, i+1)
 	nodeSecret := NewSecret()
-	n := nodeRec{ID: NewID(), Name: name, SecretHash: hashSecret(nodeSecret), Addrs: addrs, Joined: now, LastSeen: now, Version: version}
+	n := nodeRec{ID: NewID(), Name: name, RelayName: relay.Name, SecretHash: hashSecret(nodeSecret), Addrs: addrs, Joined: now, LastSeen: now, Version: version}
 	s.st.Nodes = append(s.st.Nodes, n)
 	if err := s.publishLocked(); err != nil {
 		return Joined{}, err
 	}
 	return Joined{NodeID: n.ID, NodeSecret: nodeSecret, ClusterID: s.st.ClusterID,
-		ControlKey: s.key.Public().(ed25519.PublicKey), ControlNode: s.st.SelfNode, Name: name}, nil
+		ControlKey: s.key.Public().(ed25519.PublicKey), ControlNode: s.st.SelfNode, Name: name,
+		RelayCode: relay.Code, RelayName: relay.Name}, nil
 }
 
 // uniqueNameLocked adds a number to name while another node has it, so two

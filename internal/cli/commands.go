@@ -19,6 +19,7 @@ import (
 func (a *App) login(ctx context.Context, args []string, jsonOut bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	user := fs.String("user", a.Config.User, "")
+	name := fs.String("name", "", "token name")
 	stdin := fs.Bool("password-stdin", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -53,13 +54,28 @@ func (a *App) login(ctx context.Context, args []string, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	token, err := c.Login(ctx, *user, password)
+	previous, err := config.LoadClient(a.ConfigPath, func(string) string { return "" })
+	if err != nil {
+		return err
+	}
+	token, err := c.LoginNamed(ctx, *user, password, *name)
 	if err != nil {
 		return err
 	}
 	a.Config = config.Client{Server: c.Server(), Token: token, User: *user}
 	if err := config.SaveClient(a.ConfigPath, a.Config); err != nil {
 		return fmt.Errorf("save login: %w", err)
+	}
+	if previous.Token != "" && previous.Token != token {
+		old, err := client.New(previous.Server, previous.Token, a.HTTP)
+		if err == nil {
+			revokeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err = old.RevokeToken(revokeCtx)
+			cancel()
+		}
+		if err != nil {
+			fmt.Fprintf(a.Stderr, "warning: could not revoke the previous token: %v\n", err)
+		}
 	}
 	if jsonOut {
 		writeJSON(a.Stdout, map[string]string{"server": c.Server(), "user": *user, "config": a.ConfigPath})

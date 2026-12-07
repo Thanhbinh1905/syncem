@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -79,13 +80,22 @@ func (c *Client) URL(p string, dir bool) string {
 // the control's addresses, and the login goes there; the token works on every node.
 // The password goes only to the control: the first request carries none.
 func (c *Client) Login(ctx context.Context, user, password string) (string, error) {
-	res, err := c.tokenRequest(ctx, c.Server(), "", "")
+	return c.LoginNamed(ctx, user, password, "")
+}
+
+// LoginNamed exchanges credentials for a token with the supplied session name.
+func (c *Client) LoginNamed(ctx context.Context, user, password, name string) (string, error) {
+	if name == "" {
+		host, _ := os.Hostname()
+		name = "CLI · " + host
+	}
+	res, err := c.tokenRequest(ctx, c.Server(), "", "", name)
 	if err != nil {
 		return "", err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusConflict {
-		return c.login(ctx, c.Server(), user, password)
+		return c.login(ctx, c.Server(), user, password, name)
 	}
 	var body struct {
 		ControlURLs []string `json:"control_urls"`
@@ -95,7 +105,7 @@ func (c *Client) Login(ctx context.Context, user, password string) (string, erro
 	}
 	var errs []string
 	for _, u := range body.ControlURLs {
-		tok, err := c.login(ctx, u, user, password)
+		tok, err := c.login(ctx, u, user, password, name)
 		if err == nil {
 			return tok, nil
 		}
@@ -107,10 +117,27 @@ func (c *Client) Login(ctx context.Context, user, password string) (string, erro
 	return "", fmt.Errorf("cannot reach the control: %s", strings.Join(errs, "; "))
 }
 
+// RevokeToken ends this client's bearer session, if still valid.
+func (c *Client) RevokeToken(ctx context.Context) error {
+	res, err := c.send(ctx, http.MethodDelete, c.Server()+"/api/token", nil, 0, http.Header{"X-Syncem": {"1"}})
+	if errors.Is(err, ErrUnauthorized) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return &StatusError{Code: res.StatusCode, Msg: "expected token revocation"}
+	}
+	return nil
+}
+
 var errBadLogin = errors.New("wrong user name or password")
 
-func (c *Client) tokenRequest(ctx context.Context, server, user, password string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(server, "/")+"/api/token?name=CLI", nil)
+func (c *Client) tokenRequest(ctx context.Context, server, user, password, name string) (*http.Response, error) {
+	u := strings.TrimRight(server, "/") + "/api/token?name=" + url.QueryEscape(name)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -120,8 +147,8 @@ func (c *Client) tokenRequest(ctx context.Context, server, user, password string
 	return c.hc.Do(req)
 }
 
-func (c *Client) login(ctx context.Context, server, user, password string) (string, error) {
-	res, err := c.tokenRequest(ctx, server, user, password)
+func (c *Client) login(ctx context.Context, server, user, password, name string) (string, error) {
+	res, err := c.tokenRequest(ctx, server, user, password, name)
 	if err != nil {
 		return "", err
 	}
