@@ -36,6 +36,8 @@ const ICON = {
   trash: '<path d="M5 7c4.7-.3 9.3-.3 14 0M9.4 6.8c0-1 .2-2 .5-2.8 1.4-.2 2.8-.2 4.2 0 .3.8.5 1.8.5 2.8M6.7 7.3c.3 4.2.6 8.4 1.1 12.6 2.8.3 5.6.3 8.4 0 .5-4.2.8-8.4 1.1-12.6"/>',
   chev: '<path d="M6.3 9.4c2.1 1.8 3.9 3.6 5.8 5.5 1.9-2 3.8-3.8 5.8-5.6"/>',
   palette: '<path d="M12.2 3.8c4.6 0 8.3 3.2 8.2 7.2-.1 2.6-2.1 4.1-4.5 4-1.6-.1-2.6.6-2.3 2 .3 1.1 1 1.6.8 2.6-.2.8-1 1.1-2.1 1-4.4-.3-8-3.9-8-8.4 0-4.8 3.6-8.4 7.9-8.4z"/><path d="M8.3 9.6h.1M11.3 7.3h.1M15.1 7.9h.1M7.9 13.3h.1" stroke-width="3"/>',
+  info: '<path d="M12 3.7c4.6 0 8.3 3.7 8.3 8.3s-3.7 8.3-8.3 8.3S3.7 16.6 3.7 12 7.4 3.7 12 3.7zM12.1 11c-.1 1.8 0 3.6.1 5.4"/><path d="M12 7.7h.1" stroke-width="3"/>',
+  lock: '<path d="M6.3 10.6c3.8-.3 7.6-.3 11.4 0 .3 3.1.3 6.2 0 9.3-3.8.3-7.6.3-11.4 0-.3-3.1-.3-6.2 0-9.3zM8.6 10.4c-.1-1.5-.1-2.9.3-4.2.5-1.4 1.7-2.2 3.1-2.2s2.6.8 3.1 2.2c.4 1.3.4 2.7.3 4.2M12 14.2v2.4"/>',
 };
 const svg = (name, cls = "") => `<svg viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ""} data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1025,6 +1027,107 @@ function relaySheet(r) {
     <div class="sheet-buttons"><button type="button" class="btn" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true });
 }
 
+const sketchBox = (x, y, w, h) =>
+  `M${x} ${y + 1}C${x + w * .35} ${y - 1.5} ${x + w * .7} ${y + 1.5} ${x + w} ${y}` +
+  `C${x + w + 1.5} ${y + h * .4} ${x + w - 1} ${y + h * .7} ${x + w + .5} ${y + h}` +
+  `C${x + w * .65} ${y + h + 1.5} ${x + w * .3} ${y + h - 1.5} ${x - .5} ${y + h + .5}` +
+  `C${x - 1.5} ${y + h * .6} ${x + 1} ${y + h * .3} ${x} ${y + 1}z`;
+const artIcon = (name, x, y, size) => `<g class="relay-art-icon" transform="translate(${x} ${y}) scale(${size / 24})">${ICON[name]}</g>`;
+const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+
+function relayArt(name, host, layout) {
+  const T = (k) => esc(i18n(`manage.relay.art.${k}`));
+  const dev = esc(clip(name, 14));
+  const dom = esc(clip(host, 19));
+  if (layout === "wide") {
+    return `<svg class="relay-art wide" viewBox="0 0 700 236" aria-hidden="true">
+      <path class="relay-art-enc" d="M80 70V30C260 28 440 32 625 30V78"/>
+      ${artIcon("lock", 236, 17, 26)}
+      <text class="relay-art-enc-label halo" x="268" y="36">${T("encrypted")}</text>
+      ${artIcon("phone", 28, 82, 50)}${artIcon("monitor", 70, 78, 62)}
+      <text class="halo" x="80" y="168" text-anchor="middle">${T("devices")}</text>
+      <path class="relay-art-https" d="M152 121c34-1 68 1 100 0M243 113l10 8-10 8"/>
+      <text class="relay-art-small halo" x="202" y="110" text-anchor="middle">HTTPS</text>
+      <path class="relay-art-relay" d="${sketchBox(265, 62, 172, 150)}"/>
+      ${artIcon("server", 277, 76, 36)}
+      <text class="relay-art-strong" x="322" y="92">Relay · VPS</text>
+      <text class="relay-art-small" x="322" y="113">${T("port")}</text>
+      <path class="relay-art-rule" d="M279 131c48-1 96 1 144 0"/>
+      <text class="relay-art-small" x="351" y="157" text-anchor="middle">${T("seesDomain")}</text>
+      <text class="relay-art-mono" x="351" y="182" text-anchor="middle">${dom}</text>
+      <path class="relay-art-tunnel" d="M553 114c-34 1-68-1-104 0M553 132c-34-1-68 1-104 0M459 110l-12 13 12 13"/>
+      <text class="relay-art-small halo" x="500" y="160" text-anchor="middle">${T("tunnel")}</text>
+      <path class="relay-art-host" d="${sketchBox(560, 78, 130, 92)}"/>
+      ${artIcon("monitor", 604, 86, 42)}
+      <text class="relay-art-device" x="625" y="153" text-anchor="middle">${dev}</text>
+      <path class="relay-art-flow" d="M152 121c34-1 68 1 100 0M437 123c40 0 80 0 116 0"/>
+    </svg>`;
+  }
+  return `<svg class="relay-art tall" viewBox="0 0 340 472" aria-hidden="true">
+    <path class="relay-art-enc" d="M206 52H300C298 200 302 300 300 430H232"/>
+    ${artIcon("lock", 287, 196, 26)}
+    <text class="relay-art-enc-label halo" transform="translate(326 228) rotate(90)">${T("encrypted")}</text>
+    ${artIcon("phone", 52, 18, 50)}${artIcon("monitor", 96, 12, 62)}
+    <text class="halo" x="120" y="100" text-anchor="middle">${T("devices")}</text>
+    <path class="relay-art-https" d="M120 112c1 18-1 36 0 52M112 155l8 10 8-10"/>
+    <text class="relay-art-small halo" x="134" y="144">HTTPS</text>
+    <path class="relay-art-relay" d="${sketchBox(20, 172, 220, 136)}"/>
+    ${artIcon("server", 34, 184, 36)}
+    <text class="relay-art-strong" x="80" y="200">Relay · VPS</text>
+    <text class="relay-art-small" x="80" y="221">${T("port")}</text>
+    <path class="relay-art-rule" d="M34 238c64-1 128 1 192 0"/>
+    <text class="relay-art-small" x="130" y="262" text-anchor="middle">${T("seesDomain")}</text>
+    <text class="relay-art-mono" x="130" y="287" text-anchor="middle">${dom}</text>
+    <path class="relay-art-tunnel" d="M121 386c1-22-1-44 0-66M139 386c-1-22 1-44 0-66M118 330l12-14 12 14"/>
+    <text class="relay-art-small halo" x="152" y="358">${T("tunnel")}</text>
+    <path class="relay-art-host" d="${sketchBox(40, 392, 180, 74)}"/>
+    ${artIcon("monitor", 56, 408, 42)}
+    <text class="relay-art-device" x="104" y="436">${dev}</text>
+    <path class="relay-art-flow" d="M120 112c1 18-1 36 0 52M130 308c0 26 0 52 0 84"/>
+  </svg>`;
+}
+
+function relayInfoSheet(s, opener) {
+  const name = { name: esc(s.name) };
+  const host = s.relay_host || "pc.example.com";
+  const sheet = openSheet(`
+    <div class="sheet-head">
+      <span class="ico">${svg("info")}</span>
+      <div class="sheet-title"><div class="name" id="relay-info-title" tabindex="-1">${i18n("manage.relay.info.title")}</div><div class="meta">${i18n("manage.relay.info.meta", name)}</div></div>
+    </div>
+    <div class="relay-info">
+      <p>${i18n("manage.relay.info.what", name)}</p>
+      <figure class="relay-figure" role="img" aria-label="${esc(i18n("manage.relay.info.figure", { name: s.name }))}">
+        ${relayArt(s.name, host, "wide")}
+        ${relayArt(s.name, host, "tall")}
+      </figure>
+      <h4>${i18n("manage.relay.info.whenTitle")}</h4>
+      <p>${i18n("manage.relay.info.need", name)}</p>
+      <h4>${i18n("manage.relay.info.needTitle")}</h4>
+      <ul class="relay-needs">
+        <li>${svg("server")}<span>${i18n("manage.relay.info.vps")}</span></li>
+        <li>${svg("link")}<span>${i18n("manage.relay.info.dns")}</span></li>
+      </ul>
+      <h4>${i18n("manage.relay.info.stepsTitle")}</h4>
+      <ol class="relay-steps">
+        <li><span>${i18n("manage.relay.info.step1", { command: "<code>syncem relay</code>" })}</span></li>
+        <li><span>${i18n("manage.relay.info.step2")}</span></li>
+        <li><span>${i18n("manage.relay.info.step3")}</span></li>
+      </ol>
+      <h4>${i18n("manage.relay.info.privateTitle")}</h4>
+      <p class="relay-private">${svg("lock")}<span>${i18n("manage.relay.info.private", name)}</span></p>
+    </div>
+    <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button></div>`, {
+    wide: true,
+    onClose: () => {
+      sheet.removeAttribute("aria-labelledby");
+      opener.focus();
+    },
+  });
+  sheet.setAttribute("aria-labelledby", "relay-info-title");
+  $("#relay-info-title", sheet).focus({ preventScroll: true });
+}
+
 async function openNode(n, next) {
   toast(i18n("ui.finding-the-fastest-route"));
   const b = await best(n.addrs, n.id);
@@ -1166,7 +1269,7 @@ async function pageAccess(view, pre) {
           <div id="domain-state">${L["domain-state"]}</div>
         </div>
         <div class="sub" id="access-relay">
-          <h3><span class="ico small">${svg("server")}</span><span class="grow">${i18n("ui.relay")}</span><span id="relay-badge">${L["relay-badge"]}</span></h3>
+          <h3><span class="ico small">${svg("server")}</span><span>${i18n("ui.relay")}</span><button type="button" class="icon-btn info-btn" id="relay-info" aria-haspopup="dialog" aria-label="${i18n("manage.relay.info.title")}" title="${i18n("manage.relay.info.title")}">${svg("info")}</button><span id="relay-badge">${L["relay-badge"]}</span></h3>
           <p class="hint">${i18n("ui.when")}${esc(s.name)}${i18n("ui.cannot-open-an-internet-port-run")}<code>syncem relay</code>${i18n("ui.on-a-vps-to-get-a-pairing-code-then-point-the-domain-s")}</p>
           <label class="f"><span>${i18n("manage.relay.pairingCode")}</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <label class="f"><span>${i18n("ui.domain-pointing-to-the-vps")}</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -1203,6 +1306,7 @@ async function pageAccess(view, pre) {
     });
   };
   bindCopy(view);
+  $("#relay-info", view).onclick = (e) => relayInfoSheet(s, e.currentTarget);
   if (location.hash === "#access-relay") {
     $('[data-fold="access-advanced"]', view).open = true;
     const scrollRelay = setTimeout(() => {
