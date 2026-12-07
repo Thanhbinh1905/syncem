@@ -30,6 +30,7 @@ type Tunnel struct {
 	mu        sync.Mutex
 	connected bool
 	lastErr   string
+	downSince time.Time
 }
 
 // NewTunnel prepares a tunnel; Run connects it. owner is a secret this node
@@ -43,22 +44,25 @@ func NewTunnel(code string, names []string, owner string, log *slog.Logger) (*Tu
 	return &Tunnel{pairing: p, names: names, owner: owner, log: log, conns: make(chan net.Conn), ctx: ctx, cancel: cancel}, nil
 }
 
-// Status reports whether the tunnel is up and the last error.
-func (t *Tunnel) Status() (bool, string) {
+// Status reports whether the tunnel is up, its last error, and when the failure started.
+func (t *Tunnel) Status() (bool, string, time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.connected, t.lastErr
+	return t.connected, t.lastErr, t.downSince
 }
 
 func (t *Tunnel) setStatus(up bool, err error) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.connected = up
-	if err != nil {
+	if up {
+		t.lastErr, t.downSince = "", time.Time{}
+	} else if err != nil {
 		t.lastErr = err.Error()
-	} else if up {
-		t.lastErr = ""
+		if t.downSince.IsZero() {
+			t.downSince = time.Now()
+		}
 	}
-	t.mu.Unlock()
 }
 
 // Run keeps the tunnel connected until Close.

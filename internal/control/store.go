@@ -64,14 +64,15 @@ type inviteRec struct {
 }
 
 type nodeRec struct {
-	ID         string        `json:"id"`
-	Name       string        `json:"name"`
-	RelayName  string        `json:"relay_name,omitempty"`
-	SecretHash string        `json:"secret_hash,omitempty"`
-	Addrs      []policy.Addr `json:"addrs"`
-	Joined     int64         `json:"joined"`
-	LastSeen   int64         `json:"last_seen,omitempty"`
-	Version    string        `json:"version,omitempty"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	RelayName     string        `json:"relay_name,omitempty"`
+	SecretHash    string        `json:"secret_hash,omitempty"`
+	Addrs         []policy.Addr `json:"addrs"`
+	Joined        int64         `json:"joined"`
+	LastSeen      int64         `json:"last_seen,omitempty"`
+	Version       string        `json:"version,omitempty"`
+	AccessWarning bool          `json:"access_warning,omitempty"`
 }
 
 type joinRec struct {

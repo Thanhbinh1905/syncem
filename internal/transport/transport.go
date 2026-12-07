@@ -110,12 +110,38 @@ func PlainGuard(allow bool, next http.Handler) http.Handler {
 
 // Status is what the Access page shows.
 type Status struct {
-	TLSAddr      string   `json:"tls_addr,omitempty"`
-	TLSError     string   `json:"tls_error,omitempty"`
-	RelayUp      bool     `json:"relay_up"`
-	RelayError   string   `json:"relay_error,omitempty"`
-	Hosts        []string `json:"hosts"`
-	Certificates []string `json:"certificates"` // hosts with a certificate on disk
+	TLSAddr       string   `json:"tls_addr,omitempty"`
+	TLSError      string   `json:"tls_error,omitempty"`
+	RelayUp       bool     `json:"relay_up"`
+	RelayError    string   `json:"relay_error,omitempty"`
+	DomainWarning bool     `json:"domain_warning,omitempty"`
+	RelayWarning  bool     `json:"relay_warning,omitempty"`
+	Hosts         []string `json:"hosts"`
+	Certificates  []string `json:"certificates"` // hosts with a certificate on disk
+}
+
+func (s Status) NeedsReview() bool { return s.DomainWarning || s.RelayWarning }
+
+const warningDelay = 15 * time.Second
+
+type accessFailure struct {
+	text  string
+	since time.Time
+}
+
+func (f *accessFailure) record(text string, now time.Time) {
+	if text == "" {
+		*f = accessFailure{}
+		return
+	}
+	if f.since.IsZero() {
+		f.since = now
+	}
+	f.text = text
+}
+
+func warningSince(since, now time.Time) bool {
+	return !since.IsZero() && now.Sub(since) >= warningDelay
 }
 
 // Supervisor runs the TLS listeners for the current access settings.
@@ -126,13 +152,16 @@ type Supervisor struct {
 	cacheDir string
 	owner    string
 
-	mu       sync.Mutex
-	hosts    []string
-	ln       net.Listener
-	tlsEr    string
-	tun      *relay.Tunnel
-	relayKey string // the pairing code and host tun was opened with
-	addr     string
+	mu         sync.Mutex
+	hosts      []string
+	ln         net.Listener
+	domain     string
+	listenAddr string
+	tlsFailure accessFailure
+	relayNote  accessFailure
+	tun        *relay.Tunnel
+	relayKey   string // the pairing code and host tun was opened with
+	addr       string
 }
 
 // NewSupervisor prepares TLS for handler. acmeDirectory is the ACME server
@@ -169,6 +198,25 @@ func NewSupervisor(handler http.Handler, stateDir, acmeDirectory string, client 
 	return s, nil
 }
 
+func (s *Supervisor) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	s.mu.Lock()
+	listener, domain := s.ln, s.domain
+	s.mu.Unlock()
+	cert, err := s.acme.GetCertificate(hello)
+	if listener != nil && !slices.Contains(hello.SupportedProtos, acme.ALPNProto) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if host, _, _ := strings.Cut(domain, ":"); listener == s.ln && domain == s.domain && strings.EqualFold(host, hello.ServerName) {
+			text := ""
+			if err != nil {
+				text = err.Error()
+			}
+			s.tlsFailure.record(text, time.Now())
+		}
+	}
+	return cert, err
+}
+
 func ownerSecret(path string) (string, error) {
 	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
 		return strings.TrimSpace(string(b)), nil
@@ -182,20 +230,32 @@ func (s *Supervisor) Apply(st cluster.Settings) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hosts = st.Hosts()
+	now := time.Now()
+	if st.Domain != s.domain || st.TLSAddr != s.listenAddr {
+		s.tlsFailure.record("", now)
+	}
+	s.domain, s.listenAddr = st.Domain, st.TLSAddr
 	if s.ln != nil && s.addr != st.TLSAddr {
 		s.ln.Close()
-		s.ln, s.addr, s.tlsEr = nil, "", ""
+		s.ln, s.addr = nil, ""
 	}
 	if st.TLSAddr != "" && st.Domain != "" && s.ln == nil {
 		ln, err := net.Listen("tcp", st.TLSAddr)
 		if err != nil {
-			s.tlsEr = err.Error()
+			s.tlsFailure.record(err.Error(), now)
 			s.log.Error("cannot open the TLS port", "addr", st.TLSAddr, "err", err)
 		} else {
-			s.ln, s.addr, s.tlsEr = ln, st.TLSAddr, ""
-			go s.serve(tls.NewListener(ln, s.srv.TLSConfig), "tls "+st.TLSAddr)
+			s.ln, s.addr = ln, st.TLSAddr
+			s.tlsFailure.record("", now)
+			cfg := s.srv.TLSConfig.Clone()
+			cfg.GetCertificate = s.getCertificate
+			go s.serve(tls.NewListener(ln, cfg), "tls "+st.TLSAddr)
 			s.log.Info("serving HTTPS", "addr", st.TLSAddr, "domain", st.Domain)
 		}
+	}
+	if st.RelayNote != s.relayNote.text {
+		s.relayNote = accessFailure{}
+		s.relayNote.record(st.RelayNote, now)
 	}
 	// Keep a tunnel whose pairing is unchanged: closing it would cut off the
 	// requests going through it, the save that called Apply among them.
@@ -211,6 +271,7 @@ func (s *Supervisor) Apply(st cluster.Settings) {
 	if st.RelayCode != "" && st.RelayHost != "" {
 		tun, err := relay.NewTunnel(st.RelayCode, []string{st.RelayHost}, s.owner, s.log)
 		if err != nil {
+			s.relayNote.record("invalid relay pairing code", now)
 			s.log.Error("bad relay pairing code", "err", err)
 			return
 		}
@@ -230,12 +291,18 @@ func (s *Supervisor) serve(l net.Listener, name string) {
 func (s *Supervisor) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := Status{TLSAddr: s.addr, TLSError: s.tlsEr, Hosts: append([]string{}, s.hosts...), Certificates: []string{}}
+	now := time.Now()
+	st := Status{TLSAddr: s.addr, TLSError: s.tlsFailure.text, RelayError: s.relayNote.text, Hosts: append([]string{}, s.hosts...), Certificates: []string{},
+		DomainWarning: warningSince(s.tlsFailure.since, now), RelayWarning: warningSince(s.relayNote.since, now)}
 	if s.tun != nil {
-		st.RelayUp, st.RelayError = s.tun.Status()
+		var downSince time.Time
+		st.RelayUp, st.RelayError, downSince = s.tun.Status()
+		st.RelayWarning = st.RelayWarning || warningSince(downSince, now)
 	}
 	for _, h := range s.hosts {
-		if _, err := os.Stat(filepath.Join(s.cacheDir, h)); err == nil {
+		_, ecdsa := os.Stat(filepath.Join(s.cacheDir, h))
+		_, rsa := os.Stat(filepath.Join(s.cacheDir, h+"+rsa"))
+		if ecdsa == nil || rsa == nil {
 			st.Certificates = append(st.Certificates, h)
 		}
 	}

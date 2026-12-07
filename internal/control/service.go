@@ -765,11 +765,12 @@ func (s *Service) nodeLocked(id string) *nodeRec {
 // NodeInfo describes a node for the Machines page.
 type NodeInfo struct {
 	policy.Node
-	Joined    int64  `json:"joined"`
-	Self      bool   `json:"self"`
-	Online    bool   `json:"online"`
-	Version   string `json:"version,omitempty"`
-	RelayName string `json:"relay_name,omitempty"`
+	Joined        int64  `json:"joined"`
+	Self          bool   `json:"self"`
+	Online        bool   `json:"online"`
+	Version       string `json:"version,omitempty"`
+	RelayName     string `json:"relay_name,omitempty"`
+	AccessWarning bool   `json:"access_warning,omitempty"`
 }
 
 // onlineWindow is how long after its last report a node counts as online.
@@ -785,7 +786,7 @@ func (s *Service) Nodes() []NodeInfo {
 		self := n.ID == s.st.SelfNode
 		online := self || now.Sub(time.Unix(n.LastSeen, 0)) < onlineWindow
 		out = append(out, NodeInfo{Node: policy.Node{ID: n.ID, Name: n.Name, Addrs: n.Addrs, LastSeen: n.LastSeen},
-			Joined: n.Joined, Self: self, Online: online, Version: n.Version, RelayName: nodeRelayName(n)})
+			Joined: n.Joined, Self: self, Online: online, Version: n.Version, RelayName: nodeRelayName(n), AccessWarning: online && n.AccessWarning})
 	}
 	return out
 }
@@ -842,16 +843,17 @@ func (s *Service) Online(id string) bool {
 func (s *Service) SetSelf(name string, addrs []policy.Addr, version string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.updateNodeLocked(s.st.SelfNode, name, addrs, version)
+	return s.updateNodeLocked(s.st.SelfNode, name, addrs, version, false)
 }
 
-func (s *Service) updateNodeLocked(id, name string, addrs []policy.Addr, version string) error {
+func (s *Service) updateNodeLocked(id, name string, addrs []policy.Addr, version string, accessWarning bool) error {
 	n := s.nodeLocked(id)
 	if n == nil {
 		return ErrNodeUnknown
 	}
 	n.LastSeen = s.now().Unix()
 	n.Version = version
+	n.AccessWarning = accessWarning
 	s.dirty = true
 	name = truncate(strings.TrimSpace(name), maxNodeName)
 	if name == "" {
@@ -1005,10 +1007,10 @@ func (s *Service) NodeAuth(id, secret string) bool {
 }
 
 // Heartbeat records a member node's name and addresses.
-func (s *Service) Heartbeat(id, name string, addrs []policy.Addr, version string) error {
+func (s *Service) Heartbeat(id, name string, addrs []policy.Addr, version string, accessWarning bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.updateNodeLocked(id, name, addrs, version)
+	return s.updateNodeLocked(id, name, addrs, version, accessWarning)
 }
 
 // RemoveNode removes a member node and every grant on it.
