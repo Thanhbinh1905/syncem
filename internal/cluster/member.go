@@ -33,8 +33,7 @@ type Member struct {
 	cache      string
 	client     *http.Client
 	log        *slog.Logger
-	report     func() (string, []policy.Addr)
-	version    string
+	report     func() Heartbeat
 	applyRelay func(context.Context, string, string) error
 
 	pol     atomic.Pointer[policy.Policy]
@@ -44,9 +43,8 @@ type Member struct {
 }
 
 // NewMember loads the last cached policy so the node can serve right away.
-// report returns this node's name and addresses for the heartbeat.
-func NewMember(id Identity, cachePath string, client *http.Client, log *slog.Logger, report func() (string, []policy.Addr), version string, applyRelay func(context.Context, string, string) error) *Member {
-	m := &Member{id: id, cache: cachePath, client: client, log: log, report: report, version: version, applyRelay: applyRelay}
+func NewMember(id Identity, cachePath string, client *http.Client, log *slog.Logger, report func() Heartbeat, applyRelay func(context.Context, string, string) error) *Member {
+	m := &Member{id: id, cache: cachePath, client: client, log: log, report: report, applyRelay: applyRelay}
 	var p policy.Policy
 	if err := readJSON(cachePath, &p); err == nil && p.ClusterID == id.ClusterID {
 		m.pol.Store(p.Index())
@@ -193,9 +191,10 @@ func (m *Member) authorize(req *http.Request) {
 
 // Heartbeat is the body of POST /api/cluster/heartbeat.
 type Heartbeat struct {
-	Name    string        `json:"name"`
-	Addrs   []policy.Addr `json:"addrs"`
-	Version string        `json:"version"`
+	Name          string        `json:"name"`
+	Addrs         []policy.Addr `json:"addrs"`
+	Version       string        `json:"version"`
+	AccessWarning bool          `json:"access_warning,omitempty"`
 }
 
 func (m *Member) heartbeats(ctx context.Context) {
@@ -213,8 +212,7 @@ func (m *Member) heartbeats(ctx context.Context) {
 
 // Beat sends one heartbeat now, for example right after the access settings change.
 func (m *Member) Beat(ctx context.Context) {
-	name, addrs := m.report()
-	body, _ := json.Marshal(Heartbeat{Name: name, Addrs: addrs, Version: m.version})
+	body, _ := json.Marshal(m.report())
 	for _, base := range m.ControlURLs() {
 		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/cluster/heartbeat", bytes.NewReader(body))

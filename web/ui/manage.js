@@ -279,12 +279,26 @@ function render() {
   $(".crumbs").innerHTML = TABS.filter(allowed).map((t) => {
     const far = !local(t);
     const cls = "tab" + (t.id === tab.id ? " current" : "");
-    return `<a class="${cls}" href="#${t.id}" aria-label="${esc(t.label)}${far ? i18n("ui.open-on-control-device") : ""}"${far ? ` data-far="${t.id}" title="${i18n("ui.open-on")}${i18n("ui.device.control")}"` : ""}${t.id === tab.id ? ' aria-current="page"' : ""}>${svg(t.icon)}<span class="tab-l">${esc(t.label)}</span>${far ? svg("out", "far") : ""}</a>`;
+    return `<a class="${cls}" href="#${t.id}" aria-label="${esc(t.label)}${far ? i18n("ui.open-on-control-device") : ""}"${far ? ` data-far="${t.id}" title="${i18n("ui.open-on")}${i18n("ui.device.control")}"` : ""}${t.id === tab.id ? ' aria-current="page"' : ""}>${svg(t.icon)}<span class="tab-l">${esc(t.label)}</span>${far ? svg("out", "far") : ""}${t.id === "access" ? '<span class="access-dot" hidden></span>' : ""}</a>`;
   }).join("");
   $$("[data-far]").forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
     goControl(a.dataset.far);
   }));
+  if (D.admin && tab.id !== "access") {
+    const link = $('.tab[href="#access"]');
+    let polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      const a = await call("GET", "/api/node/access").catch(() => null);
+      polling = false;
+      if (a && link.isConnected) paintAccessDot(a.status);
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
+    stopTimers.push(() => clearInterval(timer));
+  }
   document.title = `${tab.label} · syncem`;
   if (!local(tab)) {
     goControl(tab.id);
@@ -850,9 +864,10 @@ function nodeBox(n) {
   const host = n.id === D.control_node;
   const kinds = [...new Set(n.addrs.filter((a) => !isLoopback(a.url)).map((a) => a.kind))];
   const state = n.online ? i18n("ui.online.status") : i18n("ui.offline.status") + fmtAgo(n.last_seen);
+  const warning = n.access_warning ? i18n("manage.access.nodeWarning") : "";
   return `
-    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.connected.parenthetical") : ""}: ${esc(state)}. ${i18n("ui.view-details")}">
-      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.device.controlLabel") : i18n("ui.device.memberLabel")}</span><span class="dot${n.online ? " on" : ""}"></span></span>
+    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.connected.parenthetical") : ""}: ${esc(state)}. ${warning ? esc(warning) + ". " : ""}${i18n("ui.view-details")}">
+      <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.device.controlLabel") : i18n("ui.device.memberLabel")}</span>${warning ? `<span class="access-warning-icon" title="${esc(warning)}" aria-hidden="true">⚠</span>` : ""}<span class="dot${n.online ? " on" : ""}"></span></span>
       <span class="mbox-name">${esc(n.name)}</span>
       <span class="mbox-sub">${esc(state)}</span>
       ${n.self ? `<span class="badge me">${i18n("ui.connected")}</span>` : ""}
@@ -1013,7 +1028,12 @@ async function pageMachines(view) {
   };
   await draw();
   if (!view.isConnected) return;
-  const t = setInterval(() => !sheetClose && draw().catch(() => {}), 10000);
+  let polling = false;
+  const t = setInterval(async () => {
+    if (polling || sheetClose) return;
+    polling = true;
+    try { await draw(); } catch {} finally { polling = false; }
+  }, 2500);
   stopTimers.push(() => {
     clearInterval(t);
     observer?.disconnect();
@@ -1034,6 +1054,10 @@ function nodeSheet(n) {
       <div><dt>${i18n("manage.nodes.joined")}</dt><dd>${esc(fmtAgo(n.joined))}</dd></div>
     </dl>
     ${copyRow(i18n("ui.device-id"), n.id)}
+    ${host ? "" : `<form data-relay-name>
+      <label class="f"><span>${i18n("manage.relay.claimedDomain")}</span><input name="relay_name" value="${esc(n.relay_name || "")}" placeholder="${i18n("ui.not-enabled")}" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <button type="submit" class="btn small" disabled>${i18n("manage.relay.saveName")}</button>
+    </form>`}
     <p class="kv">${i18n("ui.address")}</p>
     ${addrs.length ? `<div class="tiles live">${addrs.map((a) => `
       <button type="button" class="tile" data-addr="${n.addrs.indexOf(a)}" data-copy="${esc(a.url)}" aria-label="${esc(i18n("paths.copyAddress", { url: a.url }))}" title="${i18n("ui.copy")}">
@@ -1062,6 +1086,24 @@ function nodeSheet(n) {
   };
   const checks = P.watch(n.addrs, n.id, show);
   show(checks.states);
+  const relayNameForm = $("[data-relay-name]", sheet);
+  if (relayNameForm) {
+    const field = relayNameForm.elements.relay_name;
+    const button = $("button", relayNameForm);
+    const sync = () => (button.disabled = !field.value.trim() || field.value.trim() === (n.relay_name || ""));
+    relayNameForm.oninput = sync;
+    relayNameForm.onsubmit = async (e) => {
+      e.preventDefault();
+      field.readOnly = true;
+      await busy(button, async () => {
+        const result = await call("PUT", `/api/admin/nodes/${encodeURIComponent(n.id)}/relay-name`, { relay_name: field.value.trim() });
+        n.relay_name = field.value = result.relay_name;
+        toast(i18n("ui.saved"));
+      });
+      field.readOnly = false;
+      sync();
+    };
+  }
   $("[data-access]", sheet).onclick = () => (n.self ? (closeSheet(), (location.hash = "access")) : openNode(n, "/__syncem/manage#access", checks));
   const files = $("[data-files]", sheet);
   if (files) files.onclick = () => openNode(n, "/", checks);
@@ -1153,7 +1195,8 @@ function relayArt(name, host, layout) {
 
 function relayInfoSheet(s, opener) {
   const name = { name: esc(s.name) };
-  const host = s.relay_host || "pc.example.com";
+  const domain = s.relay_host || s.relay_target || "";
+  const host = domain || "pc.example.com";
   const sheet = openSheet(`
     <div class="sheet-head">
       <span class="ico">${svg("info")}</span>
@@ -1174,7 +1217,7 @@ function relayInfoSheet(s, opener) {
       </ul>
       <h4>${i18n("manage.relay.info.stepsTitle")}</h4>
       <ol class="relay-steps">
-        <li><span>${i18n("manage.relay.info.step1", { command: "<code>syncem relay</code>" })}</span></li>
+        <li><div>${i18n("manage.relay.info.step1")}${accessField(i18n("ui.domain-pointing-to-the-vps"), "install_domain", domain, 'placeholder="pc.example.com"')}${RelayInstall.box(domain)}</div></li>
         <li><span>${i18n("manage.relay.info.step2")}</span></li>
         <li><span>${i18n("manage.relay.info.step3")}</span></li>
       </ol>
@@ -1188,6 +1231,7 @@ function relayInfoSheet(s, opener) {
       opener.focus();
     },
   });
+  RelayInstall.bind(sheet, $('[name="install_domain"]', sheet));
   sheet.setAttribute("aria-labelledby", "relay-info-title");
   $("#relay-info-title", sheet).focus({ preventScroll: true });
 }
@@ -1289,133 +1333,113 @@ const addrRows = (addrs) => addrs.length ? addrs.map((x) => `
     <button type="button" class="icon-btn" data-copy="${esc(x.url)}" aria-label="${i18n("ui.copy")} ${esc(x.url)}" title="${i18n("ui.copy")}">${svg("copy")}</button>
   </li>`).join("") : `<li class="empty-line">${i18n("ui.no-addresses-are-available-beyond-loopback")}</li>`;
 
-async function pageAccess(view, pre) {
-  clearInterval(view.poll);
-  view.gen = (view.gen || 0) + 1;
-  const a = pre || await call("GET", "/api/node/access");
+async function pageAccess(view) {
+  let a = await call("GET", "/api/node/access");
   if (!view.isConnected) return;
-  const s = a.settings;
-  const st = a.status;
-  const advancedOn = [s.domain && i18n("ui.domain.label"), s.relay_host && "relay", (s.extra || []).length && i18n("ui.address.other")].filter(Boolean);
-  const advancedWarn = (s.domain && st.tls_error) || s.relay_note || (s.relay_host && !st.relay_up);
-  const live = (st) => {
-    const hasCert = (h) => st.certificates.includes(h.split(":")[0]);
-    const warn = (s.domain && st.tls_error) || s.relay_note || (s.relay_host && !st.relay_up);
-    return {
-      "adv-badge": warn ? `<span class="badge warn">${i18n("ui.needs-review")}</span>` : advancedOn.length ? `<span class="badge ok">${esc(advancedOn.join(", "))}</span>` : "",
-      "domain-badge": s.domain ? (st.tls_error ? `<span class="badge warn">${i18n("ui.error.status")}</span>` : st.tls_addr ? `<span class="badge ok">${i18n("ui.running")}</span>` : "") : `<span class="badge">${i18n("ui.not-enabled")}</span>`,
-      "relay-badge": s.relay_host ? (st.relay_up ? `<span class="badge ok">${i18n("ui.connected.status")}</span>` : `<span class="badge warn">${i18n("ui.disconnected")}</span>`) : `<span class="badge">${i18n("ui.not-enabled")}</span>`,
-      "domain-state": s.domain ? `<p class="hint">${st.tls_error ? esc(i18n("ui.could-not-open-port") + st.tls_error) : hasCert(s.domain) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")}</p>` : "",
-      "relay-state": s.relay_note ? `<p class="hint">${esc(s.relay_note)}</p>` : s.relay_host ? `<p class="hint">${st.relay_up ? (hasCert(s.relay_host) ? i18n("ui.certificate-issued") : i18n("ui.a-certificate-is-issued-on-the-first-visit")) : esc(st.relay_error || i18n("ui.connecting"))}</p>` : "",
-    };
-  };
-  const L = live(st);
+  const name = esc(a.settings.name);
   view.innerHTML = `
-    <form id="access">
-      <section class="section card">
-        ${head("globe", `${i18n("ui.access.heading")}${esc(s.name)}`)}
-        <p class="lead">${i18n("ui.ways-for-other-devices-to-reach")}${esc(s.name)}${i18n("ui.the-browser-measures-each-address-and-switches-to-a-cl")}</p>
-        <label class="f"><span>${i18n("ui.device-name")}</span><input name="name" value="${esc(s.name)}" required autocomplete="off"></label>
-      </section>
+    <section class="section card">
+      ${head("globe", `<span data-access-name>${i18n("ui.access.heading")}${name}</span>`)}
+      <p class="lead">${i18n("ui.ways-for-other-devices-to-reach")}<span data-device-name>${name}</span>${i18n("ui.the-browser-measures-each-address-and-switches-to-a-cl")}</p>
+      <form id="access-name">
+        <label class="f"><span>${i18n("ui.device-name")}</span><input name="name" value="${name}" required autocomplete="off"></label>
+        <div class="actions" hidden><p class="warn-note" hidden>${i18n("ui.settings-changed-elsewhere-reload-to-get-the-latest-ve")} <button type="button" class="link-btn" data-reload-name>${i18n("ui.reload")}</button></p><button type="submit" class="btn small primary">${i18n("ui.save-changes")}</button></div>
+      </form>
+    </section>
 
-      ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `${i18n("ui.addresses-for")}${s.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
-        <p class="hint">${i18n("ui.test-each-address-over-the-network-including-through-r")}</p>
-        <ul class="items" id="addrs">${addrRows(a.addrs)}</ul>
-        <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}${i18n("ui.check")}</button></div>` })}
+    ${fold({ id: "access-addrs", icon: "pulse", tint: "green", title: `${i18n("ui.addresses-for")}${a.settings.name}`, meta: `<span id="addr-count">${count(a.addrs.length)}</span>`, open: true, body: `
+      <p class="hint">${i18n("ui.test-each-address-over-the-network-including-through-r")}</p>
+      <ul class="items" id="addrs">${addrRows(a.addrs)}</ul>
+      <div class="actions"><button type="button" class="btn small" id="check">${svg("pulse")}${i18n("ui.check")}</button></div>` })}
 
-      ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, s.name)}</div>` })}
+    ${fold({ id: "access-tailscale", icon: "tailscale", title: "Tailscale", meta: `<span id="ts-badge">${tsBadge(a)}</span>`, open: true, body: `<div id="ts-body">${tailscaleBody(a, a.settings.name)}</div>` })}
 
-      ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: i18n("ui.advanced"),
-        meta: `<span id="adv-badge">${L["adv-badge"]}</span>`,
-        open: !!advancedWarn, body: `
-        <div class="sub">
-          <h3><span class="ico small">${svg("link")}</span><span class="grow">${i18n("ui.custom-domain")}</span><span id="domain-badge">${L["domain-badge"]}</span></h3>
-          <p class="hint">${i18n("ui.point-the-domain-s-dns-to-the-public-ip-of")}${esc(s.name)}${i18n("ui.and-open-a-router-port-syncem-requests-a-let-s-encrypt")}</p>
-          <div class="cols">
-            <label class="f"><span>${i18n("ui.domain.label")}</span><input name="domain" value="${esc(s.domain || "")}" placeholder="${i18n("manage.domain.example")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-            <label class="f"><span>${i18n("ui.https-port-on")}${esc(s.name)}</span><input name="tls_addr" value="${esc(s.tls_addr || "")}" placeholder="443" inputmode="numeric" autocomplete="off"></label>
-          </div>
-          <div id="domain-state">${L["domain-state"]}</div>
-        </div>
-        <div class="sub" id="access-relay">
-          <h3><span class="ico small">${svg("server")}</span><span>${i18n("ui.relay")}</span><button type="button" class="icon-btn info-btn" id="relay-info" aria-haspopup="dialog" aria-label="${i18n("manage.relay.info.title")}" title="${i18n("manage.relay.info.title")}">${svg("info")}</button><span id="relay-badge">${L["relay-badge"]}</span></h3>
-          <p class="hint">${i18n("ui.when")}${esc(s.name)}${i18n("ui.cannot-open-an-internet-port-run")}<code>syncem relay</code>${i18n("ui.on-a-vps-to-get-a-pairing-code-then-point-the-domain-s")}</p>
-          <label class="f"><span>${i18n("manage.relay.pairingCode")}</span><input name="relay_code" value="${esc(s.relay_code || "")}" placeholder="sr1...." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <label class="f"><span>${i18n("ui.domain-pointing-to-the-vps")}</span><input name="relay_host" value="${esc(s.relay_host || "")}" placeholder="pc.example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <div id="relay-state">${L["relay-state"]}</div>
-        </div>
-        <div class="sub">
-          <h3><span class="ico small">${svg("pin")}</span><span class="grow">${i18n("ui.other-addresses")}</span></h3>
-          <p class="hint">${i18n("ui.other-addresses-that-reach")}${esc(s.name)}${i18n("ui.such-as-a-lan-address-or-proxy-enter-one-address-per-l")}</p>
-          <label class="f"><textarea name="extra" rows="3" placeholder="http://192.168.1.10:7460" aria-label="${i18n("ui.other-addresses")}" spellcheck="false" autocapitalize="off">${esc((s.extra || []).join("\n"))}</textarea></label>
-        </div>` })}
+    ${fold({ id: "access-advanced", icon: "tune", tint: "yellow", title: i18n("ui.advanced"), meta: `<span id="adv-badge" aria-live="polite"></span>`, body: advancedTiles() })}`;
 
-      <div class="savebar" hidden><p class="warn-note" id="stale" hidden>${i18n("ui.settings-changed-elsewhere-reload-to-get-the-latest-ve")} <button type="button" class="link-btn" id="reload">${i18n("ui.reload")}</button></p><button type="submit" class="btn primary">${i18n("ui.save-changes")}</button></div>
-    </form>`;
-
-  const f = $("#access", view);
-  const saved = new FormData(f);
-  const dirty = () => [...new FormData(f)].some(([k, v]) => saved.get(k) !== v);
-  f.oninput = () => ($(".savebar", f).hidden = !dirty());
-  let stale = false;
-  $("#reload", f).onclick = () => pageAccess(view);
+  const f = $("#access-name", view);
+  const field = f.elements.name;
+  const nameActions = $(".actions", f);
+  const staleNote = $(".warn-note", f);
+  const nameSubmit = $("button[type=submit]", f);
+  let savedName = a.settings.name;
+  let saving = false;
+  const syncName = () => {
+    const dirty = field.value !== savedName;
+    nameActions.hidden = !dirty;
+    staleNote.hidden = !dirty || savedName === a.settings.name;
+    nameSubmit.hidden = !staleNote.hidden;
+  };
+  f.oninput = syncName;
+  $("[data-reload-name]", f).onclick = () => {
+    field.value = savedName = a.settings.name;
+    syncName();
+  };
+  const save = async (base, changes) => {
+    if (saving) throw new Error(i18n("manage.access.saveInProgress"));
+    saving = true;
+    try {
+      const next = await call("PATCH", "/api/node/access", { ...changes, revision: base.revision });
+      if (view.isConnected) {
+        if (changes.name !== undefined) field.value = savedName = next.settings.name;
+        paint(next);
+        toast(i18n("ui.saved"));
+      }
+      return next;
+    } finally {
+      saving = false;
+    }
+  };
   f.onsubmit = (e) => {
     e.preventDefault();
-    if (stale) return;
-    busy($("button[type=submit]", f), async () => {
-      await call("PUT", "/api/node/access", {
-        name: f.name.value, domain: f.domain.value, tls_addr: f.tls_addr.value,
-        relay_code: f.relay_code.value, relay_host: f.relay_host.value,
-        extra: f.extra.value.split("\n").map((x) => x.trim()).filter(Boolean),
-        base: s,
-      });
-      toast(i18n("ui.saved"));
-      D.node_name = f.name.value.trim();
-      await pageAccess(view);
-    });
+    if (savedName !== a.settings.name) return;
+    busy(nameSubmit, () => save(a, { name: field.value }));
   };
   bindCopy(view);
-  $("#relay-info", view).onclick = (e) => relayInfoSheet(s, e.currentTarget);
+  $$('[data-advanced]', view).forEach((b) => (b.onclick = () => editAccess(b.dataset.advanced, a, b, save)));
+  $("#relay-info", view).onclick = (e) => relayInfoSheet(a.settings, e.currentTarget);
   if (location.hash === "#access-relay") {
     $('[data-fold="access-advanced"]', view).open = true;
-    const scrollRelay = setTimeout(() => {
-      const target = $("#access-relay", view);
-      window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - 80);
-    }, 350);
-    stopTimers.push(() => clearTimeout(scrollRelay));
+    $("#access-relay", view).scrollIntoView({ block: "center" });
   }
-  const key = (x) => JSON.stringify([x.tailscale, x.funnel, x.funnel_port, x.addrs, x.status]);
-  let last = key(a);
-  D.addrs = a.addrs;
-  let shown = a.addrs;
-  const gen = view.gen;
-  let seq = 0;
-  view.poll = setInterval(async () => {
-    const mine = ++seq;
-    const b = await call("GET", "/api/node/access").catch(() => null);
-    if (!b || mine !== seq || gen !== view.gen || !view.isConnected) return;
-    if (JSON.stringify(b.settings) !== JSON.stringify(s)) {
-      if (!dirty()) return pageAccess(view, b);
-      stale = true;
-      $("#stale", f).hidden = false;
-      $("button[type=submit]", f).hidden = true;
-      return;
+
+  const tailscaleKey = (b) => JSON.stringify([b.tailscale, b.funnel, b.funnel_port, b.foreground, b.settings.name]);
+  const paint = (next) => {
+    const name = next.settings.name;
+    if (field.value === savedName) field.value = savedName = name;
+    else if (field.value === name) savedName = name;
+    if (name !== a.settings.name) {
+      $("[data-access-name]", view).textContent = i18n("ui.access.heading") + name;
+      $("[data-device-name]", view).textContent = name;
+      $('[data-fold="access-addrs"] .hl', view).textContent = i18n("ui.addresses-for") + name;
     }
-    if (key(b) === last) return;
-    last = key(b);
-    D.addrs = b.addrs;
-    for (const [id, html] of Object.entries(live(b.status))) $(`#${id}`, view).innerHTML = html;
-    $("#ts-badge", view).innerHTML = tsBadge(b);
-    $("#ts-body", view).innerHTML = tailscaleBody(b, s.name);
-    bindCopy($("#ts-body", view));
-    if (JSON.stringify(b.addrs) !== JSON.stringify(shown)) {
-      shown = b.addrs;
-      $("#addr-count", view).innerHTML = count(b.addrs.length);
-      $("#addrs", view).innerHTML = addrRows(b.addrs);
+    if (tailscaleKey(next) !== tailscaleKey(a)) {
+      $("#ts-badge", view).innerHTML = tsBadge(next);
+      $("#ts-body", view).innerHTML = tailscaleBody(next, name);
+      bindCopy($("#ts-body", view));
+    }
+    if (JSON.stringify(next.addrs) !== JSON.stringify(a.addrs)) {
+      $("#addr-count", view).innerHTML = count(next.addrs.length);
+      $("#addrs", view).innerHTML = addrRows(next.addrs);
       bindCopy($("#addrs", view));
     }
-  }, 15000);
-  stopTimers.push(() => clearInterval(view.poll));
+    a = next;
+    D.addrs = a.addrs;
+    D.node_name = name;
+    syncName();
+    paintAdvanced(view, a);
+    paintAccessDot(a.status);
+  };
+  paint(a);
+  let polling = false;
+  const poll = setInterval(async () => {
+    if (polling || saving) return;
+    polling = true;
+    const base = a;
+    const next = await call("GET", "/api/node/access").catch(() => null);
+    polling = false;
+    if (next && a === base && !saving && view.isConnected) paint(next);
+  }, 2500);
+  stopTimers.push(() => clearInterval(poll));
   $("#check", view).onclick = (e) => busy(e.currentTarget, async () => {
     $$("[data-res]", view).forEach((el) => {
       el.className = "res";

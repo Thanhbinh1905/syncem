@@ -4,6 +4,8 @@ package manage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -79,6 +81,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 
 	mux.Handle("GET /api/node/access", g(h.nodeAdmin(h.access)))
 	mux.Handle("PUT /api/node/access", g(h.nodeAdmin(h.setAccess)))
+	mux.Handle("PATCH /api/node/access", g(h.nodeAdmin(h.patchAccess)))
 	mux.Handle("POST /api/node/check", g(h.nodeAdmin(h.check)))
 	h.registerThemes(mux, g)
 }
@@ -318,7 +321,7 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, err)
 		return
 	}
-	respond(w, r, nil, h.ctrl().Heartbeat(id, hb.Name, hb.Addrs, hb.Version))
+	respond(w, r, nil, h.ctrl().Heartbeat(id, hb.Name, hb.Addrs, hb.Version, hb.AccessWarning))
 }
 
 // endSessionFromNode ends the session a user logged out of on a member node.
@@ -571,6 +574,7 @@ func (h *Handler) adminNodes(http.ResponseWriter, *http.Request) (any, error) {
 	for i := range nodes {
 		if nodes[i].Self {
 			nodes[i].Name, nodes[i].Addrs = h.rt.Name(), h.rt.Addresses()
+			nodes[i].AccessWarning = h.rt.Status().NeedsReview()
 		}
 	}
 	return map[string]any{"nodes": nodes}, nil
@@ -633,10 +637,20 @@ func (h *Handler) removeNode(_ http.ResponseWriter, r *http.Request) (any, error
 
 // --- this node's access ---
 
+func accessRevision(s cluster.Settings) string {
+	data, _ := json.Marshal(s)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 func (h *Handler) access(http.ResponseWriter, *http.Request) (any, error) {
 	ts := h.rt.Tailscale()
+	s := h.rt.Settings()
+	revision := accessRevision(s)
+	s.RelayCode = ""
 	return map[string]any{
-		"settings":    h.rt.Settings(),
+		"settings":    s,
+		"revision":    revision,
 		"status":      h.rt.Status(),
 		"addrs":       h.rt.Addresses(),
 		"tailscale":   ts.URL,
@@ -658,11 +672,65 @@ func (h *Handler) setAccess(_ http.ResponseWriter, r *http.Request) (any, error)
 		return nil, err
 	}
 	current := h.rt.Settings()
-	req.RelayTarget, req.RelayNote = current.RelayTarget, ""
+	req.RelayTarget, req.RelayNote, req.RelayDisabled = current.RelayTarget, "", current.RelayDisabled
 	if req.RelayCode == current.RelayCode && req.RelayHost == current.RelayHost {
 		req.RelayNote = current.RelayNote
+	} else {
+		req.RelayDisabled = req.RelayHost == ""
 	}
-	saved, err := h.rt.UpdateFrom(req.Base, req.Settings)
+	return h.saveAccess(r, req.Base, req.Settings)
+}
+
+func (h *Handler) patchAccess(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var req struct {
+		Revision  string    `json:"revision"`
+		Name      *string   `json:"name"`
+		Domain    *string   `json:"domain"`
+		TLSAddr   *string   `json:"tls_addr"`
+		RelayCode *string   `json:"relay_code"`
+		RelayHost *string   `json:"relay_host"`
+		Extra     *[]string `json:"extra"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	base := h.rt.Settings()
+	if req.Revision != accessRevision(base) {
+		return nil, fail(http.StatusConflict, "errors.staleSettings")
+	}
+	s := base
+	if req.Name != nil {
+		s.Name = *req.Name
+	}
+	if req.Domain != nil {
+		s.Domain = *req.Domain
+	}
+	if req.TLSAddr != nil {
+		s.TLSAddr = *req.TLSAddr
+	}
+	if req.RelayCode != nil || req.RelayHost != nil {
+		if req.RelayCode == nil || req.RelayHost == nil {
+			return nil, fail(http.StatusBadRequest, "errors.relayPairing")
+		}
+		s.RelayCode, s.RelayHost, s.RelayNote = strings.TrimSpace(*req.RelayCode), strings.TrimSpace(*req.RelayHost), ""
+		s.RelayDisabled = s.RelayCode == "" && s.RelayHost == ""
+		if s.RelayCode != "" {
+			if _, err := relay.ParsePairing(s.RelayCode); err != nil {
+				return nil, fail(http.StatusBadRequest, "errors.relayPairingCode")
+			}
+		}
+		if s.RelayHost != "" && relayHostname(s.RelayHost) == "" {
+			return nil, fail(http.StatusBadRequest, "errors.relayNameRequired")
+		}
+	}
+	if req.Extra != nil {
+		s.Extra = *req.Extra
+	}
+	return h.saveAccess(r, &base, s)
+}
+
+func (h *Handler) saveAccess(r *http.Request, base *cluster.Settings, settings cluster.Settings) (any, error) {
+	saved, err := h.rt.UpdateFrom(base, settings)
 	if errors.Is(err, node.ErrStale) {
 		return nil, fail(http.StatusConflict, "errors.staleSettings")
 	}

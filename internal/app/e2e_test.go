@@ -763,6 +763,52 @@ func TestAccessSettingsAndCheck(t *testing.T) {
 	}
 }
 
+func TestAccessPatchKeepsPairingPrivate(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	tok := token(t, n.URL, apptest.Admin, apptest.Password)
+	endpoint := n.URL + "/api/node/access"
+	code := (relay.Pairing{Addr: "127.0.0.1:1", Fingerprint: strings.Repeat("0", 64), Secret: strings.Repeat("s", 32)}).Encode()
+	access := func(body string) (int, string) {
+		t.Helper()
+		method := "PATCH"
+		if body == "" {
+			method = "GET"
+		}
+		r, text := send(t, nil, req{method: method, url: endpoint, hdr: api, bearer: tok, body: body})
+		return r.StatusCode, text
+	}
+	version := func(body string) string {
+		t.Helper()
+		var a struct {
+			Revision string `json:"revision"`
+		}
+		if err := json.Unmarshal([]byte(body), &a); err != nil || a.Revision == "" {
+			t.Fatalf("missing revision: %s", body)
+		}
+		return a.Revision
+	}
+	_, body := access("")
+	before := version(body)
+	status, body := access(fmt.Sprintf(`{"revision":%q,"relay_host":"desk.example.test","relay_code":%q}`, before, code))
+	if status != 200 || strings.Contains(body, code) || strings.Contains(body, `"relay_code"`) || !strings.Contains(body, "127.0.0.1:1") {
+		t.Fatalf("relay save should expose the endpoint but not the code: %d %s", status, body)
+	}
+	if strings.Contains(body, `"relay_warning":true`) {
+		t.Fatalf("relay should get a grace period after save: %s", body)
+	}
+	if status, _ := access(fmt.Sprintf(`{"revision":%q,"name":"Stale"}`, before)); status != 409 {
+		t.Fatalf("stale patch: %d", status)
+	}
+	_, body = access("")
+	if strings.Contains(body, code) || strings.Contains(body, `"relay_code"`) {
+		t.Fatalf("GET returned the pairing code: %s", body)
+	}
+	status, body = access(fmt.Sprintf(`{"revision":%q,"extra":["http://127.0.0.2:7460"]}`, version(body)))
+	if got := n.App.Runtime.Settings(); status != 200 || got.RelayCode != code || len(got.Extra) != 1 {
+		t.Fatalf("address save should preserve the relay: %d %s", status, body)
+	}
+}
+
 func TestPingIsOpenToOtherOrigins(t *testing.T) {
 	n := apptest.Start(t, apptest.Options{})
 	res, body := send(t, nil, req{method: "GET", url: n.URL + "/__syncem/ping"})

@@ -31,7 +31,7 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/theme.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js", "auth.html", "ui/index.html", "ui/manage.html", "ui/handoff.html", "../internal/auth/handler.go", "../internal/manage/handler.go", "../internal/manage/themes.go", "../internal/server/server.go", "../internal/transport/transport.go"} {
+	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/access.js", "ui/theme.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js", "auth.html", "ui/index.html", "ui/manage.html", "ui/handoff.html", "../internal/auth/handler.go", "../internal/manage/handler.go", "../internal/manage/themes.go", "../internal/server/server.go", "../internal/transport/transport.go"} {
 		var source []byte
 		var err error
 		if filepath.Ext(path) == ".go" {
@@ -136,11 +136,17 @@ func TestAddDeviceRelayHintLinksToRelaySettings(t *testing.T) {
 		"ui.set-up-a-relay",
 		"#access-relay",
 		"!addrs.some((a) => a.kind === \"relay\")",
-		"id=\"access-relay\"",
 	} {
 		if !strings.Contains(string(manage), part) {
 			t.Errorf("Add device relay guidance is missing %q", part)
 		}
+	}
+	access, err := embedded.ReadFile("ui/access.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(access), `id="access-relay"`) {
+		t.Fatal("Add device relay guidance links to a missing target")
 	}
 	for lang, want := range map[string]string{
 		"vi": "M\u00e1y kh\u00f4ng c\u00f3 Tailscale c\u00f3 th\u1ec3 k\u1ebft n\u1ed1i qua relay.",
@@ -164,7 +170,7 @@ func TestOpenNodesTitleUsesCatalog(t *testing.T) {
 
 func TestTranslationsStayOutOfMarkupNames(t *testing.T) {
 	invalid := regexp.MustCompile(`data-\$\{i18n|(?:class|id|name)=["'][^"']*\$\{i18n|(?:href|src)=["'][^"']*\$\{i18n|querySelector(?:All)?\([^)]*i18n[^)]*\)`)
-	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/theme.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js"} {
+	for _, path := range []string{"ui/index.js", "ui/manage.js", "ui/access.js", "ui/theme.js", "ui/paths.js", "ui/handoff.js", "ui/auth.js"} {
 		source, err := embedded.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -217,24 +223,30 @@ func TestRelayExplainerIsAccessibleAndThemed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{
-		`id="relay-info"`,
-		`aria-haspopup="dialog"`,
-		`aria-label="${i18n("manage.relay.info.title")}"`,
-		"relayInfoSheet(",
-		"<code>syncem relay</code>",
-		`<svg class="relay-art`,
+	access, err := embedded.ReadFile("ui/access.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for source, parts := range map[string][]string{
+		string(manage): {"relayInfoSheet(", "RelayInstall.box(domain)", `<svg class="relay-art`},
+		string(access): {`id="relay-info"`, `aria-haspopup="dialog"`, `aria-label="${i18n("manage.relay.info.title")}"`,
+			"curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sudo sh -s -- --relay "},
 	} {
-		if !strings.Contains(string(manage), part) {
-			t.Errorf("relay explainer is missing %q", part)
+		for _, part := range parts {
+			if !strings.Contains(source, part) {
+				t.Errorf("relay explainer is missing %q", part)
+			}
 		}
+	}
+	if strings.Contains(string(manage)+string(access), "<code>syncem relay</code>") {
+		t.Fatal("relay instructions still show the bare command")
 	}
 	for lang, entries := range map[string]map[string]string{
 		"vi": {
 			"manage.relay.info.need":      "Tailscale",
 			"manage.relay.info.vps":       "443",
 			"manage.relay.info.dns":       "DNS",
-			"manage.relay.info.step2":     "pairing code",
+			"manage.relay.info.step2":     "m\u00e3 gh\u00e9p n\u1ed1i",
 			"manage.relay.info.private":   "gi\u1ea3i m\u00e3",
 			"manage.relay.art.seesDomain": "t\u00ean mi\u1ec1n",
 		},

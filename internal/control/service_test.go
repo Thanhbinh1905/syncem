@@ -223,7 +223,7 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 	}
 	// Renaming to a name in use also gets a number, and keeps it on later heartbeats.
 	for range 2 {
-		if err := s.Heartbeat(j2.NodeID, "laptop", nil, ""); err != nil {
+		if err := s.Heartbeat(j2.NodeID, "laptop", nil, "", false); err != nil {
 			t.Fatal(err)
 		}
 		if n, _ := s.Policy().Node(j2.NodeID); n.Name != "laptop 2" {
@@ -252,16 +252,21 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 		t.Fatal("waiting node not woken")
 	}
 
-	// A heartbeat that changes nothing does not publish.
+	// A warning changes the diagram without publishing a new policy.
 	v := s.Policy().Version
-	if err := s.Heartbeat(j.NodeID, "laptop", []policy.Addr{{URL: "https://laptop.example", Kind: "relay"}}, "v2"); err != nil {
+	if err := s.Heartbeat(j.NodeID, "laptop", []policy.Addr{{URL: "https://laptop.example", Kind: "relay"}}, "v2", true); err != nil {
 		t.Fatal(err)
 	}
 	if s.Policy().Version != v {
-		t.Fatal("unchanged heartbeat published a new policy")
+		t.Fatal("access warning published a new policy")
 	}
 	if !s.Online(j.NodeID) {
 		t.Fatal("node should be online after a heartbeat")
+	}
+	for _, n := range s.Nodes() {
+		if n.AccessWarning != (n.ID == j.NodeID) {
+			t.Fatalf("unexpected access warning: %+v", n)
+		}
 	}
 	if err := s.RemoveNode(j.NodeID); err != nil {
 		t.Fatal(err)

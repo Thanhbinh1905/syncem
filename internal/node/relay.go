@@ -14,7 +14,7 @@ import (
 
 // CheckRelayName prepares an inherited claim only if DNS points to the relay.
 func CheckRelayName(ctx context.Context, s cluster.Settings, name, code string) cluster.Settings {
-	if name == "" || (code == "" && s.RelayCode == "") {
+	if s.RelayDisabled || name == "" || (code == "" && s.RelayCode == "") {
 		return s
 	}
 	if code == "" {

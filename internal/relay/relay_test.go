@@ -34,12 +34,12 @@ func selfSigned(t *testing.T, name string) (tls.Certificate, *x509.CertPool) {
 func waitUp(t *testing.T, tun *Tunnel) {
 	t.Helper()
 	for i := 0; i < 200; i++ {
-		if up, _ := tun.Status(); up {
+		if up, _, _ := tun.Status(); up {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	_, err := tun.Status()
+	_, err, _ := tun.Status()
 	t.Fatalf("tunnel not up: %s", err)
 }
 

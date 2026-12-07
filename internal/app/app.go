@@ -218,7 +218,9 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 		}
 		go flushEvery(ctx, ctrl, log)
 	case cluster.RoleMember:
-		member = cluster.NewMember(id, state("policy.json"), client, log, func() (string, []policy.Addr) { return rt.Name(), rt.Addresses() }, version, rt.ApplyRelayName)
+		member = cluster.NewMember(id, state("policy.json"), client, log, func() cluster.Heartbeat {
+			return cluster.Heartbeat{Name: rt.Name(), Addrs: rt.Addresses(), Version: version, AccessWarning: rt.Status().NeedsReview()}
+		}, rt.ApplyRelayName)
 		src = member
 		controlURLs = member.ControlURLs
 		removed = member.Removed
