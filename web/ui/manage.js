@@ -383,6 +383,8 @@ async function pageAccount(view) {
 
 const previewOf = (t) => ({ id: t.id, name: t.name, css: t.css, color: t.theme_color, scheme: t.color_scheme });
 
+const themeGuideLink = () => `<a class="theme-guide" href="https://github.com/Thanhbinh1905/syncem/blob/main/themes/template/README.md" target="_blank" rel="noopener noreferrer">${esc(i18n("theme.createOwn"))}${svg("out")}</a>`;
+
 async function themesSection(box) {
   const data = await call("GET", "/api/themes");
   const draw = () => {
@@ -399,7 +401,10 @@ async function themesSection(box) {
           ${t.repo && data.can_install ? `<button type="button" class="icon-btn more" data-menu="${i}" aria-label="${esc(t.name)}" title="${esc(t.name)}">${svg("more")}</button>` : ""}
         </li>`).join("")}
       </ul>
-      ${data.can_install ? `<div class="actions"><button type="button" class="btn small" data-install>${svg("plus")}${i18n("theme.install")}</button></div>` : ""}`;
+      <div class="theme-actions">
+        ${themeGuideLink()}
+        ${data.can_install ? `<button type="button" class="btn small" data-install>${svg("plus")}${i18n("theme.install")}</button>` : ""}
+      </div>`;
     $$("[data-i]", box).forEach((b) => (b.onclick = () => SyncemTheme.preview(previewOf(data.themes[+b.dataset.i]))));
     $$("[data-menu]", box).forEach((b) => (b.onclick = () => themeMenu(data.themes[+b.dataset.menu])));
     const inst = $("[data-install]", box);
@@ -441,7 +446,8 @@ function installSheet(repo) {
         <button type="submit" class="btn primary">${i18n("theme.check")}</button>
       </div>
     </form>
-    <div data-found></div>`, { wide: true });
+    <div data-found></div>
+    <div class="theme-actions">${themeGuideLink()}</div>`, { wide: true });
   const f = $("form", sheet);
   const found = $("[data-found]", sheet);
   f.onsubmit = (e) => {

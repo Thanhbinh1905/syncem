@@ -345,6 +345,11 @@
 .theme-meta { font-size: 15px; color: var(--text-3); overflow-wrap: anywhere; }
 .theme-pick .badge { margin-top: 4px; }
 .theme-card .more { position: absolute; top: 12px; right: 12px; background: var(--surface); }
+.theme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 8px; }
+.theme-actions .btn { margin-inline-start: auto; }
+.theme-guide { padding-block: 5px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.theme-guide svg { width: 1em; height: 1em; margin-inline-start: 4px; vertical-align: -0.15em; }
+.theme-guide:focus-visible { outline: 2px dashed var(--info); outline-offset: 3px; }
 .theme-found { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 6px 0 10px; }
 @media (min-width: 560px) { .theme-found { grid-template-columns: 220px minmax(0, 1fr); } }
 .theme-found .lead { margin: 4px 0; }

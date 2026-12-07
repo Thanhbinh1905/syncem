@@ -3,6 +3,7 @@ package app_test
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,9 +11,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
 	"github.com/Thanhbinh1905/syncem/internal/control"
@@ -63,6 +69,56 @@ func TestPagesConfineThemesToThisOrigin(t *testing.T) {
 		if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/css") || !strings.Contains(css, "Patrick Hand") {
 			t.Errorf("%s: theme stylesheet %s: %d %q", page, m[1], res.StatusCode, res.Header.Get("Content-Type"))
 		}
+	}
+}
+
+func TestThemeGuideLinks(t *testing.T) {
+	if _, err := exec.LookPath("google-chrome"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("no google-chrome")
+	}
+	n := apptest.Start(t, apptest.Options{})
+	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
+		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox, chromedp.UserDataDir(t.TempDir()))...)
+	defer cancelAlloc()
+	ctx, cancel := chromedp.NewContext(alloc)
+	defer cancel()
+	ctx, timeout := context.WithTimeout(ctx, 30*time.Second)
+	defer timeout()
+
+	account := n.URL + "/__syncem/manage"
+	if err := chromedp.Do(ctx, chromedp.Navigate(n.URL+"/login?next=/__syncem/manage"),
+		chromedp.SetValue(chromedp.CSS(`input[name=user]`), apptest.Admin),
+		chromedp.SetValue(chromedp.CSS(`input[name=password]`), apptest.Password),
+		chromedp.Click(chromedp.CSS(`form button[type=submit]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-install]`))); err != nil {
+		t.Fatal(err)
+	}
+
+	const guide = "https://github.com/Thanhbinh1905/syncem/blob/main/themes/template/README.md"
+	for _, lang := range []struct{ code, label string }{{"en", "Create your own theme"}, {"vi", "Tự tạo giao diện"}} {
+		t.Run(lang.code, func(t *testing.T) {
+			if _, err := chromedp.Run(ctx, chromedp.Evaluate[string](fmt.Sprintf(`document.cookie = %q`, "syncem_lang="+lang.code+"; Path=/"))); err != nil {
+				t.Fatal(err)
+			}
+			if err := chromedp.Do(ctx, chromedp.Navigate(account),
+				chromedp.WaitVisible(chromedp.CSS(`html[lang="`+lang.code+`"] [data-install]`))); err != nil {
+				t.Fatal(err)
+			}
+			check := func(region string) {
+				got, err := chromedp.Run(ctx, chromedp.Evaluate[string](fmt.Sprintf(`(() => {
+					const link = document.querySelector(%q);
+					return link?.getClientRects().length ? link.textContent.trim() : "";
+				})()`, region+` a[href="`+guide+`"][target="_blank"][rel~="noopener"][rel~="noreferrer"]`)))
+				if err != nil || got != lang.label {
+					t.Errorf("%s: visible guide link text = %q, want %q (error: %v)", region, got, lang.label, err)
+				}
+			}
+			check(`[data-fold=acc-theme]`)
+			if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('[data-install]').click(); true`)); err != nil {
+				t.Fatal(err)
+			}
+			check(`.sheet`)
+		})
 	}
 }
 
