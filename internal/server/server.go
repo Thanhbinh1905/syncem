@@ -13,6 +13,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/auth"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/files"
+	"github.com/Thanhbinh1905/syncem/internal/links"
 	"github.com/Thanhbinh1905/syncem/internal/manage"
 	"github.com/Thanhbinh1905/syncem/internal/theme"
 	"github.com/Thanhbinh1905/syncem/internal/transport"
@@ -24,6 +25,7 @@ type Deps struct {
 	Login  *auth.Handler
 	Manage *manage.Handler
 	Files  *files.Handler
+	Links  *links.Handler
 	DAV    http.Handler
 	Pages  *web.Pages
 	Themes http.Handler // serves theme.Prefix
@@ -51,6 +53,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("/api/token", h(login.Token))
 	mux.Handle("GET /api/handoff", login.Guard(h(login.Handoff)))
 	d.Manage.Register(mux, login.Guard)
+	d.Links.Register(mux, login.Guard)
 	mux.Handle("/dav/", login.BasicGuard(d.DAV))
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	mux.Handle("/", login.Guard(h(d.Files.Serve)))
@@ -211,7 +214,15 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, web.AssetsPrefix) {
 			level = slog.LevelDebug - 4
 		}
-		log.Log(r.Context(), level, "http", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+		log.Log(r.Context(), level, "http", "method", r.Method, "path", logPath(r.URL.Path), "status", sw.status,
 			"bytes", sw.bytes, "dur", time.Since(start).Round(time.Millisecond), "ip", auth.ClientIP(r))
 	})
+}
+
+// logPath keeps the secret of a public link out of the log.
+func logPath(p string) string {
+	if strings.HasPrefix(p, links.Prefix) {
+		return links.Prefix + "…"
+	}
+	return p
 }

@@ -20,7 +20,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/theme"
 )
 
-//go:embed ui auth.html
+//go:embed ui auth.html share.html
 var embedded embed.FS
 
 // AssetsPrefix is the URL path under which UI assets are served.
@@ -35,6 +35,7 @@ type Pages struct {
 	manage  []byte
 	handoff []byte
 	auth    *template.Template
+	share   *template.Template
 
 	// UserTheme returns the theme of the signed-in user of a request, and
 	// whether someone is signed in. Pages for nobody use the theme cookie.
@@ -72,7 +73,7 @@ func NewPages(themes *theme.Registry) (*Pages, error) {
 	if p.handoff, err = page("handoff.html"); err != nil {
 		return nil, err
 	}
-	p.auth, err = template.New("auth.html").Funcs(template.FuncMap{
+	funcs := template.FuncMap{
 		"asset": func(name string) string { return prefix + name },
 		"json": func(v any) (string, error) {
 			b, err := json.Marshal(v)
@@ -85,8 +86,11 @@ func NewPages(themes *theme.Registry) (*Pages, error) {
 			}
 			return m
 		},
-	}).ParseFS(embedded, "auth.html")
-	if err != nil {
+	}
+	if p.auth, err = template.New("auth.html").Funcs(funcs).ParseFS(embedded, "auth.html"); err != nil {
+		return nil, err
+	}
+	if p.share, err = template.New("share.html").Funcs(funcs).ParseFS(embedded, "share.html"); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -219,6 +223,54 @@ func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthV
 	writeHTML(w, status)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+// ShareView is what a public link page shows to a visitor without an account.
+type ShareView struct {
+	Lang     string
+	Mode     string // file, folder, password, gone
+	Name     string // the shared item, or the folder being listed
+	Kind     string // icon slot: dir, img, vid, aud, zip, doc, file
+	Size     string
+	Download string
+	Zip      string
+	Crumbs   []ShareCrumb
+	Entries  []ShareEntry
+	Note     string
+	Error    string
+}
+
+// ShareCrumb is one step of the path inside a shared folder; the last has no Href.
+type ShareCrumb struct{ Name, Href string }
+
+// ShareEntry is one row of a shared folder.
+type ShareEntry struct {
+	Name, Href, Size, Kind string
+	Dir                    bool
+}
+
+func (v ShareView) T(key string, params ...any) string { return T(v.Lang, key, params...) }
+
+// Share writes a public link page. It is never indexed and sends no referrer,
+// so the link's secret does not leak to sites the page links to.
+func (p *Pages) Share(w http.ResponseWriter, r *http.Request, status int, v ShareView) error {
+	v.Lang = LanguageFromRequest(r)
+	var buf bytes.Buffer
+	if err := p.share.Execute(&buf, v); err != nil {
+		return err
+	}
+	out := bytes.ReplaceAll(buf.Bytes(), []byte("__LANG_CATALOG__"), catalogData)
+	out = localizeHTML(withTheme(out, p.Theme(w, r)), v.Lang)
+	PublicHeaders(w)
+	writeHTML(w, status)
+	_, err := w.Write(out)
+	return err
+}
+
+// PublicHeaders marks a response to a visitor of a public link.
+func PublicHeaders(w http.ResponseWriter) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 }
 
 // Assets serves files under AssetsPrefix/<version>/ and a few well-known root paths.

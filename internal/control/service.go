@@ -269,7 +269,7 @@ func (s *Service) addUserLocked(name, password string, role policy.Role) (policy
 	if s.userByNameLocked(name) != nil {
 		return policy.User{}, fmt.Errorf("%w: user %s", ErrExists, name)
 	}
-	r := userRec{ID: NewID(), Name: name, Role: role, Hash: hashPassword(password), Created: s.now().Unix()}
+	r := userRec{ID: NewID(), Name: name, Role: role, Hash: HashPassword(password), Created: s.now().Unix()}
 	s.st.Users = append(s.st.Users, r)
 	return policy.User{ID: r.ID, Name: r.Name, Role: r.Role}, nil
 }
@@ -313,7 +313,7 @@ func (s *Service) Login(name, password string) (policy.User, error) {
 	}
 	s.mu.Unlock()
 	// Hashing is slow on purpose; do it outside the lock.
-	if !checkPassword(hash, password) || u == nil || out.Locked {
+	if !CheckPassword(hash, password) || u == nil || out.Locked {
 		return policy.User{}, ErrBadCredentials
 	}
 	return out, nil
@@ -573,10 +573,10 @@ func (s *Service) ChangePassword(userID, old, password string) error {
 	}
 	hash := u.Hash
 	s.mu.Unlock()
-	if !checkPassword(hash, old) {
+	if !CheckPassword(hash, old) {
 		return ErrBadCredentials
 	}
-	newHash := hashPassword(password)
+	newHash := HashPassword(password)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if u = s.userLocked(userID); u == nil {
@@ -711,7 +711,7 @@ func (s *Service) AcceptInvite(token, password string) (policy.User, error) {
 	if err := validPassword(password); err != nil {
 		return policy.User{}, err
 	}
-	hash := hashPassword(password)
+	hash := HashPassword(password)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.inviteLocked(token)

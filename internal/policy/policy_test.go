@@ -85,3 +85,45 @@ func TestVisible(t *testing.T) {
 		t.Fatal("a scope hides other nodes")
 	}
 }
+
+func TestCanLink(t *testing.T) {
+	member := View{NodeID: "pc", Grants: []Grant{
+		{UserID: "u", NodeID: "pc", Path: "Share", Access: Read, Links: true},
+		{UserID: "u", NodeID: "pc", Path: "Photos", Access: Write},
+	}}
+	links := map[string]string{"Share/out": "Photos/a", "Share/in": "Share/x"}
+	withLinks := member
+	withLinks.Real = func(p string) (string, bool) {
+		for from, to := range links {
+			if Within(p, from) {
+				return to + p[len(from):], true
+			}
+		}
+		return p, true
+	}
+	admin := View{NodeID: "pc", Admin: true}
+	scoped := View{NodeID: "pc", Admin: true, Scope: &Grant{NodeID: "pc", Path: "Drop", Access: Write}}
+	tests := []struct {
+		name string
+		v    View
+		p    string
+		want bool
+	}{
+		{"read grant with links", member, "Share/a.txt", true},
+		{"granted folder itself", member, "Share", true},
+		{"write grant without links", member, "Photos/a.jpg", false},
+		{"outside every grant", member, "Secret", false},
+		{"root", member, ".", false},
+		{"symlink leading out of a links grant", withLinks, "Share/out", false},
+		{"symlink staying inside", withLinks, "Share/in", true},
+		{"admin", admin, "Secret/x", true},
+		{"scoped session", scoped, "Drop/x", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.v.CanLink(tc.p); got != tc.want {
+				t.Errorf("CanLink(%q) = %v, want %v", tc.p, got, tc.want)
+			}
+		})
+	}
+}

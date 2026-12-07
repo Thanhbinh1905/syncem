@@ -28,7 +28,8 @@ func idKey(password, salt []byte, t, m uint32, p uint8, n uint32) []byte {
 	return argon2.IDKey(password, salt, t, m, p, n)
 }
 
-func hashPassword(password string) string {
+// HashPassword returns an argon2id hash of a password.
+func HashPassword(password string) string {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
 	key := idKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
@@ -36,7 +37,8 @@ func hashPassword(password string) string {
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime, argonThreads, b64(salt), b64(key))
 }
 
-func checkPassword(encoded, password string) bool {
+// CheckPassword reports whether password matches a hash made by HashPassword.
+func CheckPassword(encoded, password string) bool {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
 		return false
@@ -58,4 +60,4 @@ func checkPassword(encoded, password string) bool {
 
 // dummyHash is compared against when a user does not exist, so a wrong name
 // takes as long as a wrong password.
-var dummyHash = hashPassword("syncem-dummy-password")
+var dummyHash = HashPassword("syncem-dummy-password")
