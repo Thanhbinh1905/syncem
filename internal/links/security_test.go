@@ -1,10 +1,12 @@
 package links
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -158,5 +160,77 @@ func TestInfoWithoutAPolicy(t *testing.T) {
 	e.src.p.Store(nil)
 	if i := e.h.info(l); i.UserName != "" || i.State == Active {
 		t.Errorf("info without a policy: %+v", i)
+	}
+}
+
+func TestVisitorsCannotForceWritesOrPileUpTokens(t *testing.T) {
+	e := newEnv(t)
+	p := e.mustCreate("mem", map[string]any{"path": "/Share/notes.txt"})
+	before, _ := os.ReadFile(e.store.path)
+	n := maxResumes + 20
+	for range n {
+		if res := e.do(nil, "GET", p+"/?download", map[string]string{"Range": "bytes=0-0"}, nil); res.status != http.StatusPartialContent {
+			t.Fatalf("download: %d", res.status)
+		}
+	}
+	if after, _ := os.ReadFile(e.store.path); !bytes.Equal(before, after) {
+		t.Error("each download of a link without a limit rewrote links.json")
+	}
+	if k := len(e.store.resumes); k > maxResumes {
+		t.Errorf("%d resume tokens kept for one link, want at most %d", k, maxResumes)
+	}
+	if err := e.store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(e.store.path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := again.List("")[0]; l.Used != int64(n) {
+		t.Errorf("used after Flush = %d, want %d", l.Used, n)
+	}
+}
+
+func TestIssueDropsTheOldestTokenOfALink(t *testing.T) {
+	s, c, _ := open(t)
+	_, l, err := s.Create(Spec{UserID: "u", Path: "Share/a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := []string{}
+	for range maxResumes + 1 {
+		tokens = append(tokens, s.Issue(l.ID, "v", 10, 1))
+		c.t = c.t.Add(time.Second)
+	}
+	if s.Resume(tokens[0], l.ID, "v", 1, 1) {
+		t.Error("the oldest token still resumes")
+	}
+	if !s.Resume(tokens[1], l.ID, "v", 1, 1) || !s.Resume(tokens[maxResumes], l.ID, "v", 1, 1) {
+		t.Error("a newer token was dropped")
+	}
+}
+
+func TestOnlyResponsesWithContentCount(t *testing.T) {
+	e := newEnv(t)
+	p := e.mustCreate("mem", map[string]any{"path": "/Share/notes.txt", "limit": 1})
+	dl := p + "/?download"
+	later := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
+	for _, c := range []struct {
+		hdr  map[string]string
+		want int
+	}{
+		{map[string]string{"If-Modified-Since": later}, http.StatusNotModified},
+		{map[string]string{"If-Unmodified-Since": "Mon, 02 Jan 2006 15:04:05 GMT"}, http.StatusPreconditionFailed},
+		{map[string]string{"Range": "bytes=10-"}, http.StatusRequestedRangeNotSatisfiable},
+	} {
+		if res := e.do(nil, "GET", dl, c.hdr, nil); res.status != c.want {
+			t.Errorf("%v: %d, want %d", c.hdr, res.status, c.want)
+		}
+	}
+	if l := e.store.List("")[0]; l.Used != 0 {
+		t.Errorf("used = %d after responses that sent nothing", l.Used)
+	}
+	if res := e.do(nil, "GET", dl, nil, nil); res.status != http.StatusOK || res.body != "0123456789" {
+		t.Errorf("the one download: %d %q", res.status, res.body)
 	}
 }

@@ -250,6 +250,7 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 	if err != nil {
 		return nil, err
 	}
+	a.closers = append(a.closers, func() { _ = linkStore.Flush() })
 	lh := links.NewHandler(linkStore, fsvc, pages, src, rt.Addresses, log, now)
 	go lh.Run(ctx)
 	router = server.New(log, server.Deps{

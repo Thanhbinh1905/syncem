@@ -67,6 +67,9 @@ func (h *Handler) Run(ctx context.Context) {
 			seen, last = p.Version, time.Now()
 			h.store.Sweep(h.dead)
 		}
+		if err := h.store.Flush(); err != nil {
+			h.log.Warn("cannot save public link counters", "err", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -314,27 +317,16 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 	if r.Method == http.MethodGet {
 		version := fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
 		start, n := byteRange(r.Header.Get("Range"), info.Size())
-		token := ""
+		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n}
 		for _, c := range r.Cookies() {
 			if c.Name == resumeCookie && h.store.Resume(c.Value, l.ID, version, start, n) {
-				token = c.Value
+				d.token = c.Value
 				r.Header.Del("If-Range")
 				break
 			}
 		}
-		if token == "" {
-			if err := h.store.Count(l.ID); err != nil {
-				h.gone(w, r)
-				return
-			}
-			token = h.store.Issue(l.ID, version, info.Size(), n)
-			http.SetCookie(w, &http.Cookie{Name: resumeCookie, Value: token, Path: r.URL.EscapedPath(), MaxAge: int(resumeTTL.Seconds()),
-				HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(r)})
-			h.log.Info("public link download", "link", l.ID, "path", full, "ip", auth.ClientIP(r))
-		}
-		cw := &countingWriter{ResponseWriter: w}
-		defer func() { h.store.Sent(token, n, cw.n) }()
-		w = cw
+		defer d.settle()
+		w = d
 	}
 	ctype := mime.TypeByExtension(path.Ext(real))
 	if ctype == "" {
@@ -399,15 +391,59 @@ func byteRange(h string, size int64) (start, n int64) {
 	return a, b - a + 1
 }
 
-type countingWriter struct {
+var errUsedUp = errors.New("public link used up")
+
+// download serves one GET of a file. Without a resume token, it counts the
+// download when the response turns out to send content (200 or 206), not for a
+// 304, 412 or 416, and issues a token for the rest of it.
+type download struct {
 	http.ResponseWriter
-	n int64
+	h             *Handler
+	r             *http.Request
+	l             Link
+	path, version string
+	size, n       int64 // n is the length asked for
+	token         string
+	headed, gone  bool
+	wrote         int64
 }
 
-func (c *countingWriter) Write(b []byte) (int, error) {
-	n, err := c.ResponseWriter.Write(b)
-	c.n += int64(n)
+func (d *download) WriteHeader(code int) {
+	d.headed = true
+	if d.token == "" && (code == http.StatusOK || code == http.StatusPartialContent) {
+		if err := d.h.store.Count(d.l.ID); err != nil {
+			d.gone = true
+			for _, k := range []string{"Content-Length", "Content-Range", "Content-Disposition"} {
+				d.Header().Del(k)
+			}
+			d.ResponseWriter.WriteHeader(http.StatusGone)
+			return
+		}
+		d.token = d.h.store.Issue(d.l.ID, d.version, d.size, d.n)
+		http.SetCookie(d.ResponseWriter, &http.Cookie{Name: resumeCookie, Value: d.token, Path: d.r.URL.EscapedPath(),
+			MaxAge: int(resumeTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(d.r)})
+		d.h.log.Info("public link download", "link", d.l.ID, "path", d.path, "ip", auth.ClientIP(d.r))
+	}
+	d.ResponseWriter.WriteHeader(code)
+}
+
+func (d *download) Write(b []byte) (int, error) {
+	if !d.headed {
+		d.WriteHeader(http.StatusOK)
+	}
+	if d.gone {
+		return 0, errUsedUp
+	}
+	n, err := d.ResponseWriter.Write(b)
+	d.wrote += int64(n)
 	return n, err
+}
+
+// settle gives back what the token reserved but did not send.
+func (d *download) settle() {
+	if d.token != "" {
+		d.h.store.Sent(d.token, d.n, d.wrote)
+	}
 }
 
 // note tells the visitor how long the link lasts and how many downloads remain.

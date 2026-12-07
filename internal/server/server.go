@@ -211,7 +211,7 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		if sw.status >= 500 {
 			level = slog.LevelWarn
 		}
-		if strings.HasPrefix(r.URL.Path, web.AssetsPrefix) {
+		if strings.HasPrefix(r.URL.Path, web.AssetsPrefix) && !strings.HasPrefix(r.URL.Path, links.Prefix) {
 			level = slog.LevelDebug - 4
 		}
 		log.Log(r.Context(), level, "http", "method", r.Method, "path", logPath(r.URL.Path), "status", sw.status,

@@ -37,7 +37,8 @@ const (
 	Missing    = "missing"   // the item was deleted or moved
 	Forbidden  = "forbidden" // the creator lost read access or the grant's link option
 	resumeTTL  = 24 * time.Hour
-	secretSize = 18 // bytes: 144 bits
+	secretSize = 18  // bytes: 144 bits
+	maxResumes = 100 // resume tokens kept per link; issuing one more drops the oldest
 )
 
 // PassTTL is how long a correct password opens a link in one browser.
@@ -91,6 +92,7 @@ type Store struct {
 	path    string
 	now     func() time.Time
 	st      stored
+	dirty   bool               // counters of links without a limit changed since the last save
 	resumes map[string]*resume // by token
 }
 
@@ -122,7 +124,22 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return control.WriteFileAtomic(s.path, append(b, '\n'))
+	if err := control.WriteFileAtomic(s.path, append(b, '\n')); err != nil {
+		return err
+	}
+	s.dirty = false
+	return nil
+}
+
+// Flush saves the counters of links without a limit, which Count keeps in
+// memory until then.
+func (s *Store) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.dirty {
+		return nil
+	}
+	return s.saveLocked()
 }
 
 func hashSecret(secret string) string {
@@ -257,7 +274,8 @@ func (s *Store) Sweep(check func(Link) string) {
 	_ = s.saveLocked()
 }
 
-// Count records one new download of a link.
+// Count records one new download of a link. A link with a limit is saved at
+// once; one without waits for Flush, so visitors cannot force a disk write each.
 func (s *Store) Count(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -266,6 +284,10 @@ func (s *Store) Count(id string) error {
 		return ErrUnavailable
 	}
 	s.st.Links[i].Used++
+	if s.st.Links[i].Limit == 0 {
+		s.dirty = true
+		return nil
+	}
 	if err := s.saveLocked(); err != nil {
 		s.st.Links[i].Used--
 		return err
@@ -292,6 +314,19 @@ func (s *Store) Issue(id, file string, size, n int64) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked()
+	var oldest string
+	kept := 0
+	for k, r := range s.resumes {
+		if r.link == id {
+			kept++
+			if oldest == "" || r.until.Before(s.resumes[oldest].until) {
+				oldest = k
+			}
+		}
+	}
+	if kept >= maxResumes {
+		delete(s.resumes, oldest)
+	}
 	s.resumes[token] = &resume{link: id, file: file, size: size, sent: n, until: s.now().Add(resumeTTL)}
 	return token
 }
