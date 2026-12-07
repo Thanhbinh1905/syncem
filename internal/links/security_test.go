@@ -2,11 +2,14 @@ package links
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -232,5 +235,62 @@ func TestOnlyResponsesWithContentCount(t *testing.T) {
 	}
 	if res := e.do(nil, "GET", dl, nil, nil); res.status != http.StatusOK || res.body != "0123456789" {
 		t.Errorf("the one download: %d %q", res.status, res.body)
+	}
+}
+
+func TestRunSavesCountersOnShutdown(t *testing.T) {
+	e := newEnv(t)
+	p := e.mustCreate("mem", map[string]any{"path": "/Share/notes.txt"})
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		e.h.Run(ctx)
+		close(stopped)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	if res := e.do(nil, "GET", p+"/?download", nil, nil); res.status != http.StatusOK {
+		t.Fatalf("download: %d", res.status)
+	}
+	cancel()
+	<-stopped
+	again, err := Open(e.store.path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := again.List("")[0]; l.Used != 1 {
+		t.Errorf("used in links.json after shutdown = %d, want 1", l.Used)
+	}
+}
+
+func TestDownloadRefusedAtTheLastMomentGetsTheGonePage(t *testing.T) {
+	e := newEnv(t)
+	p := e.mustCreate("mem", map[string]any{"path": "/Share/notes.txt", "limit": 1})
+	if res := e.do(nil, "GET", p+"/?download", nil, nil); res.status != http.StatusOK {
+		t.Fatalf("the one download: %d", res.status)
+	}
+	page := e.do(nil, "GET", p+"/?download", nil, nil)
+	if page.status != http.StatusGone {
+		t.Fatalf("download after the limit: %d", page.status)
+	}
+	// A download that passed the state check while another used up the limit.
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", p+"/?download", nil)
+	r.Header.Set("Accept-Language", "en")
+	e.h.file(rec, r, e.store.List("")[0], "Share/notes.txt", "Share/notes.txt")
+	if rec.Code != http.StatusGone || rec.Body.String() != page.body {
+		t.Errorf("refused download: %d %q, want the gone page", rec.Code, rec.Body.String())
+	}
+	names := func(h http.Header) []string {
+		out := []string{}
+		for k := range h {
+			if k != "Date" && k != "Content-Length" {
+				out = append(out, k+": "+h.Get(k))
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := names(rec.Header()), names(page.header); !slices.Equal(got, want) {
+		t.Errorf("refused download headers:\n%v\nwant the gone page's:\n%v", got, want)
 	}
 }

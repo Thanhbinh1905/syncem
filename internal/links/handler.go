@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -61,20 +62,25 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 func (h *Handler) Run(ctx context.Context) {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
+	defer h.flush()
 	seen, last := int64(-1), time.Time{}
 	for {
 		if p := h.src.Policy(); p != nil && p.Version > 0 && (p.Version != seen || time.Since(last) > time.Minute) {
 			seen, last = p.Version, time.Now()
 			h.store.Sweep(h.dead)
 		}
-		if err := h.store.Flush(); err != nil {
-			h.log.Warn("cannot save public link counters", "err", err)
-		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+		h.flush()
+	}
+}
+
+func (h *Handler) flush() {
+	if err := h.store.Flush(); err != nil {
+		h.log.Warn("cannot save public link counters", "err", err)
 	}
 }
 
@@ -317,7 +323,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 	if r.Method == http.MethodGet {
 		version := fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
 		start, n := byteRange(r.Header.Get("Range"), info.Size())
-		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n}
+		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n, base: w.Header().Clone()}
 		for _, c := range r.Cookies() {
 			if c.Name == resumeCookie && h.store.Resume(c.Value, l.ID, version, start, n) {
 				d.token = c.Value
@@ -402,7 +408,8 @@ type download struct {
 	r             *http.Request
 	l             Link
 	path, version string
-	size, n       int64 // n is the length asked for
+	size, n       int64       // n is the length asked for
+	base          http.Header // the headers before the file's own, for the page sent instead of it
 	token         string
 	headed, gone  bool
 	wrote         int64
@@ -413,10 +420,10 @@ func (d *download) WriteHeader(code int) {
 	if d.token == "" && (code == http.StatusOK || code == http.StatusPartialContent) {
 		if err := d.h.store.Count(d.l.ID); err != nil {
 			d.gone = true
-			for _, k := range []string{"Content-Length", "Content-Range", "Content-Disposition"} {
-				d.Header().Del(k)
-			}
-			d.ResponseWriter.WriteHeader(http.StatusGone)
+			hdr := d.Header()
+			clear(hdr)
+			maps.Copy(hdr, d.base)
+			d.h.gone(d.ResponseWriter, d.r)
 			return
 		}
 		d.token = d.h.store.Issue(d.l.ID, d.version, d.size, d.n)
