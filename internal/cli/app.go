@@ -56,6 +56,10 @@ func (a *App) commands() []command {
 		{"mv", "mv <from> <to> [--overwrite]", "rename or move; a <to> ending in / moves into that folder", (*App).mv},
 		{"url", "url <path>", "print the browser link", (*App).url},
 		{"nodes", "nodes", "list the machines you can reach and how", (*App).nodes},
+		{"share", "share <path> [--expires 1h|1d|7d|30d|never] [--limit N] [--password-stdin]", "make a public link anyone can download from, without an account", (*App).share},
+		{"links", "links [--all]", "list your public links on the machine; --all lists everyone's, for admins", (*App).links},
+		{"unshare", "unshare <link-id>", "revoke a public link", (*App).unshare},
+		{"link-option", "link-option <user> <[machine:]folder> on|off", "admin: allow a user to make public links under one of their folders", (*App).linkOption},
 	}
 }
 
@@ -149,6 +153,10 @@ func (a *App) report(err error, jsonOut bool, usage string) int {
 		hints = append(hints, "Run `syncem ls` to see what exists")
 	case errors.Is(err, client.ErrForbidden), errors.Is(err, client.ErrQuota):
 		hints = append(hints, "Ask an admin to change your folders or size limit on the Users page")
+	}
+	var he hintError
+	if errors.As(err, &he) {
+		hints = he.hints
 	}
 	if jsonOut {
 		writeJSON(a.Stdout, map[string]any{"error": err.Error(), "exit": code, "help": hints})

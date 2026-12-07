@@ -4,6 +4,7 @@ package apptest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -38,6 +39,7 @@ type Options struct {
 	Name    string
 	Legacy  [2]string // SYNCEM_USER and SYNCEM_PASSWORD instead of the default admin
 	GitHub  string    // base URL serving both the GitHub API and archive downloads
+	Domain  string    // a domain address outsiders could open; no certificate is ever issued
 }
 
 // Start runs a node on a loopback port until the test ends.
@@ -60,10 +62,13 @@ func Start(t *testing.T, o Options) *Node {
 	case !o.NoAdmin && o.Join == "":
 		cfg.User, cfg.Password = Admin, Password
 	}
-	if o.Name != "" {
-		if err := writeName(filepath.Join(n.StateDir, "access.json"), o.Name); err != nil {
+	if o.Name != "" || o.Domain != "" {
+		if err := writeSettings(filepath.Join(n.StateDir, "access.json"), o.Name, o.Domain); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if o.Domain != "" {
+		cfg.ACMEDirectory = "http://127.0.0.1:1/directory"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -113,6 +118,14 @@ func WaitFor(t *testing.T, what string, cond func() bool) {
 // NoRedirect is a client that returns redirects instead of following them.
 var NoRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func writeName(path, name string) error {
-	return writeFile(path, `{"name":"`+name+`"}`)
+func writeSettings(path, name, domain string) error {
+	s := map[string]string{"name": name}
+	if domain != "" {
+		s["domain"], s["tls_addr"] = domain, "127.0.0.1:0"
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, string(b))
 }

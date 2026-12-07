@@ -64,3 +64,31 @@ func TestPublicLinkOption(t *testing.T) {
 		t.Errorf("unknown link: %d %v", res.StatusCode, res.Header)
 	}
 }
+
+func TestPublicLinkEndToEnd(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC", Domain: "files.example.test"})
+	os.WriteFile(filepath.Join(pc.Root, "photo.jpg"), []byte("jpeg"), 0o644)
+	adminTok := token(t, pc.URL, apptest.Admin, apptest.Password)
+	res, body := send(t, nil, req{method: "POST", url: pc.URL + "/api/links", body: `{"path":"/photo.jpg","limit":1}`, hdr: api, bearer: adminTok})
+	var v struct{ URL string }
+	_ = json.Unmarshal([]byte(body), &v)
+	if res.StatusCode != 200 || !strings.HasPrefix(v.URL, "https://files.example.test/s/") {
+		t.Fatalf("create: %d %s", res.StatusCode, body)
+	}
+	path := strings.TrimPrefix(v.URL, "https://files.example.test")
+	// A visitor without an account, cookie or token.
+	res, body = send(t, nil, req{method: "GET", url: pc.URL + path})
+	if res.StatusCode != 200 || !strings.Contains(body, "photo.jpg") {
+		t.Fatalf("visitor page: %d %s", res.StatusCode, body)
+	}
+	if res, body = send(t, nil, req{method: "GET", url: pc.URL + path + "/?download"}); res.StatusCode != 200 || body != "jpeg" {
+		t.Fatalf("visitor download: %d %q", res.StatusCode, body)
+	}
+	if res, _ = send(t, nil, req{method: "GET", url: pc.URL + path + "/?download"}); res.StatusCode != 410 {
+		t.Errorf("second download over a limit of one: %d", res.StatusCode)
+	}
+	_, body = send(t, nil, req{method: "GET", url: pc.URL + "/api/links", bearer: adminTok})
+	if !strings.Contains(body, `"used":1`) || !strings.Contains(body, `"state":"used_up"`) {
+		t.Errorf("links list: %s", body)
+	}
+}

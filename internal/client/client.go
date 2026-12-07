@@ -448,3 +448,139 @@ func escape(p string, dir bool) string {
 	}
 	return out
 }
+
+// ErrNoPublicAddress means the machine has no address outsiders can open, so it cannot make a public link.
+var ErrNoPublicAddress = errors.New("this machine has no address outsiders can open")
+
+// Link is a public link as the server lists it.
+type Link struct {
+	ID       string `json:"id"`
+	UserName string `json:"user_name"`
+	Path     string `json:"path"`
+	Dir      bool   `json:"dir"`
+	Created  int64  `json:"created"`
+	Expires  int64  `json:"expires,omitempty"`
+	Limit    int64  `json:"limit,omitempty"`
+	Used     int64  `json:"used"`
+	Password bool   `json:"password"`
+	State    string `json:"state"`
+}
+
+// LinkSpec is what a new public link should allow.
+type LinkSpec struct {
+	Path     string `json:"path"`
+	Expires  string `json:"expires,omitempty"`
+	Limit    int64  `json:"limit,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// NewLink is a link just created; its URL is shown only once.
+type NewLink struct {
+	Link Link   `json:"link"`
+	URL  string `json:"url"`
+	URLs []Addr `json:"urls"`
+}
+
+// CreateLink makes a public link to a file or folder on this machine.
+func (c *Client) CreateLink(ctx context.Context, spec LinkSpec) (NewLink, error) {
+	var out NewLink
+	return out, c.api(ctx, http.MethodPost, "api/links", spec, &out)
+}
+
+// Links lists the user's public links on this machine; all lists everyone's, for an admin.
+func (c *Client) Links(ctx context.Context, all bool) ([]Link, error) {
+	u := "api/links"
+	if all {
+		u += "?all"
+	}
+	var out struct {
+		Links []Link `json:"links"`
+	}
+	return out.Links, c.api(ctx, http.MethodGet, u, nil, &out)
+}
+
+// RevokeLink deletes a public link.
+func (c *Client) RevokeLink(ctx context.Context, id string) error {
+	return c.api(ctx, http.MethodDelete, "api/links/"+url.PathEscape(id), nil, nil)
+}
+
+// Grant is one folder a user may open, as the control keeps it.
+type Grant struct {
+	NodeID string `json:"node_id"`
+	Path   string `json:"path"`
+	Access string `json:"access"`
+	Quota  int64  `json:"quota,omitempty"`
+	Links  bool   `json:"links,omitempty"`
+}
+
+// User is an account with its grants, for admins.
+type User struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Role   string  `json:"role"`
+	Grants []Grant `json:"grants"`
+}
+
+// Users lists the accounts. Admins only, on the control.
+func (c *Client) Users(ctx context.Context) ([]User, error) {
+	var out struct {
+		Users []User `json:"users"`
+	}
+	return out.Users, c.api(ctx, http.MethodGet, "api/admin/users", nil, &out)
+}
+
+// SetGrants replaces a user's grants. Admins only, on the control.
+func (c *Client) SetGrants(ctx context.Context, userID string, grants []Grant) error {
+	return c.api(ctx, http.MethodPut, "api/admin/users/"+url.PathEscape(userID)+"/grants", map[string]any{"grants": grants}, nil)
+}
+
+// api calls a JSON endpoint and turns its {"error"} answer into an error.
+func (c *Client) api(ctx context.Context, method, p string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = strings.NewReader(string(b))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.URL("", false)+p, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Syncem", "1")
+	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 400 {
+		var e struct{ Error, Code string }
+		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&e)
+		var kind error
+		switch {
+		case e.Code == "no_public_address":
+			kind = ErrNoPublicAddress
+		case res.StatusCode == http.StatusNotFound:
+			kind = ErrNotFound
+		case res.StatusCode == http.StatusUnauthorized:
+			kind = ErrUnauthorized
+		case res.StatusCode == http.StatusForbidden:
+			kind = ErrForbidden
+		default:
+			return &StatusError{Code: res.StatusCode, Msg: e.Error}
+		}
+		if e.Error == "" {
+			return kind
+		}
+		return fmt.Errorf("%w: %s", kind, e.Error)
+	}
+	if out == nil || res.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	return json.NewDecoder(res.Body).Decode(out)
+}
