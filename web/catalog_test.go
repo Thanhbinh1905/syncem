@@ -211,3 +211,60 @@ func TestCatalogParametersStaySeparateFromTranslation(t *testing.T) {
 		t.Fatalf("T() = %q", got)
 	}
 }
+
+func TestRelayExplainerIsAccessibleAndThemed(t *testing.T) {
+	manage, err := embedded.ReadFile("ui/manage.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{
+		`id="relay-info"`,
+		`aria-haspopup="dialog"`,
+		`aria-label="${i18n("manage.relay.info.title")}"`,
+		"relayInfoSheet(",
+		"<code>syncem relay</code>",
+		`<svg class="relay-art`,
+	} {
+		if !strings.Contains(string(manage), part) {
+			t.Errorf("relay explainer is missing %q", part)
+		}
+	}
+	for lang, entries := range map[string]map[string]string{
+		"vi": {
+			"manage.relay.info.need":      "Tailscale",
+			"manage.relay.info.vps":       "443",
+			"manage.relay.info.dns":       "DNS",
+			"manage.relay.info.step2":     "pairing code",
+			"manage.relay.info.private":   "gi\u1ea3i m\u00e3",
+			"manage.relay.art.seesDomain": "t\u00ean mi\u1ec1n",
+		},
+		"en": {
+			"manage.relay.info.need":      "Tailscale",
+			"manage.relay.info.vps":       "port 443",
+			"manage.relay.info.dns":       "DNS",
+			"manage.relay.info.step2":     "pairing code",
+			"manage.relay.info.private":   "without decrypting",
+			"manage.relay.art.seesDomain": "domain",
+		},
+	} {
+		for key, phrase := range entries {
+			if !strings.Contains(catalogs[lang][key], phrase) {
+				t.Errorf("%s catalog entry %q is missing %q", lang, key, phrase)
+			}
+		}
+	}
+	css, err := embedded.ReadFile("ui/manage.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := regexp.MustCompile(`(?m)^\.relay-[^{]*\{[^}]*\}`).FindAll(css, -1)
+	if len(rules) == 0 {
+		t.Fatal("manage.css has no .relay-art rules")
+	}
+	fixed := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|rgba?\(\d`)
+	for _, rule := range rules {
+		if m := fixed.Find(rule); m != nil {
+			t.Errorf("relay explainer rule uses a fixed color %s instead of a theme token: %s", m, rule)
+		}
+	}
+}
