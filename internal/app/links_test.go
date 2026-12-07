@@ -91,7 +91,7 @@ func TestPublicLinkOption(t *testing.T) {
 		t.Errorf("create without X-Syncem: %d", res.StatusCode)
 	}
 	// Public pages need no login and answer an unknown link plainly.
-	res, body = send(t, nil, req{method: "GET", url: pc.URL + "/s/AAAAAAAAAAAAAAAAAAAAAAAA", hdr: map[string]string{"Accept": "text/html"}})
+	res, body = send(t, nil, req{method: "GET", url: pc.URL + "/__syncem/s/AAAAAAAAAAAAAAAAAAAAAAAA", hdr: map[string]string{"Accept": "text/html"}})
 	if res.StatusCode != 410 || !strings.Contains(body, `data-share="gone"`) || res.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("unknown link: %d %v", res.StatusCode, res.Header)
 	}
@@ -106,7 +106,7 @@ func TestPublicLinkEndToEnd(t *testing.T) {
 	res, body := send(t, nil, req{method: "POST", url: pc.URL + "/api/links", body: `{"path":"/photo.jpg","limit":1}`, hdr: api, bearer: adminTok})
 	var v struct{ URL string }
 	_ = json.Unmarshal([]byte(body), &v)
-	if res.StatusCode != 200 || !strings.HasPrefix(v.URL, "https://files.example.test/s/") {
+	if res.StatusCode != 200 || !strings.HasPrefix(v.URL, "https://files.example.test/__syncem/s/") {
 		t.Fatalf("create: %d %s", res.StatusCode, body)
 	}
 	path := strings.TrimPrefix(v.URL, "https://files.example.test")
@@ -124,5 +124,19 @@ func TestPublicLinkEndToEnd(t *testing.T) {
 	_, body = send(t, nil, req{method: "GET", url: pc.URL + "/api/links", bearer: adminTok})
 	if !strings.Contains(body, `"used":1`) || !strings.Contains(body, `"state":"used_up"`) {
 		t.Errorf("links list: %s", body)
+	}
+}
+
+func TestDriveFolderNamedSIsNotShadowed(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	if err := os.MkdirAll(filepath.Join(pc.Root, "s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pc.Root, "s", "a.txt"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tok := token(t, pc.URL, apptest.Admin, apptest.Password)
+	if res, body := send(t, nil, req{method: "GET", url: pc.URL + "/s/a.txt", bearer: tok}); res.StatusCode != 200 || body != "mine" {
+		t.Errorf("file in the drive folder s: %d %q", res.StatusCode, body)
 	}
 }

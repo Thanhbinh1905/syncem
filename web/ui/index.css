@@ -410,7 +410,10 @@ body:has(.preview-bar) .toast { bottom: calc(150px + var(--safe-b)); }
 .link-form .lf :focus-visible { border-bottom-color: var(--info); }
 .link-form .sheet-buttons { margin-top: 8px; }
 .link-out { display: flex; align-items: center; gap: 10px; margin: 0 6px 14px; }
-.link-out .field { flex: 1; min-width: 0; margin: 0; font: 16px var(--font-mono); }
+.link-out .link-url {
+  flex: 1; min-width: 0; padding: 6px 4px; font: 15px/1.4 var(--font-mono); color: var(--text);
+  overflow-wrap: anywhere; user-select: all; border-bottom: 2.5px solid var(--line);
+}
 .link-out .btn, .sheet-buttons .btn svg { flex: none; }
 .link-out .btn { height: 44px; gap: 6px; }
 .sheet .btn svg { width: 20px; height: 20px; }

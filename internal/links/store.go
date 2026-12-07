@@ -91,12 +91,12 @@ type Store struct {
 	path    string
 	now     func() time.Time
 	st      stored
-	resumes map[string]time.Time // link ID + download key -> until when a Range request resumes it for free
+	resumes map[string]*resume // by token
 }
 
 // Open loads the links file, creating an empty store when there is none.
 func Open(path string, now func() time.Time) (*Store, error) {
-	s := &Store{path: path, now: now, resumes: map[string]time.Time{}}
+	s := &Store{path: path, now: now, resumes: map[string]*resume{}}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -257,37 +257,84 @@ func (s *Store) Sweep(check func(Link) string) {
 	_ = s.saveLocked()
 }
 
-// Count records one download of a link. key names the download: the client
-// and the file. A Range request for a download already counted within a day is
-// its resume and does not count again, even once the limit is reached.
-func (s *Store) Count(id, key string, ranged bool) error {
+// Count records one new download of a link.
+func (s *Store) Count(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.indexLocked(id)
-	if i < 0 {
+	if i < 0 || s.State(s.st.Links[i]) != Active {
 		return ErrUnavailable
 	}
-	l := &s.st.Links[i]
+	s.st.Links[i].Used++
+	if err := s.saveLocked(); err != nil {
+		s.st.Links[i].Used--
+		return err
+	}
+	return nil
+}
+
+// A resume lets the browser that made a counted download fetch the rest of it
+// for free. Over its life a token serves the file once plus an allowance for
+// bytes a broken connection lost, so it can finish a download but never repeat it.
+type resume struct {
+	link, file string // file names the path and version of the file
+	size, sent int64  // sent counts bytes served or reserved under the token
+	until      time.Time
+}
+
+func allowance(size int64) int64 { return min(size/4, 64<<20) }
+
+// Issue makes a resume token for a download just counted, which sends n bytes.
+func (s *Store) Issue(id, file string, size, n int64) string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	token := base64.RawURLEncoding.EncodeToString(b)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	s.resumes[token] = &resume{link: id, file: file, size: size, sent: n, until: s.now().Add(resumeTTL)}
+	return token
+}
+
+// Resume reserves n bytes from offset start of the download token names. It
+// refuses a request that starts from the beginning, would go over the token's
+// bytes, or is for another file or a link that expired or died; the limit does
+// not matter.
+func (s *Store) Resume(token, id, file string, start, n int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	r, ok := s.resumes[token]
+	if !ok || r.link != id || r.file != file || start <= 0 || r.sent+n > r.size+allowance(r.size) {
+		return false
+	}
+	i := s.indexLocked(id)
+	if i < 0 {
+		return false
+	}
+	if st := s.State(s.st.Links[i]); st != Active && st != UsedUp {
+		return false
+	}
+	r.sent += n
+	return true
+}
+
+// Sent settles a reservation of n bytes once wrote bytes went out.
+func (s *Store) Sent(token string, n, wrote int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.resumes[token]; ok {
+		r.sent += wrote - n
+	}
+}
+
+func (s *Store) pruneLocked() {
 	now := s.now()
-	for k, until := range s.resumes {
-		if !now.Before(until) {
+	for k, r := range s.resumes {
+		if !now.Before(r.until) {
 			delete(s.resumes, k)
 		}
 	}
-	rk := id + "\x00" + key
-	if _, ok := s.resumes[rk]; ok && ranged && l.Dead == "" && (l.Expires == 0 || now.Unix() < l.Expires) {
-		return nil
-	}
-	if s.State(*l) != Active {
-		return ErrUnavailable
-	}
-	l.Used++
-	if err := s.saveLocked(); err != nil {
-		l.Used--
-		return err
-	}
-	s.resumes[rk] = now.Add(resumeTTL)
-	return nil
 }
 
 // PassCookie is the value of the cookie that proves a browser gave the link's password.

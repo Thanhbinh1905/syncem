@@ -24,7 +24,7 @@ import (
 )
 
 // Prefix starts every public link URL: Prefix + secret.
-const Prefix = "/s/"
+const Prefix = "/__syncem/s/"
 
 // publicKinds are the addresses outsiders can open, best first.
 var publicKinds = []string{"domain", "relay", "funnel"}
@@ -98,10 +98,11 @@ func (h *Handler) dead(l Link) string {
 	return ""
 }
 
-// state is the link's state, checking the item and the creator now.
+// state is the link's state, checking the item and the creator now, before
+// the expiry and the limit: a used-up link may still serve a resume.
 func (h *Handler) state(l Link) string {
-	if s := h.store.State(l); s != Active {
-		return s
+	if l.Dead != "" {
+		return l.Dead
 	}
 	if why := h.dead(l); why != "" {
 		h.store.Sweep(func(x Link) string {
@@ -115,7 +116,7 @@ func (h *Handler) state(l Link) string {
 	if pol := h.src.Policy(); pol == nil || pol.Version == 0 {
 		return Forbidden
 	}
-	return Active
+	return h.store.State(l)
 }
 
 // --- public pages ---
@@ -170,6 +171,10 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 		h.gone(w, r)
 		return
 	}
+	if !e.Dir && sub != "." && strings.HasSuffix(r.URL.Path, "/") {
+		http.Redirect(w, r, strings.TrimSuffix(r.URL.EscapedPath(), "/"), http.StatusMovedPermanently)
+		return
+	}
 	switch {
 	case e.Dir && r.URL.Query().Has("zip"):
 		h.zip(w, r, l, real, full)
@@ -220,22 +225,23 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request, l Link, secre
 		return
 	}
 	ip := auth.ClientIP(r)
-	if d := h.throttle.blocked(ip, l.ID); d > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
-		view.Error = web.T(web.LanguageFromRequest(r), "errors.rateLimit", strconv.Itoa(int(d.Seconds())+1))
+	done, wait := h.throttle.attempt(limit{"ip " + ip, maxClientFailures, clientChecks, true}, limit{"link " + l.ID, maxLinkFailures, linkChecks, false})
+	if done == nil {
+		secs := strconv.Itoa(int(wait.Seconds()) + 1)
+		w.Header().Set("Retry-After", secs)
+		view.Error = web.T(web.LanguageFromRequest(r), "errors.rateLimit", secs)
 		h.render(w, r, http.StatusTooManyRequests, view)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	if !control.CheckPassword(l.Password, r.PostFormValue("password")) {
-		h.throttle.fail(ip, maxClientFailures)
-		h.throttle.fail(l.ID, maxLinkFailures)
+	ok := control.CheckPassword(l.Password, r.PostFormValue("password"))
+	done(ok)
+	if !ok {
 		h.log.Warn("public link: wrong password", "link", l.ID, "ip", ip)
 		view.Error = web.T(web.LanguageFromRequest(r), "share.password.wrong")
 		h.render(w, r, http.StatusUnauthorized, view)
 		return
 	}
-	h.throttle.reset(ip)
 	http.SetCookie(w, &http.Cookie{Name: passCookie, Value: h.store.PassCookie(l), Path: Prefix + secret,
 		MaxAge: int(PassTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(r)})
 	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
@@ -294,8 +300,10 @@ func (h *Handler) folder(w http.ResponseWriter, r *http.Request, l Link, base, s
 	h.render(w, r, http.StatusOK, v)
 }
 
-// file sends one file as an attachment. A GET counts once against the limit;
-// a Range request resuming a counted download from the same client does not.
+const resumeCookie = "syncem_dl"
+
+// file sends one file as an attachment. A GET counts once against the limit and
+// gives the browser a cookie to resume that download for free, past the limit.
 func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, full string) {
 	f, info, err := h.svc.Open(r.Context(), real)
 	if err != nil {
@@ -304,12 +312,29 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 	}
 	defer f.Close()
 	if r.Method == http.MethodGet {
-		key := fmt.Sprintf("%s|%s|%d|%d", auth.ClientIP(r), full, info.Size(), info.ModTime().UnixNano())
-		if err := h.store.Count(l.ID, key, r.Header.Get("Range") != ""); err != nil {
-			h.gone(w, r)
-			return
+		version := fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
+		start, n := byteRange(r.Header.Get("Range"), info.Size())
+		token := ""
+		for _, c := range r.Cookies() {
+			if c.Name == resumeCookie && h.store.Resume(c.Value, l.ID, version, start, n) {
+				token = c.Value
+				r.Header.Del("If-Range")
+				break
+			}
 		}
-		h.log.Info("public link download", "link", l.ID, "path", full, "ip", auth.ClientIP(r))
+		if token == "" {
+			if err := h.store.Count(l.ID); err != nil {
+				h.gone(w, r)
+				return
+			}
+			token = h.store.Issue(l.ID, version, info.Size(), n)
+			http.SetCookie(w, &http.Cookie{Name: resumeCookie, Value: token, Path: r.URL.EscapedPath(), MaxAge: int(resumeTTL.Seconds()),
+				HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(r)})
+			h.log.Info("public link download", "link", l.ID, "path", full, "ip", auth.ClientIP(r))
+		}
+		cw := &countingWriter{ResponseWriter: w}
+		defer func() { h.store.Sent(token, n, cw.n) }()
+		w = cw
 	}
 	ctype := mime.TypeByExtension(path.Ext(real))
 	if ctype == "" {
@@ -324,7 +349,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 
 func (h *Handler) zip(w http.ResponseWriter, r *http.Request, l Link, real, full string) {
 	if r.Method == http.MethodGet {
-		if err := h.store.Count(l.ID, auth.ClientIP(r)+"|zip|"+full, false); err != nil {
+		if err := h.store.Count(l.ID); err != nil {
 			h.gone(w, r)
 			return
 		}
@@ -339,6 +364,50 @@ func (h *Handler) zip(w http.ResponseWriter, r *http.Request, l Link, real, full
 	if err := h.svc.Zip(r.Context(), real, w); err != nil {
 		h.log.Warn("public link zip aborted", "link", l.ID, "err", err)
 	}
+}
+
+// byteRange is the offset and length a Range header asks for. Anything but one
+// valid range means the whole file.
+func byteRange(h string, size int64) (start, n int64) {
+	spec, ok := strings.CutPrefix(h, "bytes=")
+	if !ok || strings.Contains(spec, ",") {
+		return 0, size
+	}
+	from, to, ok := strings.Cut(strings.TrimSpace(spec), "-")
+	if !ok {
+		return 0, size
+	}
+	if from == "" {
+		k, err := strconv.ParseInt(to, 10, 64)
+		if err != nil || k <= 0 {
+			return 0, size
+		}
+		k = min(k, size)
+		return size - k, k
+	}
+	a, err := strconv.ParseInt(from, 10, 64)
+	if err != nil || a < 0 || a >= size {
+		return 0, size
+	}
+	b := size - 1
+	if to != "" {
+		if b, err = strconv.ParseInt(to, 10, 64); err != nil || b < a {
+			return 0, size
+		}
+		b = min(b, size-1)
+	}
+	return a, b - a + 1
+}
+
+type countingWriter struct {
+	http.ResponseWriter
+	n int64
+}
+
+func (c *countingWriter) Write(b []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(b)
+	c.n += int64(n)
+	return n, err
 }
 
 // note tells the visitor how long the link lasts and how many downloads remain.
@@ -373,8 +442,10 @@ type Info struct {
 
 func (h *Handler) info(l Link) Info {
 	name := ""
-	if u, ok := h.src.Policy().User(l.UserID); ok {
-		name = u.Name
+	if pol := h.src.Policy(); pol != nil {
+		if u, ok := pol.User(l.UserID); ok {
+			name = u.Name
+		}
 	}
 	return Info{ID: l.ID, UserID: l.UserID, UserName: name, Path: l.Path, Dir: l.Dir, Created: l.Created, Expires: l.Expires,
 		Limit: l.Limit, Used: l.Used, Password: l.Password != "", State: h.state(l)}

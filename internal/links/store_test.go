@@ -85,7 +85,7 @@ func TestStateExpiredAndUsedUp(t *testing.T) {
 	if got := s.State(l); got != Active {
 		t.Errorf("new link state %q", got)
 	}
-	if err := s.Count(l.ID, "ip|a", false); err != nil {
+	if err := s.Count(l.ID); err != nil {
 		t.Fatal(err)
 	}
 	l, _ = s.Get(l.ID)
@@ -99,44 +99,52 @@ func TestStateExpiredAndUsedUp(t *testing.T) {
 	}
 }
 
-func TestCountOncePerDownloadAndRangeResume(t *testing.T) {
+func TestCountOncePerDownload(t *testing.T) {
 	s, c, path := open(t)
 	_, l, _ := s.Create(Spec{UserID: "u", Path: "a", Limit: 2})
-	if err := s.Count(l.ID, "1.2.3.4|a", false); err != nil {
-		t.Fatal(err)
-	}
-	// Resuming the same download with Range is free, even many times.
-	for range 3 {
-		if err := s.Count(l.ID, "1.2.3.4|a", true); err != nil {
+	for range 2 {
+		if err := s.Count(l.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, _ := s.Get(l.ID); got.Used != 1 {
-		t.Fatalf("used = %d after one download and resumes, want 1", got.Used)
-	}
-	// A Range request nobody started counts as a new download.
-	if err := s.Count(l.ID, "5.6.7.8|a", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Count(l.ID, "9.9.9.9|a", false); !errors.Is(err, ErrUnavailable) {
+	if err := s.Count(l.ID); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("third download: %v, want ErrUnavailable", err)
-	}
-	// The download already counted may still resume once the limit is reached.
-	if err := s.Count(l.ID, "1.2.3.4|a", true); err != nil {
-		t.Errorf("resume after the limit: %v", err)
-	}
-	// A whole new request from the same client is a new download.
-	if err := s.Count(l.ID, "1.2.3.4|a", false); !errors.Is(err, ErrUnavailable) {
-		t.Errorf("repeat download past the limit: %v", err)
-	}
-	// Resumes are remembered for a day.
-	c.t = c.t.Add(25 * time.Hour)
-	if err := s.Count(l.ID, "1.2.3.4|a", true); !errors.Is(err, ErrUnavailable) {
-		t.Errorf("resume a day later: %v", err)
 	}
 	again, _ := Open(path, c.now)
 	if got, _ := again.Get(l.ID); got.Used != 2 {
 		t.Errorf("used after reopening = %d, want 2", got.Used)
+	}
+}
+
+func TestResumeFinishesADownloadButNeverRepeatsIt(t *testing.T) {
+	s, c, _ := open(t)
+	_, l, _ := s.Create(Spec{UserID: "u", Path: "a", Limit: 1})
+	const size = 1000
+	if err := s.Count(l.ID); err != nil {
+		t.Fatal(err)
+	}
+	tok := s.Issue(l.ID, "a|v1", size, size)
+	s.Sent(tok, size, 400) // the connection broke after 400 bytes
+	if s.Resume(tok, l.ID, "a|v1", 0, size) {
+		t.Error("a resume from the start was allowed")
+	}
+	if s.Resume(tok, l.ID, "a|v2", 300, 700) || s.Resume("forged", l.ID, "a|v1", 300, 700) {
+		t.Error("a resume for another file version or token was allowed")
+	}
+	if !s.Resume(tok, l.ID, "a|v1", 300, 700) {
+		t.Fatal("resume after a broken connection, past the limit, was refused")
+	}
+	s.Sent(tok, 700, 700)
+	if s.Resume(tok, l.ID, "a|v1", 1, 999) {
+		t.Error("a second copy of the file was allowed")
+	}
+	if !s.Resume(tok, l.ID, "a|v1", 900, 100) {
+		t.Error("a short resume within the allowance was refused")
+	}
+	s.Sent(tok, 100, 100)
+	c.t = c.t.Add(resumeTTL)
+	if s.Resume(tok, l.ID, "a|v1", 999, 1) {
+		t.Error("a resume a day later was allowed")
 	}
 }
 
@@ -152,7 +160,7 @@ func TestDeleteRevokes(t *testing.T) {
 	if _, ok := s.Lookup(secret); ok {
 		t.Error("revoked link still found")
 	}
-	if err := s.Count(l.ID, "ip|a", false); !errors.Is(err, ErrUnavailable) {
+	if err := s.Count(l.ID); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("download on a revoked link: %v", err)
 	}
 }
@@ -170,7 +178,7 @@ func TestKillIsPermanent(t *testing.T) {
 	if got := s.State(l); got != Missing {
 		t.Errorf("a dead link came back: %q", got)
 	}
-	if err := s.Count(l.ID, "ip|a", false); !errors.Is(err, ErrUnavailable) {
+	if err := s.Count(l.ID); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("download on a dead link: %v", err)
 	}
 }

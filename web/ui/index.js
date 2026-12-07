@@ -479,15 +479,13 @@ function linkReady(p, url) {
     <h3>${i18n("links.ready.title")}</h3>
     <p class="desc">${i18n(isDir(p) ? "links.ready.folder" : "links.ready.file", { name: p.name })}</p>
     <div class="link-out">
-      <input class="field" value="${esc(url)}" readonly aria-label="${i18n("links.ready.title")}">
+      <div class="link-url" aria-label="${i18n("links.ready.title")}">${esc(url).replaceAll("/", "/<wbr>")}</div>
       <button type="button" class="btn" data-copy>${svg("copy")}${i18n("links.ready.copy")}</button>
     </div>
     <div class="sheet-buttons">
       ${navigator.share ? `<button type="button" class="btn ghost" data-send>${svg("share")}${i18n("links.ready.send")}</button>` : ""}
       <button type="button" class="btn primary" data-done>${i18n("links.ready.done")}</button>
     </div>`);
-  const field = $(".field", sheet);
-  field.onfocus = () => field.select();
   $("[data-copy]", sheet).onclick = () => copyText(url);
   $("[data-done]", sheet).onclick = closeSheet;
   const send = $("[data-send]", sheet);

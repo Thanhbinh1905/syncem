@@ -62,7 +62,7 @@ func TestCLIPublicLinks(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &created); code != 0 || err != nil {
 		t.Fatalf("share: exit %d\n%s", code, out)
 	}
-	if !strings.HasPrefix(created.URL, "https://files.example.test/s/") || created.Link.Limit != 3 || !created.Link.Password {
+	if !strings.HasPrefix(created.URL, "https://files.example.test/__syncem/s/") || created.Link.Limit != 3 || !created.Link.Password {
 		t.Errorf("created %s", out)
 	}
 	if out, code := run(kim, "", "share", "Share/a.txt", "--expires", "2h"); code != cli.ExitUsage {

@@ -207,7 +207,7 @@ func TestCreateUsesAPublicAddress(t *testing.T) {
 		URLs []struct{ Kind, URL string }
 	}
 	_ = json.Unmarshal([]byte(res.body), &v)
-	if !strings.HasPrefix(v.URL, "https://files.example.com/s/") || len(v.URLs) != 1 {
+	if !strings.HasPrefix(v.URL, "https://files.example.com/__syncem/s/") || len(v.URLs) != 1 {
 		t.Errorf("created %s", res.body)
 	}
 	e.addrs = []policy.Addr{{URL: "http://100.64.0.1:7460", Kind: "tailscale"}, {URL: "http://127.0.0.1:7460", Kind: "extra"}}
@@ -286,14 +286,12 @@ func TestFolderLinkStaysInside(t *testing.T) {
 func TestDownloadsCountOnceAndRangeResumes(t *testing.T) {
 	e := newEnv(t)
 	p := e.mustCreate("mem", map[string]any{"path": "/Share", "limit": 2})
-	if res := e.do(nil, "GET", p+"/notes.txt", nil, nil); res.status != 200 {
-		t.Fatalf("first download: %d", res.status)
+	a := jarClient()
+	if res := e.do(a, "GET", p+"/notes.txt", map[string]string{"Range": "bytes=0-4"}, nil); res.status != http.StatusPartialContent {
+		t.Fatalf("first part: %d", res.status)
 	}
-	for range 3 {
-		res := e.do(nil, "GET", p+"/notes.txt", map[string]string{"Range": "bytes=5-"}, nil)
-		if res.status != http.StatusPartialContent || res.body != "56789" {
-			t.Fatalf("resume: %d %q", res.status, res.body)
-		}
+	if res := e.do(a, "GET", p+"/notes.txt", map[string]string{"Range": "bytes=5-7"}, nil); res.status != http.StatusPartialContent || res.body != "567" {
+		t.Fatalf("resume: %d %q", res.status, res.body)
 	}
 	if res := e.do(nil, "HEAD", p+"/notes.txt", nil, nil); res.status != 200 {
 		t.Errorf("HEAD: %d", res.status)
@@ -320,10 +318,10 @@ func TestDownloadsCountOnceAndRangeResumes(t *testing.T) {
 			t.Errorf("%s after the limit: %d", u, res.status)
 		}
 	}
-	if res := e.do(nil, "GET", p+"/notes.txt", map[string]string{"Range": "bytes=8-"}, nil); res.status != http.StatusPartialContent || res.body != "89" {
+	if res := e.do(a, "GET", p+"/notes.txt", map[string]string{"Range": "bytes=8-"}, nil); res.status != http.StatusPartialContent || res.body != "89" {
 		t.Errorf("resume after the limit: %d %q", res.status, res.body)
 	}
-	if res := e.do(nil, "GET", p+"/report.pdf", map[string]string{"Range": "bytes=1-"}, nil); res.status != http.StatusGone {
+	if res := e.do(a, "GET", p+"/report.pdf", map[string]string{"Range": "bytes=1-"}, nil); res.status != http.StatusGone {
 		t.Errorf("Range on a file never downloaded, after the limit: %d", res.status)
 	}
 }
