@@ -425,7 +425,6 @@ func (a *App) nodes(ctx context.Context, args []string, jsonOut bool) error {
 		case n.Control:
 			role = "control"
 		}
-		// The same words as the web page's device picker.
 		reach := "no reachable address"
 		if n.Online != nil && !*n.Online {
 			reach = "offline"
