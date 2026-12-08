@@ -12,7 +12,7 @@ Install Minisign to verify the release signature.
 curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user
 ```
 
-It ends with a setup link. Open it on that machine to create the admin account. Everything else is done in the web page, under the gear icon.
+Choose **Host** to share a folder and create the first admin, **Join** to add this machine to an existing cluster, or **CLI only** to sign in without running a server. On Host, setup signs the CLI in as the new admin and prints the web address.
 
 | Option | Default |
 | --- | --- |
@@ -21,7 +21,9 @@ It ends with a setup link. Open it on that machine to create the admin account. 
 | `--join CODE` join an existing system (code from Machines → Add machine) | |
 | `--system` system service instead of a user service (needs sudo) | |
 
-Run the same command again to update. Docker: `docker compose -f deployments/compose.yaml up -d`, then take the setup code from `docker logs syncem`.
+For an unattended host install, pass `--role host --user --admin NAME --admin-password-file FILE --yes`. The password file should be readable only by you. Use `syncem setup --help` for all options, including `--plain` for line-by-line prompts.
+
+Docker: `docker compose -f deployments/compose.yaml up -d`, then take the setup code from `docker logs syncem`.
 
 ## In the web page
 
@@ -49,7 +51,7 @@ The browser measures every address a machine has and moves to one that is clearl
 
 A node that joins the control inherits its relay, including the pairing secret. For example, if the control uses `pc.example.com`, the machine `laptop` claims `laptop.example.com`. Point each member's DNS record or a matching wildcard at the relay. If DNS does not match, the node skips the claim and names the record to fix on Access and in the installer output.
 
-Run `install.sh --join CODE` to choose the machine name and shared folder in your terminal. The installer prints the public address if the node configures one. For unattended installs, pass `--yes` to accept defaults. Use `--name NAME`, `--root DIR`, or `--relay-name HOST` to override them.
+Run `install.sh --join CODE` or paste a code or link into `syncem setup`. Setup shows whether the machine joined and whether a remote address responded. For unattended installs, pass `--user --yes` and optionally override the defaults with `--name NAME`, `--root DIR`, or `--relay-name HOST`.
 
 Plain HTTP is only answered on the machine itself and over Tailscale. Behind your own TLS proxy, set `SYNCEM_ALLOW_HTTP=1`.
 

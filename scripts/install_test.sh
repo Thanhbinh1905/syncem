@@ -20,10 +20,7 @@ printf '0\n'
 EOF
 cat > "$work/bin/getent" <<'EOF'
 #!/bin/sh
-case "$1" in
-  passwd) printf 'root:x:0:0:root:/root:/bin/sh\n' ;;
-  *) printf '192.0.2.1 STREAM %s\n' "$2" ;;
-esac
+printf '192.0.2.1 STREAM %s\n' "$2"
 EOF
 cat > "$work/bin/curl" <<'EOF'
 #!/bin/sh
@@ -52,18 +49,21 @@ case "$1" in
     fi
     (sleep 0.1; sed 's/^Environment=SYNCEM_RELAY_HOST=/pairing-code-for-/' "$work/systemd/syncem-relay.service" > "$work/relay/pairing-code") &
     ;;
-  --user)
-    if [ "$2" = restart ]; then
-      state=$HOME/.local/state/syncem
-      mkdir -p "$state"
-      cp "$HOME/.config/syncem/server.env" "$work/member-env"
-      printf '{}\n' > "$state/node.json"
-      printf '{\n  "relay_note": "Relay claim skipped: point DNS for new.example to relay.example"\n}\n' > "$state/access.json"
+esac
+EOF
+cat > "$work/source-binary" <<'EOF'
+#!/bin/sh
+case "$1" in
+  version) echo 'syncem v1.2.3' ;;
+  setup)
+    shift
+    printf '%s\n' "$@" > "$work/setup-args"
+    if [ "${1:-}" = --join-file ]; then
+      cp "$2" "$work/copied-code"
     fi
     ;;
 esac
 EOF
-printf '#!/bin/sh\nprintf "syncem v1.2.3\\n"\n' > "$work/source-binary"
 chmod +x "$work/bin/id" "$work/bin/getent" "$work/bin/curl" "$work/bin/systemctl"
 PATH="$work/bin:$PATH"
 export PATH
@@ -78,38 +78,24 @@ if grep -q 'pairing-code-for-old.example' "$work/second"; then
 fi
 grep -q 'warning: new.example' "$work/warnings"
 
-cat > "$work/bin/hostname" <<'EOF'
-#!/bin/sh
-printf '%s\n' '---StackWatch_Lab.example--'
-EOF
-cat > "$work/bin/loginctl" <<'EOF'
-#!/bin/sh
-printf 'yes\n'
-EOF
-chmod +x "$work/bin/hostname" "$work/bin/loginctl"
-HOME=$work/member
-export HOME
-sh -s -- --join test-code --root "$work/shared folder" --relay-name new.example --yes --binary "$work/source-binary" < "$work/install.sh" > "$work/member-output"
-grep -Fxq 'SYNCEM_NAME=stackwatch-lab-example' "$work/member-env"
-grep -Fxq "SYNCEM_ROOT=$work/shared folder" "$work/member-env"
-grep -Fxq 'SYNCEM_RELAY_NAME=new.example' "$work/member-env"
-grep -Fq 'Relay claim skipped: point DNS for new.example to relay.example' "$work/member-output"
+HOME=$work/handoff
+sh "$work/install.sh" --user --role host --admin admin --admin-password-file "$work/password" --plain --non-interactive --yes --binary "$work/source-binary" > "$work/handoff-output" 2>&1
+for arg in setup --service user --role host --admin admin --admin-password-file "$work/password" --plain --non-interactive --yes; do
+  [ "$arg" = setup ] || grep -Fxq -- "$arg" "$work/setup-args"
+done
 
-HOME=$work/interactive-member
-printf 'My-Node\n%s\n' "$work/prompted folder" > "$work/tty-in"
-sed -e "s|</dev/tty|<\"$work/tty-in\"|g" -e "s|>/dev/tty|>\"$work/tty-out\"|g" "$work/install.sh" |
-  sh -s -- --join test-code --binary "$work/source-binary" > "$work/member-output"
-grep -Fq 'Machine name [stackwatch-lab-example]:' "$work/tty-out"
-grep -Fq "Shared folder [$HOME/syncem]:" "$work/tty-out"
-grep -Fxq 'SYNCEM_NAME=My-Node' "$work/member-env"
-grep -Fxq "SYNCEM_ROOT=$work/prompted folder" "$work/member-env"
+HOME=$work/member
+sh -s -- --join test-code --root "$work/shared folder" --port 8460 --name custom-node --relay-name new.example --yes --binary "$work/source-binary" < "$work/install.sh" > "$work/member-output"
+printf '%s\n' --join test-code --root "$work/shared folder" --port 8460 --name custom-node --relay-name new.example --yes --role join --service user > "$work/expected"
+cmp "$work/expected" "$work/setup-args"
 
 HOME=$work/stdin-member
 installer=$(cat "$work/install.sh")
 printf '%s\n' 'sj1.stdin-test' | sh -c "$installer" sh --user --join-stdin --yes --binary "$work/source-binary" > "$work/stdin-output"
-grep -Fxq 'SYNCEM_JOIN=sj1.stdin-test' "$work/member-env"
-if grep -q 'SYNCEM_JOIN=' "$HOME/.config/syncem/server.env"; then
-  echo 'installer kept the one-use code after joining' >&2
+grep -Fxq 'sj1.stdin-test' "$work/copied-code"
+grep -Fxq -- '--service' "$work/setup-args"
+if grep -Fq 'sj1.stdin-test' "$work/setup-args"; then
+  echo 'installer passed the join code as an argument' >&2
   exit 1
 fi
 
@@ -120,7 +106,7 @@ esac
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 asset=syncem_${os}_${arch}.tar.gz
 mkdir -p "$work/release" "$work/payload/systemd"
-printf '#!/bin/sh\necho syncem v9.8.7\n' > "$work/payload/syncem"
+cp "$work/source-binary" "$work/payload/syncem"
 printf '[Service]\n# unit from v9.8.7\n' > "$work/payload/systemd/syncem-user.service"
 tar -czf "$work/release/$asset" -C "$work/payload" .
 digest=$(sha256sum "$work/release/$asset")
@@ -144,7 +130,8 @@ grep -Fq '(syncem v9.8.7)' "$work/download-output"
 [ "$(grep -c '/releases/latest$' "$work/requests")" -eq 1 ]
 HOME="$work/service\"home"
 sh -s -- --user < "$work/install.sh" > "$work/service-output"
-grep -Fxq '# unit from v9.8.7' "$HOME/.config/systemd/user/syncem.service"
+printf '%s\n' --service user > "$work/expected"
+cmp "$work/expected" "$work/setup-args"
 
 mkdir "$work/posix-path"
 for tool in sh id uname tr curl cp mktemp minisign sha256sum wc mkdir tar gzip install awk mv rm grep; do
@@ -201,15 +188,12 @@ check_owner() {
     '. == {binary_path: $binary, scope: $scope, units: $units, version: $version}' "$1" > /dev/null
 }
 check_owner "$work/etc/syncem/install.json" "$work/bin/syncem" system '["syncem-relay.service"]' v1.2.3
-check_owner "$work/member/.config/syncem/install.json" "$work/member/.local/bin/syncem" user '["syncem.service"]' v1.2.3
-check_owner "$work/service\"home/.config/syncem/install.json" "$work/service\"home/.local/bin/syncem" user '["syncem.service"]' v9.8.7
+check_owner "$work/member/.config/syncem/install.json" "$work/member/.local/bin/syncem" user '[]' v1.2.3
+check_owner "$work/service\"home/.config/syncem/install.json" "$work/service\"home/.local/bin/syncem" user '[]' v9.8.7
 check_owner "$work/download/.config/syncem/install.json" "$work/download/.local/bin/syncem" user '[]' v9.8.7
 [ "$(stat -c %a "$work/etc/syncem/install.json")" = 600 ]
 
-printf '#!/bin/sh\nexit 0\n' > "$work/bin/chown"
-chmod +x "$work/bin/chown"
-printf 'SYNCEM_ROOT=%s\nSYNCEM_ADDR=:8460\n' "$work/system-share" > "$work/etc/syncem/syncem.env"
-cp "$work/etc/syncem/syncem.env" "$work/old-env"
 sh "$work/install.sh" --system --binary "$work/source-binary" > "$work/system-output"
-cmp "$work/old-env" "$work/etc/syncem/syncem.env"
-check_owner "$work/etc/syncem/install.json" "$work/bin/syncem" system '["syncem.service","syncem-relay.service"]' v1.2.3
+printf '%s\n' --service system > "$work/expected"
+cmp "$work/expected" "$work/setup-args"
+check_owner "$work/etc/syncem/install.json" "$work/bin/syncem" system '["syncem-relay.service"]' v1.2.3

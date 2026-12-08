@@ -1,0 +1,195 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/internal/client"
+	"github.com/Thanhbinh1905/syncem/internal/cluster"
+	"github.com/Thanhbinh1905/syncem/internal/control"
+)
+
+func TestSetupCLI(t *testing.T) {
+	var output bytes.Buffer
+	called := false
+	r := Runner{
+		Input: strings.NewReader("3\nhttps://control.example/__syncem/connect\n"), Output: &output, Terminal: true,
+		Login: func(_ context.Context, login Login) error {
+			called = true
+			if login.Server != "https://control.example/__syncem/connect" || login.User != "" || !login.Plain {
+				t.Fatalf("unexpected login: %+v", login)
+			}
+			return nil
+		},
+	}
+	if err := r.Run(t.Context(), []string{"--plain"}); err != nil {
+		t.Fatal(err)
+	}
+	if !called || !strings.Contains(output.String(), "What is this machine for?") || strings.Contains(output.String(), "\x1b") {
+		t.Fatalf("login called=%v; output=%q", called, &output)
+	}
+}
+
+func TestSetupHost(t *testing.T) {
+	var output bytes.Buffer
+	home := t.TempDir()
+	node := apptest.Start(t, apptest.Options{NoAdmin: true})
+	writeTestEnv(t, home, "SYNCEM_STATE_DIR="+node.StateDir+"\nSYNCEM_ADDR="+strings.TrimPrefix(node.URL, "http://")+"\n")
+	password := filepath.Join(home, "password")
+	if err := os.WriteFile(password, []byte("test-password\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	started, loggedIn := 0, 0
+	r := Runner{
+		Home: home, Input: strings.NewReader("1\n1\n\nadmin\ny\n"), Output: &output, Terminal: true,
+		start: func(_ context.Context, s service) error {
+			started++
+			if !node.App.Control.NeedsSetup() || s.root() != filepath.Join(home, "syncem") || !strings.Contains(output.String(), "Review") {
+				t.Fatalf("service started before review, or with wrong folder: %s", &output)
+			}
+			return nil
+		},
+		Login: func(ctx context.Context, login Login) error {
+			loggedIn++
+			c, err := client.New(login.Server, "", nil)
+			if err != nil {
+				return err
+			}
+			_, err = c.LoginNamed(ctx, login.User, login.Password, "setup test")
+			return err
+		},
+	}
+	if err := r.Run(t.Context(), []string{"--plain", "--admin-password-file", password}); err != nil {
+		t.Fatal(err)
+	}
+	if started != 1 || loggedIn != 1 || !strings.Contains(output.String(), "Signed in the CLI as admin.\nOpen syncem: ") ||
+		!strings.Contains(output.String(), "syncem admin join-code create") || strings.Contains(output.String(), "test-password") {
+		t.Fatalf("unexpected setup outcome: %s", &output)
+	}
+	if err := r.Run(t.Context(), []string{"--role", "host", "--service", "user", "--non-interactive"}); err != nil {
+		t.Fatal(err)
+	}
+	if started != 1 || loggedIn != 1 || !strings.Contains(output.String(), "Already configured (Host)") {
+		t.Fatalf("rerun modified the host: %s", &output)
+	}
+}
+
+func TestSetupJoin(t *testing.T) {
+	var output bytes.Buffer
+	home := t.TempDir()
+	controlNode := apptest.Start(t, apptest.Options{})
+	code := controlNode.JoinCode(t)
+	link := controlNode.URL + control.JoinPath + "#" + code
+	loopback := httptest.NewUnstartedServer(nil)
+	writeTestEnv(t, home, "SYNCEM_ADDR="+loopback.Listener.Addr().String()+"\n")
+	started := 0
+	r := Runner{
+		Home: home, Hostname: "laptop", Input: strings.NewReader("2\n1\nMy-Node\n\ny\n"), Output: &output, Terminal: true,
+		start: func(_ context.Context, s service) error {
+			started++
+			if s.env.get("SYNCEM_JOIN") != code || s.env.get("SYNCEM_NAME") != "My-Node" || !strings.Contains(output.String(), controlNode.URL) {
+				t.Fatalf("unexpected join plan: %s", &output)
+			}
+			if err := control.WriteFileAtomic(s.env.path, []byte(strings.Join(s.env.lines, "\n")+"\n")); err != nil {
+				return err
+			}
+			member := apptest.Start(t, apptest.Options{Join: code, Name: "My-Node"})
+			id, err := cluster.LoadIdentity(filepath.Join(member.StateDir, "node.json"))
+			if err != nil {
+				return err
+			}
+			if err := cluster.SaveIdentity(filepath.Join(s.stateDir, "node.json"), id); err != nil {
+				return err
+			}
+			if err := cluster.SaveSettings(filepath.Join(s.stateDir, "access.json"), cluster.Settings{RelayNote: "Point A or CNAME for new.example to relay.example"}); err != nil {
+				return err
+			}
+			loopback.Config.Handler = http.HandlerFunc(member.App.Router.ServeHTTP)
+			loopback.Start()
+			t.Cleanup(loopback.Close)
+			return nil
+		},
+	}
+	joinFile := filepath.Join(home, "join-link")
+	if err := os.WriteFile(joinFile, []byte(link+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(t.Context(), []string{"--plain", "--join-file", joinFile}); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Membership: joined cluster", "Reachability:", "new.example to relay.example"} {
+		if !strings.Contains(output.String(), line) {
+			t.Fatalf("missing %q in %s", line, &output)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".config", "syncem", "server.env"))
+	if err != nil || strings.Contains(string(b), "SYNCEM_JOIN=") || strings.Contains(output.String(), code) {
+		t.Fatal("join code leaked or was not cleared", err)
+	}
+	if err := r.Run(t.Context(), []string{"--role", "join", "--service", "user", "--join", "invalid", "--non-interactive"}); err != nil {
+		t.Fatal(err)
+	}
+	if started != 1 || !strings.Contains(output.String(), "Already configured (Join)") {
+		t.Fatalf("rerun attempted to join: %s", &output)
+	}
+}
+
+func writeTestEnv(t *testing.T, home, contents string) {
+	t.Helper()
+	if err := control.WriteFileAtomic(filepath.Join(home, ".config", "syncem", "server.env"), []byte(contents)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSetupNoPromptWithTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ci   bool
+		args []string
+	}{
+		{"CI", true, []string{"--yes"}},
+		{"flag", false, []string{"--non-interactive"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			input := strings.NewReader("1\n")
+			r := Runner{Input: input, Output: &output, Terminal: true, CI: tc.ci}
+			err := r.Run(t.Context(), tc.args)
+			if err == nil || !strings.Contains(err.Error(), "--role") || input.Len() != 2 || output.Len() != 0 {
+				t.Fatalf("setup touched the terminal: err=%v output=%q", err, &output)
+			}
+		})
+	}
+}
+
+func TestSetupNonInteractive(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		missing string
+	}{
+		{[]string{"--yes"}, "--role"},
+		{[]string{"--role", "cli"}, "--server"},
+		{[]string{"--role", "cli", "--skip-login"}, ""},
+		{[]string{"--role", "host", "--yes"}, "--service"},
+		{[]string{"--role", "host", "--service", "user", "--yes"}, "--admin"},
+		{[]string{"--role", "host", "--service", "user", "--admin", "named", "--yes"}, "--admin-password-file"},
+		{[]string{"--role", "join", "--service", "user", "--yes"}, "--join"},
+	} {
+		var output bytes.Buffer
+		r := Runner{Output: &output, Home: t.TempDir()}
+		err := r.Run(t.Context(), tc.args)
+		if tc.missing == "" && err != nil || tc.missing != "" && (err == nil || !strings.Contains(err.Error(), tc.missing)) {
+			t.Errorf("%v: got %v, want missing flag %q", tc.args, err, tc.missing)
+		}
+		if strings.Contains(output.String(), "What is this machine for?") {
+			t.Fatalf("unexpected prompt: %s", &output)
+		}
+	}
+}

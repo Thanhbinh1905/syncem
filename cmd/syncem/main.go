@@ -46,10 +46,13 @@ func main() {
 		}
 		return
 	}
-	if len(args) > 0 && (args[0] == "serve" || args[0] == "relay") {
+	if len(args) > 0 && (args[0] == "serve" || args[0] == "relay" || args[0] == "setup") {
 		run := serve
-		if args[0] == "relay" {
+		switch args[0] {
+		case "relay":
 			run = relayMain
+		case "setup":
+			run = runSetup
 		}
 		if err := run(ctx, args[1:]); err != nil {
 			fmt.Fprintf(os.Stderr, "syncem %s: %v\n", args[0], err)
@@ -61,11 +64,19 @@ func main() {
 }
 
 func runCLI(ctx context.Context, args []string) int {
-	path := config.ClientPath(os.Getenv)
-	cfg, err := config.LoadClient(path, os.Getenv)
+	app, err := newCLI()
 	if err != nil {
 		fmt.Println("error:", err)
 		return cli.ExitError
+	}
+	return app.Run(ctx, args)
+}
+
+func newCLI() (*cli.App, error) {
+	path := config.ClientPath(os.Getenv)
+	cfg, err := config.LoadClient(path, os.Getenv)
+	if err != nil {
+		return nil, err
 	}
 	app := &cli.App{
 		Version:    buildVersion(),
@@ -88,7 +99,7 @@ func runCLI(ctx context.Context, args []string) int {
 			return string(b), err
 		}
 	}
-	return app.Run(ctx, args)
+	return app, nil
 }
 
 func serve(ctx context.Context, args []string) error {

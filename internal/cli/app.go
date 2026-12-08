@@ -34,6 +34,7 @@ type App struct {
 	Stdout     io.Writer
 	Stderr     io.Writer
 	Terminal   bool
+	NoPrompt   bool
 	// ReadPassword prompts without echo; nil when stdin is not a terminal.
 	ReadPassword func(prompt string) (string, error)
 	// Node is the machine named with --node; remote paths may also start with "name:".
@@ -123,6 +124,7 @@ func (a *App) usage(w io.Writer) {
 	fmt.Fprintln(w, "syncem: your files on your own machines, reachable from every device")
 	rows := [][]string{
 		{"serve [flags]", "run the server (see `syncem serve --help`)"},
+		{"setup [flags]", "set up a host, join a cluster, or connect the CLI"},
 		{"relay [flags]", "run a relay on a VPS for machines that cannot open a port"},
 		{"update [--check | --rollback] [--yes]", "update this machine's installer-managed binary"},
 	}

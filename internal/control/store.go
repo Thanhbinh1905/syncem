@@ -87,6 +87,23 @@ type joinRec struct {
 	Expires int64  `json:"expires"`
 }
 
+// HasAccounts checks an existing control without opening it for writes.
+func HasAccounts(path string) (bool, error) {
+	st, err := load(path)
+	return st != nil && len(st.Users) != 0, err
+}
+
+func StoredClusterID(path string) (string, error) {
+	st, err := load(path)
+	if err != nil {
+		return "", err
+	}
+	if st == nil {
+		return "", os.ErrNotExist
+	}
+	return st.ClusterID, nil
+}
+
 func load(path string) (*state, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
