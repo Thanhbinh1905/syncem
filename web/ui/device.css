@@ -1,0 +1,21 @@
+@layer syncem {
+.device { max-width: 620px; margin-inline: auto; padding-bottom: 32px; }
+body[data-page="device"] .topbar { justify-content: space-between; }
+.device h1 { margin: 0 0 8px; font-size: clamp(1.7rem, 6vw, 2.5rem); line-height: 1.15; }
+.device #account { color: var(--text-2); overflow-wrap: anywhere; }
+.device form { display: grid; gap: 18px; margin-block: 16px; }
+.device [hidden] { display: none; }
+.device-details { display: grid; gap: 10px; margin: 0; }
+.device-details div { display: grid; grid-template-columns: minmax(12rem, 1fr) 2fr; align-items: baseline; gap: 10px; }
+.device-details dt { color: var(--text-2); }
+.device-details dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.device-details code { font: 600 1.25rem var(--font-mono); user-select: all; }
+.device-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.device #lookup .primary { justify-self: start; }
+.device-scope { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r2); }
+.device-scope button { align-self: end; justify-self: start; }
+@media (max-width: 440px) {
+  .device-scope { grid-template-columns: 1fr; }
+  .device-details div { grid-template-columns: 1fr; gap: 2px; }
+}
+}

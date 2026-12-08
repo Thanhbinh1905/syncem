@@ -34,12 +34,20 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - A session is a login: a browser, the CLI, an agent token or a drive mount. Users see and end their own sessions; admins see and end anyone's.
 - A token is `v2.<payload>.<signature>`. The payload holds the cluster ID, session ID, user ID, kind and expiry. The control signs with Ed25519; every node verifies with the control's public key.
 - A token is valid only while its session is active, so ending a session revokes the token everywhere.
-- Browser sessions last 12 hours, or 30 days with "remember me". API tokens for the CLI, agents, and drive mounts have names and do not expire on their own.
+- Browser sessions last 12 hours, or 30 days with "remember me". New CLI, agent, and drive tokens expire after 90 days by default. The Account form offers 7, 30, or 90 days, 1 year, or no expiry. Existing tokens keep their original expiry.
 - An unscoped token has the account's full permissions. A scoped token gets the union of its scopes, limited by the account's grants. Each scope names one node and one folder, with read or read and write access. A scoped token cannot manage the account or create public links.
 - `POST /api/me/tokens` accepts `scopes`, a list of objects with `node_id`, `path`, and `access` (`read` or `write`). Use `/` for the whole drive. A folder need not exist: a CLI upload inside it can create it if the token and account can both write there. A read-only token has to wait for someone else to create the folder.
 - The control and members read old `scope` records as one-item lists. Older nodes deny folder access for new tokens with multiple scopes. Removing a node revokes tokens that reference it.
-- The connection address sets `SYNCEM_SERVER` or the WebDAV address, not the token's permissions. The token works on any device that can reach the cluster. Create separate tokens to revoke each agent or device independently. Run `syncem` to see the token's scopes, `syncem nodes` to find machine names, and `syncem ls laptop:/Drop` to list a folder on a specific machine.
-- Logging out on a member node asks the control to end that session.
+- Agent token creation returns `server`, the control's preferred public HTTPS address if advertised, otherwise a private HTTPS address or the current origin. The result uses that address for `SYNCEM_SERVER`. The address does not change the token's permissions. Create separate tokens to revoke each agent or device independently.
+- Logging out on a member node asks the control to end that session. `syncem logout` revokes the saved token before removing it from the local config. If revocation fails, the CLI keeps the saved login so you can retry.
+
+### Device authorization
+
+- Account has a non-secret Connect link ending in `/__syncem/connect`. Pass that link or the control URL to `syncem login`. If you supply a member URL, the CLI finds the control and asks you to confirm its address before starting. `--with-token` imports an existing token from stdin. `--password-stdin` still exchanges a password for a token.
+- The control implements the [OAuth 2.0 device authorization grant](https://www.rfc-editor.org/rfc/rfc8628.html) for the `syncem` public client. `POST /api/device/start` returns a user code, a secret device code, and the verification URL. Requests expire after 10 minutes and do not survive a control restart. Start, poll, and user-code lookups have per-IP and control-wide rate limits.
+- Sign in to `/device` with a browser session. Compare the user code with your own terminal before approving. The client label is unverified. Folder access starts with no selection and defaults to read only. Full account access requires a separate choice and the current password. Full-account device tokens last 30 days.
+- The CLI sends the device code only in the form body of `POST /api/device/poll`. The control stores its hash and does not log the code. Poll every 5 seconds and add 5 seconds to the interval on `slow_down`. An approved code can issue one token.
+- The CLI saves the token, its Unix expiry, its cluster ID, and the control addresses from `/api/nodes` in `config.json`. If the saved address does not answer, the CLI checks the other control addresses. When using a saved token, the CLI probes a `SYNCEM_SERVER` override without credentials and uses it only if it reports the same cluster ID. Use only server addresses you trust.
 
 ## Nodes and the policy feed
 
@@ -85,7 +93,7 @@ A node can be reached through these paths, configured on its Access page:
 | --- | --- | --- |
 | Setup | first visit | create the admin, or join an existing cluster |
 | Files | everyone | browse, upload, move, delete, create public links; a node switcher and the path badge |
-| Account | everyone | change password, sessions, agent tokens, drive mount address, theme |
+| Account | everyone | change password, sessions, Connect link, agent tokens, drive mount address, theme |
 | Links | everyone | this node's public links: your own, or everyone's for an admin; revoke |
 | Users | admin | invite, edit grants and quotas, reset passwords, lock, delete, sessions |
 | Machines | admin | nodes with status, join codes, remove a node |

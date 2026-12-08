@@ -171,11 +171,7 @@
 }
 
 .token-section, [data-scope-editor] { border: 0; margin: 0; padding: 0; min-width: 0; }
-.token-section + .token-section { margin-top: 14px; }
 .token-section legend { font: 600 21px var(--font-pixel, var(--font-hand)); padding: 0; margin-bottom: 4px; }
-.token-connection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 14px; }
-.token-connection .f { margin-bottom: 6px; }
-.token-connection select { text-overflow: ellipsis; }
 .token-scope {
   display: grid; align-items: start; gap: 0 10px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) 42px;
@@ -191,8 +187,6 @@
 [data-add-scope] { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
 [data-add-scope] svg { width: 18px; height: 18px; }
 @media (max-width: 540px) {
-  .token-connection { grid-template-columns: minmax(0, 1fr); }
-  .token-connection [name=addr] { font-size: 0.9em; }
   .token-scope { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 42px; }
   .token-folder { grid-row: 2; grid-column: 1 / -1; }
 }

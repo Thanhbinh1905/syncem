@@ -60,10 +60,16 @@ func New(server, token string, hc *http.Client) (*Client, error) {
 		server = "http://" + server
 	}
 	u, err := url.Parse(strings.TrimRight(server, "/"))
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("bad server URL %q", server)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("give a server URL with only a host and optional port")
 	}
-	return &Client{base: u, token: token, hc: hc}, nil
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	noFollow := *hc
+	noFollow.CheckRedirect = noRedirect
+	return &Client{base: u, token: token, hc: &noFollow}, nil
 }
 
 // Server is the normalized server URL.
@@ -120,9 +126,6 @@ func (c *Client) LoginNamed(ctx context.Context, user, password, name string) (s
 // RevokeToken ends this client's bearer session, if still valid.
 func (c *Client) RevokeToken(ctx context.Context) error {
 	res, err := c.send(ctx, http.MethodDelete, c.Server()+"/api/token", nil, 0, http.Header{"X-Syncem": {"1"}})
-	if errors.Is(err, ErrUnauthorized) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -177,25 +180,35 @@ type Scope struct {
 	Access string `json:"access"`
 }
 
-// Whoami returns the user and any folder scopes of the current token.
-func (c *Client) Whoami(ctx context.Context) (string, []Scope, error) {
+type Account struct {
+	Name    string  `json:"name"`
+	Scopes  []Scope `json:"scopes"`
+	Expires int64   `json:"expires"`
+}
+
+func (c *Client) Account(ctx context.Context) (Account, error) {
 	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/me", nil, 0, nil)
 	if err != nil {
-		return "", nil, err
+		return Account{}, err
 	}
 	defer res.Body.Close()
 	var body struct {
-		Name   string  `json:"name"`
-		Scopes []Scope `json:"scopes"`
-		Scope  *Scope  `json:"scope"`
+		Account
+		Scope *Scope `json:"scope"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		return "", nil, fmt.Errorf("decode account: %w", err)
+		return Account{}, fmt.Errorf("decode account: %w", err)
 	}
 	if len(body.Scopes) == 0 && body.Scope != nil {
 		body.Scopes = []Scope{*body.Scope}
 	}
-	return body.Name, body.Scopes, nil
+	return body.Account, nil
+}
+
+// Whoami returns the user and any folder scopes of the current token.
+func (c *Client) Whoami(ctx context.Context) (string, []Scope, error) {
+	a, err := c.Account(ctx)
+	return a.Name, a.Scopes, err
 }
 
 // Addr is one way to reach a node.
@@ -216,18 +229,42 @@ type Node struct {
 
 // Nodes lists the machines the user may see, as the server knows them.
 func (c *Client) Nodes(ctx context.Context) ([]Node, error) {
+	result, err := c.directory(ctx)
+	return result.Nodes, err
+}
+
+type directory struct {
+	Nodes       []Node   `json:"nodes"`
+	ControlURLs []string `json:"control_urls"`
+}
+
+func (c *Client) directory(ctx context.Context) (directory, error) {
 	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/nodes", nil, 0, nil)
 	if err != nil {
-		return nil, err
+		return directory{}, err
 	}
 	defer res.Body.Close()
-	var body struct {
-		Nodes []Node `json:"nodes"`
-	}
+	var body directory
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		return nil, fmt.Errorf("decode nodes: %w", err)
+		return directory{}, fmt.Errorf("decode nodes: %w", err)
 	}
-	return body.Nodes, nil
+	return body, nil
+}
+
+func (c *Client) Controls(ctx context.Context) ([]string, error) {
+	result, err := c.directory(ctx)
+	if err != nil || len(result.ControlURLs) != 0 {
+		return result.ControlURLs, err
+	}
+	for _, n := range result.Nodes {
+		if n.Control {
+			for _, a := range n.Addrs {
+				result.ControlURLs = append(result.ControlURLs, a.URL)
+			}
+			break
+		}
+	}
+	return result.ControlURLs, nil
 }
 
 // ErrNoNode means no machine has that name.

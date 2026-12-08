@@ -34,6 +34,7 @@ type Pages struct {
 	index   []byte
 	manage  []byte
 	handoff []byte
+	device  []byte
 	auth    *template.Template
 	share   *template.Template
 
@@ -73,6 +74,9 @@ func NewPages(themes *theme.Registry) (*Pages, error) {
 	if p.handoff, err = page("handoff.html"); err != nil {
 		return nil, err
 	}
+	if p.device, err = page("device.html"); err != nil {
+		return nil, err
+	}
 	funcs := template.FuncMap{
 		"asset": func(name string) string { return prefix + name },
 		"json": func(v any) (string, error) {
@@ -104,6 +108,10 @@ func (p *Pages) Index(w http.ResponseWriter, r *http.Request, status int, data a
 // Manage writes the account and administration page.
 func (p *Pages) Manage(w http.ResponseWriter, r *http.Request, status int, data any) error {
 	return p.writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
+}
+
+func (p *Pages) Device(w http.ResponseWriter, r *http.Request, data any) error {
+	return p.writeData(w, r, http.StatusOK, p.device, "__DEVICE_DATA__", data)
 }
 
 // Handoff writes the page that receives a login from another node.

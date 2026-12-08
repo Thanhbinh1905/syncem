@@ -137,15 +137,14 @@ func LoadRelay(args []string, getenv func(string) string, stderr io.Writer) (Rel
 
 // Client is the CLI's saved login.
 type Client struct {
-	Server string
-	Token  string
-	User   string
-}
+	Server    string   `json:"server"`
+	Token     string   `json:"token"`
+	User      string   `json:"user,omitempty"`
+	Controls  []string `json:"controls,omitempty"`
+	ClusterID string   `json:"cluster_id,omitempty"`
+	Expires   int64    `json:"expires,omitempty"`
 
-type clientFile struct {
-	Server string `json:"server"`
-	Token  string `json:"token"`
-	User   string `json:"user,omitempty"`
+	ServerOverride string `json:"-"`
 }
 
 // ClientPath is where the CLI keeps its login.
@@ -162,23 +161,30 @@ func ClientPath(getenv func(string) string) string {
 
 // LoadClient reads the saved login; SYNCEM_SERVER and SYNCEM_TOKEN override it.
 func LoadClient(path string, getenv func(string) string) (Client, error) {
-	var f clientFile
+	var c Client
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		return Client{}, err
 	default:
-		if err := json.Unmarshal(b, &f); err != nil {
+		if err := json.Unmarshal(b, &c); err != nil {
 			return Client{}, fmt.Errorf("parse %s: %w", path, err)
 		}
 	}
-	c := Client(f)
-	if v := getenv("SYNCEM_SERVER"); v != "" {
-		c.Server = v
-	}
+	override := strings.TrimRight(getenv("SYNCEM_SERVER"), "/")
 	if v := getenv("SYNCEM_TOKEN"); v != "" {
 		c.Token = v
+		c.Controls, c.ClusterID, c.Expires = nil, "", 0
+		if override != "" {
+			c.Server = override
+		}
+	} else if override != "" {
+		if c.Token == "" {
+			c.Server = override
+		} else {
+			c.ServerOverride = override
+		}
 	}
 	c.Server = strings.TrimRight(c.Server, "/")
 	return c, nil
@@ -189,7 +195,7 @@ func SaveClient(path string, c Client) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(clientFile(c), "", "  ")
+	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}

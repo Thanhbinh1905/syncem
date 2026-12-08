@@ -33,6 +33,7 @@ type App struct {
 	Stdin      io.Reader
 	Stdout     io.Writer
 	Stderr     io.Writer
+	Terminal   bool
 	// ReadPassword prompts without echo; nil when stdin is not a terminal.
 	ReadPassword func(prompt string) (string, error)
 	// Node is the machine named with --node; remote paths may also start with "name:".
@@ -46,8 +47,8 @@ type command struct {
 
 func (a *App) commands() []command {
 	return []command{
-		{"login", "login <server-url> --user <name> [--name <token-name>] [--password-stdin]", "save a token for the server", (*App).login},
-		{"logout", "logout", "forget the saved token", (*App).logout},
+		{"login", "login [<control-url|connect-link>] [--name <label>] [--with-token | --user <name> --password-stdin]", "sign in through a browser or save a token from stdin", (*App).login},
+		{"logout", "logout", "revoke and forget the saved token", (*App).logout},
 		{"ls", "ls [folder] [-q <text>] [--limit N]", "list a folder, newest first, or search names below it", (*App).ls},
 		{"push", "push <file|folder|->... [--to <folder>] [--name <name>] [--overwrite]", "upload; an existing name gets \" (1)\" unless --overwrite", (*App).push},
 		{"pull", "pull <path>... [-o <dir>|-] [--overwrite]", "download files or folders", (*App).pull},
@@ -147,7 +148,7 @@ func (a *App) report(err error, jsonOut bool, usage string) int {
 		}
 	case errors.Is(err, client.ErrUnauthorized), errors.Is(err, errNotLoggedIn):
 		code = ExitAuth
-		hints = append(hints, "Run `syncem login <server-url> --user <name>`, or set SYNCEM_SERVER and SYNCEM_TOKEN")
+		hints = append(hints, "Run `syncem login <control-url>`, or set SYNCEM_SERVER and SYNCEM_TOKEN")
 	case errors.Is(err, client.ErrNotFound):
 		code = ExitNotFound
 		hints = append(hints, "Run `syncem ls` to see what exists")
@@ -170,17 +171,14 @@ func (a *App) report(err error, jsonOut bool, usage string) int {
 
 var errNotLoggedIn = errors.New("not logged in")
 
-func (a *App) client() (*client.Client, error) {
-	if a.Config.Server == "" {
-		return nil, errNotLoggedIn
-	}
-	return client.New(a.Config.Server, a.Config.Token, a.HTTP)
+func (a *App) client(ctx context.Context) (*client.Client, error) {
+	return a.configClient(ctx, a.Config)
 }
 
 // target returns a client for the machine the remote paths name ("laptop:/Drop")
 // or --node names, and strips the machine prefix from the paths in place.
 func (a *App) target(ctx context.Context, paths ...*string) (*client.Client, error) {
-	c, err := a.client()
+	c, err := a.client(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -228,10 +226,14 @@ func (a *App) status(ctx context.Context) homeView {
 	for _, c := range a.commands() {
 		v.Commands = append(v.Commands, c.name)
 	}
-	c, err := a.client()
+	c, err := a.client(ctx)
 	if err != nil {
+		if !errors.Is(err, errNotLoggedIn) {
+			v.Problem = err.Error()
+		}
 		return v
 	}
+	v.Server = c.Server()
 	if v.User, v.Scopes, err = c.Whoami(ctx); err != nil {
 		v.Problem = err.Error()
 		return v

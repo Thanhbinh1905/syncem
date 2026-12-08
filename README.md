@@ -58,7 +58,7 @@ Account → Mount a drive gives a WebDAV address, user name and token for Finder
 ## CLI
 
 ```sh
-syncem login https://pc.tailnet.ts.net --user me
+syncem login https://pc.tailnet.ts.net
 syncem push report.pdf --to inbox
 syncem ls laptop:/Photos
 syncem pull inbox/IMG_0042.HEIC -o ~/Downloads
@@ -69,6 +69,8 @@ syncem share inbox/report.pdf --expires 1d --limit 3
 `syncem login` revokes the token it replaces in the same config file. New tokens are named `CLI · <hostname>` unless you pass `--name`.
 
 A path may start with a machine name (`laptop:/Photos`), or pass `--node laptop`. Without one, the command runs on the machine you logged in to.
+
+Open the sign-in URL printed by `syncem login` and approve the code from your terminal. You can also pass the Connect link from Account. Use `syncem login <url> --with-token` to read an existing token from stdin or `syncem logout` to revoke the saved token.
 
 For AI agents: a JSON interface ([docs/axi.md](docs/axi.md)) and a Claude Code skill (`ln -s "$PWD/skills/syncem" ~/.claude/skills/syncem`). Make the agent its own token on the Account page and pass it as `SYNCEM_SERVER` and `SYNCEM_TOKEN`.
 

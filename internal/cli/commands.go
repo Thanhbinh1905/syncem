@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -11,95 +10,9 @@ import (
 	"time"
 
 	"github.com/Thanhbinh1905/syncem/internal/client"
-	"github.com/Thanhbinh1905/syncem/internal/config"
 )
 
 // Text commands: parse flags, run the operation, print it compactly or as --json.
-
-func (a *App) login(ctx context.Context, args []string, jsonOut bool) error {
-	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	user := fs.String("user", a.Config.User, "")
-	name := fs.String("name", "", "token name")
-	stdin := fs.Bool("password-stdin", false, "")
-	pos, err := parse(fs, args)
-	if err != nil {
-		return err
-	}
-	server := a.Config.Server
-	if len(pos) > 0 {
-		server = pos[0]
-	}
-	if server == "" || len(pos) > 1 {
-		return usageError{"give the server URL, e.g. syncem login https://host.tailnet.ts.net --user me"}
-	}
-	if *user == "" {
-		return usageError{"--user is required"}
-	}
-	var password string
-	switch {
-	case *stdin:
-		line, err := bufio.NewReader(a.Stdin).ReadString('\n')
-		if err != nil && line == "" {
-			return fmt.Errorf("read password from stdin: %w", err)
-		}
-		password = strings.TrimRight(line, "\r\n")
-	case a.ReadPassword != nil:
-		if password, err = a.ReadPassword("password for " + *user + ": "); err != nil {
-			return err
-		}
-	default:
-		return usageError{"no terminal to ask for the password: pipe it with --password-stdin"}
-	}
-	c, err := client.New(server, "", a.HTTP)
-	if err != nil {
-		return err
-	}
-	previous, err := config.LoadClient(a.ConfigPath, func(string) string { return "" })
-	if err != nil {
-		return err
-	}
-	token, err := c.LoginNamed(ctx, *user, password, *name)
-	if err != nil {
-		return err
-	}
-	a.Config = config.Client{Server: c.Server(), Token: token, User: *user}
-	if err := config.SaveClient(a.ConfigPath, a.Config); err != nil {
-		return fmt.Errorf("save login: %w", err)
-	}
-	if previous.Token != "" && previous.Token != token {
-		old, err := client.New(previous.Server, previous.Token, a.HTTP)
-		if err == nil {
-			revokeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err = old.RevokeToken(revokeCtx)
-			cancel()
-		}
-		if err != nil {
-			fmt.Fprintf(a.Stderr, "warning: could not revoke the previous token: %v\n", err)
-		}
-	}
-	if jsonOut {
-		writeJSON(a.Stdout, map[string]string{"server": c.Server(), "user": *user, "config": a.ConfigPath})
-		return nil
-	}
-	p := printer{a.Stdout}
-	p.kv("logged_in", *user+" @ "+c.Server())
-	p.kv("config", a.ConfigPath)
-	p.help("Run `syncem push <file>` to send a file", "Run `syncem ls` to list the shared folder")
-	return nil
-}
-
-func (a *App) logout(_ context.Context, _ []string, jsonOut bool) error {
-	a.Config.Token = ""
-	if err := config.SaveClient(a.ConfigPath, a.Config); err != nil {
-		return err
-	}
-	if jsonOut {
-		writeJSON(a.Stdout, map[string]bool{"logged_out": true})
-		return nil
-	}
-	printer{a.Stdout}.kv("logged_out", a.Config.Server)
-	return nil
-}
 
 func (a *App) ls(ctx context.Context, args []string, jsonOut bool) error {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
@@ -416,7 +329,7 @@ func (a *App) nodes(ctx context.Context, args []string, jsonOut bool) error {
 	if _, err := parse(flag.NewFlagSet("nodes", flag.ContinueOnError), args); err != nil {
 		return err
 	}
-	c, err := a.client()
+	c, err := a.client(ctx)
 	if err != nil {
 		return err
 	}

@@ -6,9 +6,33 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
 )
+
+func TestTokenLifetime(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{Domain: "shared.example.com"})
+	owner := token(t, n.URL, apptest.Admin, apptest.Password)
+	for _, entry := range []struct {
+		json string
+		days int
+	}{
+		{`{}`, 90}, {`{"expiry":"7d"}`, 7}, {`{"expiry":"30d"}`, 30}, {`{"expiry":"90d"}`, 90}, {`{"expiry":"1y"}`, 365}, {`{"expiry":"never"}`, 0},
+	} {
+		res, body := send(t, nil, req{method: "POST", url: n.URL + "/api/me/tokens", hdr: api, body: entry.json, bearer: owner})
+		var issued struct {
+			Token, Server string
+			Expires       int64
+		}
+		if err := json.Unmarshal([]byte(body), &issued); res.StatusCode != http.StatusOK || err != nil || issued.Token == "" || issued.Server != "https://shared.example.com" {
+			t.Fatalf("create token: HTTP %d, server %q, decode %v", res.StatusCode, issued.Server, err)
+		}
+		if entry.days == 0 && issued.Expires != 0 || entry.days != 0 && time.Until(time.Unix(issued.Expires, 0)).Round(time.Minute) != time.Duration(entry.days)*24*time.Hour {
+			t.Fatalf("expiry for %s: %d", entry.json, issued.Expires)
+		}
+	}
+}
 
 func TestTokenRejectsInvalidScopePaths(t *testing.T) {
 	n := apptest.Start(t, apptest.Options{})
