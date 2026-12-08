@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	g := func(fn http.HandlerFunc) http.Handler { return guard(fn) }
 	mux.HandleFunc("GET /__syncem/ping", h.ping)
 	mux.HandleFunc("OPTIONS /__syncem/ping", h.ping)
+	mux.HandleFunc("GET "+control.JoinPath, h.joinPage)
 	mux.HandleFunc("POST /api/device/start", h.deviceStart)
 	mux.HandleFunc("POST /api/device/poll", h.devicePoll)
 	mux.Handle("POST /api/device/review", g(h.deviceReview))
@@ -653,17 +655,42 @@ func (h *Handler) joinCode(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, err
 	}
 	var urls []string
-	for _, u := range req.URLs {
-		u = strings.TrimRight(strings.TrimSpace(u), "/")
-		if (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && !slices.Contains(urls, u) {
-			urls = append(urls, u)
+	for _, raw := range req.URLs {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+			u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return nil, fail(http.StatusBadRequest, "errors.joinAddress")
+		}
+		origin := u.Scheme + "://" + u.Host
+		if !slices.Contains(urls, origin) {
+			urls = append(urls, origin)
 		}
 	}
 	code, exp, err := h.ctrl().CreateJoinCode(urls)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"code": code, "expires": exp}, nil
+	base := urls[0]
+	for _, u := range urls {
+		if strings.HasPrefix(u, "https://") {
+			base = u
+			break
+		}
+	}
+	return map[string]any{"code": code, "expires": exp, "url": base + control.JoinPath + "#" + code,
+		"install_command": strings.ReplaceAll(joinInstall, "{code}", code)}, nil
+}
+
+const joinInstall = `installer=$(curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh) && printf '%s\n' '{code}' | sh -c "$installer" sh --user --join-stdin`
+
+func (h *Handler) joinPage(w http.ResponseWriter, r *http.Request) {
+	if h.ctrl() == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.pages.Join(w, r, joinInstall); err != nil {
+		h.log.Error("join page", "err", err)
+	}
 }
 
 func relayHostname(s string) string {

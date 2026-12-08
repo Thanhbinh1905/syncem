@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
 
 	"github.com/Thanhbinh1905/syncem/internal/client"
@@ -24,21 +25,26 @@ const (
 )
 
 type axiRequest struct {
-	Version   int      `json:"version"`
-	Op        string   `json:"op"`
-	Path      string   `json:"path"`
-	Paths     []string `json:"paths"`
-	Q         string   `json:"q"`
-	Limit     *int     `json:"limit"`
-	Files     []string `json:"files"`
-	To        string   `json:"to"`
-	Text      *string  `json:"text"`
-	Base64    []byte   `json:"base64"`
-	IfExists  string   `json:"if_exists"`
-	From      string   `json:"from"`
-	Overwrite bool     `json:"overwrite"`
-	Inline    bool     `json:"inline"`
-	Node      string   `json:"node"`
+	Version   int            `json:"version"`
+	Op        string         `json:"op"`
+	Path      string         `json:"path"`
+	Paths     []string       `json:"paths"`
+	Q         string         `json:"q"`
+	Limit     *int           `json:"limit"`
+	Files     []string       `json:"files"`
+	To        string         `json:"to"`
+	Text      *string        `json:"text"`
+	Base64    []byte         `json:"base64"`
+	IfExists  string         `json:"if_exists"`
+	From      string         `json:"from"`
+	Overwrite bool           `json:"overwrite"`
+	Inline    bool           `json:"inline"`
+	Node      string         `json:"node"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Scopes    []client.Scope `json:"scopes"`
+	Expires   string         `json:"expires"`
+	URLs      []string       `json:"urls"`
 }
 
 type axiOp struct {
@@ -59,6 +65,14 @@ var axiOps = []axiOp{
 	{"mv", true, []string{"from", "to", "overwrite"}, "rename or move; a `to` ending in / moves into that folder"},
 	{"url", false, []string{"path"}, "browser link for a path"},
 	{"nodes", false, []string{}, "machines you can reach, with the fastest address of each"},
+	{"token_list", false, []string{}, "list your API and WebDAV token sessions without their secrets"},
+	{"token_create", true, []string{"name", "scopes", "expires"}, "issue a scoped token; scopes must not be empty; expires: 7d, 30d, 90d (default), 1y or never"},
+	{"token_revoke", true, []string{"id"}, "end one of your token sessions by ID"},
+	{"admin_user_list", false, []string{}, "list users and their grants on the control"},
+	{"admin_node_list", false, []string{}, "list devices with admin details on the control"},
+	{"join_code_create", true, []string{"urls"}, "create a one-use join code, join link and install command; urls overrides the control addresses"},
+	{"access_show", false, []string{"node"}, "show device access settings and status without the relay secret"},
+	{"access_check", false, []string{"node"}, "probe its advertised addresses from the target machine"},
 }
 
 func (a *App) axi(ctx context.Context, stdin io.Reader) int {
@@ -81,6 +95,13 @@ func (a *App) axiRun(ctx context.Context, req axiRequest) (any, error) {
 		return map[string]any{"protocol": map[string]int{"min": axiVersion, "max": axiVersion}, "ops": axiOps}, nil
 	case "status":
 		return a.status(ctx), nil
+	case "token_list", "token_create", "token_revoke", "admin_user_list", "admin_node_list", "join_code_create", "access_show", "access_check":
+		out, err := a.axiManagement(ctx, req)
+		var status *client.StatusError
+		if errors.As(err, &status) && status.Code == http.StatusBadRequest {
+			return nil, usageError{status.Error()}
+		}
+		return out, err
 	}
 	known := false
 	for _, o := range axiOps {
@@ -183,8 +204,12 @@ func (a *App) axiRun(ctx context.Context, req axiRequest) (any, error) {
 func (a *App) envelope(req axiRequest, result any, err error) int {
 	env := map[string]any{}
 	if err == nil && result != nil {
-		b, _ := json.Marshal(result)
-		_ = json.Unmarshal(b, &env)
+		if fields, ok := result.(map[string]any); ok {
+			env = fields
+		} else {
+			b, _ := json.Marshal(result)
+			_ = json.Unmarshal(b, &env)
+		}
 	}
 	env["version"] = axiVersion
 	env["op"] = req.Op

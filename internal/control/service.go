@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -911,7 +912,10 @@ type JoinCode struct {
 	ClusterID string   `json:"c"`
 }
 
-const joinPrefix = "sj1."
+const (
+	joinPrefix = "sj1."
+	JoinPath   = "/__syncem/join"
+)
 
 // Encode renders the code as one copyable string.
 func (c JoinCode) Encode() string {
@@ -919,11 +923,16 @@ func (c JoinCode) Encode() string {
 	return joinPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// ParseJoinCode reads a code made by Encode.
+// ParseJoinCode reads a bare code or a join link. Only addresses inside the code are used.
 func ParseJoinCode(s string) (JoinCode, error) {
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, joinPrefix) {
-		return JoinCode{}, ErrBadCode
+		u, err := url.Parse(s)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+			u.Path != JoinPath || u.RawQuery != "" || u.ForceQuery || !strings.HasPrefix(u.Fragment, joinPrefix) {
+			return JoinCode{}, ErrBadCode
+		}
+		s = u.Fragment
 	}
 	b, err := base64.RawURLEncoding.DecodeString(s[len(joinPrefix):])
 	var c JoinCode

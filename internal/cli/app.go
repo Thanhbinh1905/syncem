@@ -60,6 +60,11 @@ func (a *App) commands() []command {
 		{"share", "share <path> [--expires 1h|1d|7d|30d|never] [--limit N] [--password-stdin]", "make a public link anyone can download from, without an account", (*App).share},
 		{"links", "links [--all]", "list your public links on the machine; --all lists everyone's, for admins", (*App).links},
 		{"unshare", "unshare <link-id>", "revoke a public link", (*App).unshare},
+		{"account", "account <command>", "change your password or manage your sessions", (*App).account},
+		{"token", "token <command>", "create, list or revoke API and WebDAV tokens", (*App).tokens},
+		{"admin", "admin <command>", "manage users, invites, sessions and devices", (*App).admin},
+		{"access", "access <command>", "configure or check how a device is reached", (*App).access},
+		{"theme", "theme <command>", "list, choose, install or remove web themes", (*App).themes},
 		{"link-option", "link-option <user> <[machine:]folder> on|off", "admin: allow a user to make public links under one of their folders", (*App).linkOption},
 	}
 }
@@ -103,7 +108,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	}
 	for _, c := range a.commands() {
 		if c.name == name {
-			if len(rest) > 1 && (rest[1] == "-h" || rest[1] == "--help") {
+			if !strings.HasSuffix(c.usage, " <command>") && len(rest) > 1 && (rest[1] == "-h" || rest[1] == "--help") {
 				fmt.Fprintf(a.Stdout, "usage: syncem %s\n%s\n", c.usage, c.summary)
 				return ExitOK
 			}

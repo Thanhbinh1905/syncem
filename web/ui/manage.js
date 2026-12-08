@@ -1390,12 +1390,13 @@ function joinSheet() {
       const res = await call("POST", "/api/admin/join-codes", { urls });
       openSheet(`
         <h3>${i18n("ui.join-code")}</h3>
-        ${copyBox(res.code, i18n("ui.joinCode.label"))}
+        ${copyRow(i18n("join.link"), res.url)}
+        ${copyRow(i18n("ui.joinCode.label"), res.code)}
         <p class="hint">${i18n("ui.one-time-code")}${esc(fmtLeft(res.expires))}.</p>
         <ol class="steps">
           <li>${i18n("ui.install-on-new-device-with-join-code")}</li>
         </ol>
-        ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, i18n("ui.install-command"))}
+        ${copyBox(res.install_command, i18n("ui.install-command"))}
         <ol class="steps" start="2">
           <li>${i18n("ui.if-syncem-is-already-installed-open-its-page-on-the-ne")}</li>
           <li>${i18n("ui.the-new-device-will-appear-here-in-a-few-seconds-then")}</li>

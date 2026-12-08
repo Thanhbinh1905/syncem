@@ -251,6 +251,20 @@ func TestJoinAndPolicyFeed(t *testing.T) {
 	if err != nil || jc.ClusterID != s.ClusterID() || jc.URLs[0] != "https://pc.example" {
 		t.Fatalf("join code = %+v, %v", jc, err)
 	}
+	link, err := ParseJoinCode(" https://another.example" + JoinPath + "#" + code + " ")
+	if err != nil || link.Secret != jc.Secret || len(link.URLs) != 1 || link.URLs[0] != jc.URLs[0] {
+		t.Fatal("join link did not preserve the embedded code and its addresses")
+	}
+	for _, bad := range []string{
+		"https://pc.example" + JoinPath + "?code=" + code,
+		"https://pc.example/login#" + code,
+		"ftp://pc.example" + JoinPath + "#" + code,
+		"https://pc.example" + JoinPath + "#sj1.bad",
+	} {
+		if _, err := ParseJoinCode(bad); !errors.Is(err, ErrBadCode) {
+			t.Fatal("accepted invalid join input")
+		}
+	}
 	if _, err := s.Join("wrong", "laptop", nil, "", JoinRelay{}); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("wrong join secret: %v", err)
 	}
