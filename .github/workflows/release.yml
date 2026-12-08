@@ -44,7 +44,11 @@ jobs:
               --argjson size "$(stat -c %s "dist/$name")" --arg sha256 "${digest%% *}" \
               '{name: $name, os: $os, arch: $arch, size: $size, sha256: $sha256}'
           done > "$assets"
-          jq -s --arg version "$GITHUB_REF_NAME" '{version: $version, assets: .}' "$assets" > dist/manifest.json
+          {
+            printf '{\n"version":"%s",\n"assets":[\n' "$GITHUB_REF_NAME"
+            awk 'NR > 1 { print previous "," } { previous = $0 } END { print previous }' "$assets"
+            printf ']\n}\n'
+          } > dist/manifest.json
           jq -r '.assets[] | "\(.sha256)  \(.name)"' dist/manifest.json > dist/checksums.txt
       - name: Sign release manifest
         env:

@@ -171,6 +171,29 @@ latest_tag() {
   printf '%s\n' "$resolved"
 }
 
+# The release workflow writes one compact asset per line in this field order.
+manifest_asset() {
+  LC_ALL=C awk -F '[,:"]+' -v tag="$tag" -v name="$asset" -v os="$os" -v arch="$arch" '
+    function reject() { invalid = 1; exit 1 }
+    NR == 1 { if ($0 != "{") reject(); next }
+    NR == 2 { if ($0 != "\"version\":\"" tag "\",") reject(); next }
+    NR == 3 { if ($0 != "\"assets\":[") reject(); next }
+    closed == 1 { if ($0 != "}") reject(); closed = 2; next }
+    closed == 2 { reject() }
+    $0 == "]" { if (!last_asset) reject(); closed = 1; next }
+    {
+      if (last_asset || $0 !~ /^\{"name":"[a-z0-9_.-]+","os":"[a-z0-9]+","arch":"[a-z0-9]+","size":[1-9][0-9]*,"sha256":"[0-9a-f]+"\},?$/ || length($11) != 64) reject()
+      last_asset = $0 !~ /,$/
+      if ($3 == name) {
+        if (++matches != 1 || $5 != os || $7 != arch) reject()
+        size = $9
+        digest = $11
+      }
+    }
+    END { if (invalid || closed != 2 || matches != 1) exit 1; print size, digest }
+  ' "$1"
+}
+
 # 1. Binary
 if [ -z "$BINARY" ]; then
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -179,7 +202,6 @@ if [ -z "$BINARY" ]; then
     aarch64|arm64) arch=arm64 ;;
     *) die "unsupported CPU $(uname -m)" ;;
   esac
-  command -v jq >/dev/null 2>&1 || die "install jq to read the release manifest"
   tag=$(latest_tag)
   asset=syncem_${os}_${arch}.tar.gz
   url=$release/download/$tag
@@ -193,12 +215,7 @@ if [ -z "$BINARY" ]; then
   else
     printf '%s\n' 'warning: minisign not found; checking SHA-256 only' >&2
   fi
-  metadata=$(jq -ers --arg tag "$tag" --arg name "$asset" --arg os "$os" --arg arch "$arch" '
-    select(length == 1) | .[0] | select(.version == $tag)
-    | [.assets[] | select(.name == $name)]
-    | select(length == 1) | .[0] | select(.os == $os and .arch == $arch)
-    | select(.size > 0 and (.size | floor) == .size and (.sha256 | test("^[0-9a-f]{64}$")))
-    | [.size, .sha256] | @tsv' "$tmp/manifest.json") || die "invalid release manifest for $tag/$asset"
+  metadata=$(manifest_asset "$tmp/manifest.json") || die "invalid release manifest for $tag/$asset"
   read -r size digest <<METADATA
 $metadata
 METADATA

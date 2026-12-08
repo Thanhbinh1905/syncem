@@ -116,8 +116,12 @@ printf '[Service]\n# unit from v9.8.7\n' > "$work/payload/systemd/syncem-user.se
 tar -czf "$work/release/$asset" -C "$work/payload" .
 digest=$(sha256sum "$work/release/$asset")
 size=$(wc -c < "$work/release/$asset")
-printf '{"version":"v9.8.7","assets":[{"name":"%s","os":"%s","arch":"%s","size":%d,"sha256":"%s"}]}\n' \
-  "$asset" "$os" "$arch" "$size" "${digest%% *}" > "$work/release/manifest.json"
+write_manifest() {
+  printf '{\n"version":"%s",\n"assets":[\n' "$1"
+  printf '{"name":"%s","os":"%s","arch":"%s","size":%d,"sha256":"%s"},\n' "$asset" "$2" "$3" "$4" "$5"
+  printf '%s\n' '{"name":"syncem_windows_amd64.tar.gz","os":"windows","arch":"amd64","size":123,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}' ']' '}'
+}
+write_manifest v9.8.7 "$os" "$arch" "$size" "${digest%% *}" > "$work/release/manifest.json"
 minisign -S -s "$work/test.key" -m "$work/release/manifest.json"
 HOME=$work/download
 : > "$work/requests"
@@ -133,6 +137,18 @@ HOME="$work/service\"home"
 sh -s -- --user < "$work/install.sh" > "$work/service-output"
 grep -Fxq '# unit from v9.8.7' "$HOME/.config/systemd/user/syncem.service"
 
+mkdir "$work/posix-path"
+for tool in sh id uname tr curl cp mktemp minisign sha256sum wc mkdir tar gzip install awk mv rm grep; do
+  ln -s "$(command -v "$tool")" "$work/posix-path/$tool"
+done
+HOME=$work/no-jq
+if ! PATH="$work/posix-path" sh -s -- --no-service < "$work/install.sh" > "$work/no-jq-output" 2>&1; then
+  printf '%s\n' 'expected a verified install without jq' >&2
+  cat "$work/no-jq-output" >&2
+  exit 1
+fi
+[ -x "$HOME/.local/bin/syncem" ]
+
 reject_download() {
   HOME=$work/rejected
   if sh -s -- --no-service < "$work/install.sh" > "$work/rejected-output" 2>&1; then
@@ -145,16 +161,30 @@ reject_download() {
 cp "$work/release/manifest.json.minisig" "$work/good-signature"
 printf 'bad signature\n' > "$work/release/manifest.json.minisig"
 reject_download 'signature verification failed'
+cp "$work/release/manifest.json" "$work/good-manifest"
+check_manifest() {
+  expected=$1
+  shift
+  write_manifest "$@" > "$work/release/manifest.json"
+  minisign -S -s "$work/test.key" -m "$work/release/manifest.json"
+  reject_download "$expected"
+}
+check_manifest 'invalid release manifest' v9.8.8 "$os" "$arch" "$size" "${digest%% *}"
+check_manifest 'invalid release manifest' v9.8.7 wrongos "$arch" "$size" "${digest%% *}"
+check_manifest 'invalid release manifest' v9.8.7 "$os" wrongarch "$size" "${digest%% *}"
+check_manifest 'invalid release manifest' v9.8.7 "$os" "$arch" "$size" 'bad-digest'
+check_manifest 'archive size mismatch' v9.8.7 "$os" "$arch" "$((size + 1))" "${digest%% *}"
+sed "s/\"name\":\"$asset\"/\"name\":\"other.tar.gz\"/" "$work/good-manifest" > "$work/release/manifest.json"
+minisign -S -s "$work/test.key" -m "$work/release/manifest.json"
+reject_download 'invalid release manifest'
+mv "$work/good-manifest" "$work/release/manifest.json"
 mv "$work/good-signature" "$work/release/manifest.json.minisig"
 printf '#!/bin/sh\necho tampered\n' > "$work/payload/syncem"
 tar -czf "$work/release/$asset" -C "$work/payload" .
 reject_download 'SHA-256 mismatch'
 
-mkdir "$work/no-minisign"
-for tool in sh id uname tr curl cp mktemp jq sha256sum wc mkdir tar install awk mv rm grep; do
-  ln -s "$(command -v "$tool")" "$work/no-minisign/$tool"
-done
-PATH="$work/no-minisign" reject_download 'SHA-256 mismatch'
+rm "$work/posix-path/minisign"
+PATH="$work/posix-path" reject_download 'SHA-256 mismatch'
 grep -Fq 'minisign not found; checking SHA-256 only' "$work/rejected-output"
 
 check_owner() {
