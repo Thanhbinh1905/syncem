@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
 
+	_ "github.com/Thanhbinh1905/syncem/internal/setup/terminal"
 	"github.com/Thanhbinh1905/syncem/web"
 )
 

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -51,11 +52,19 @@ func setupLogin(ctx context.Context, binary string, login setup.Login) error {
 		args = append(args, "--user", login.User, "--password-stdin")
 	}
 	if login.RunAs != "" {
+		args = append(args, "--json")
 		cmd := exec.CommandContext(ctx, "runuser", append([]string{"-u", login.RunAs, "--", binary}, args...)...)
 		cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
 		cmd.Stdin = strings.NewReader(login.Password + "\n")
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		return cmd.Run()
+		cmd.Stderr = os.Stderr
+		out, err := cmd.Output()
+		if err != nil {
+			var reply struct{ Error string }
+			if json.Unmarshal(out, &reply) == nil && reply.Error != "" {
+				return errors.New(reply.Error)
+			}
+		}
+		return err
 	}
 	a, err := newCLI()
 	if err != nil {
@@ -67,6 +76,7 @@ func setupLogin(ctx context.Context, binary string, login setup.Login) error {
 		a.Stdin = strings.NewReader(login.Password + "\n")
 		a.HTTP.Transport = &http.Transport{}
 		defer a.HTTP.CloseIdleConnections()
+		return a.SignIn(ctx, args[1:])
 	}
 	if a.Run(ctx, args) != cli.ExitOK {
 		return errors.New("login failed")

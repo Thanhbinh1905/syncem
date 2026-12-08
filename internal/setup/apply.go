@@ -101,6 +101,7 @@ func (r Runner) apply(ctx context.Context, f form, s service, role, admin, passw
 			f.say("web", addr)
 			return fmt.Errorf("%w; syncem login %s --user %s", err, addr, display(admin))
 		}
+		f.say("signedIn", display(control.NormalizeName(admin)))
 	}
 	f.say("web", addr)
 	f.say("next")

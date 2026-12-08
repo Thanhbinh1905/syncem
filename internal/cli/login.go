@@ -21,6 +21,27 @@ import (
 )
 
 func (a *App) login(ctx context.Context, args []string, jsonOut bool) error {
+	if err := a.signIn(ctx, args, jsonOut); err != nil {
+		return err
+	}
+	saved := a.Config
+	if jsonOut {
+		writeJSON(a.Stdout, map[string]string{"server": saved.Server, "user": saved.User, "config": a.ConfigPath})
+		return nil
+	}
+	p := printer{a.Stdout}
+	p.kv("logged_in", saved.User+" @ "+saved.Server)
+	p.kv("config", a.ConfigPath)
+	p.help("Run `syncem ls` to list the shared folder")
+	return nil
+}
+
+// SignIn saves a login without printing a command result.
+func (a *App) SignIn(ctx context.Context, args []string) error {
+	return a.signIn(ctx, args, false)
+}
+
+func (a *App) signIn(ctx context.Context, args []string, jsonOut bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	user := fs.String("user", a.Config.User, "account name for --password-stdin")
 	name := fs.String("name", "", "device or token label")
@@ -125,14 +146,6 @@ func (a *App) login(ctx context.Context, args []string, jsonOut bool) error {
 			fmt.Fprintln(a.Stderr, "Warning: could not revoke the previous token. Revoke it from Account.")
 		}
 	}
-	if jsonOut {
-		writeJSON(a.Stdout, map[string]string{"server": saved.Server, "user": saved.User, "config": a.ConfigPath})
-		return nil
-	}
-	p := printer{a.Stdout}
-	p.kv("logged_in", saved.User+" @ "+saved.Server)
-	p.kv("config", a.ConfigPath)
-	p.help("Run `syncem ls` to list the shared folder")
 	return nil
 }
 

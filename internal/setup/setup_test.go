@@ -69,7 +69,8 @@ func TestSetupHost(t *testing.T) {
 	if err := r.Run(t.Context(), []string{"--plain", "--admin-password-file", password}); err != nil {
 		t.Fatal(err)
 	}
-	if started != 1 || loggedIn != 1 || !strings.Contains(output.String(), "syncem admin join-code create") || strings.Contains(output.String(), "test-password") {
+	if started != 1 || loggedIn != 1 || !strings.Contains(output.String(), "Signed in the CLI as admin.\nOpen syncem: ") ||
+		!strings.Contains(output.String(), "syncem admin join-code create") || strings.Contains(output.String(), "test-password") {
 		t.Fatalf("unexpected setup outcome: %s", &output)
 	}
 	if err := r.Run(t.Context(), []string{"--role", "host", "--service", "user", "--non-interactive"}); err != nil {
