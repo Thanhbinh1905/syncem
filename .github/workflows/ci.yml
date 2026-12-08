@@ -19,4 +19,5 @@ jobs:
         with:
           version: v2.15.0
       - run: shellcheck scripts/install.sh scripts/install_test.sh
+      - run: sudo apt-get update && sudo apt-get install -y minisign
       - run: sh scripts/install_test.sh

@@ -6,6 +6,8 @@ Keep your files on your own machines and open them from your other devices: in a
 
 ## Install
 
+Install `jq` to read the release manifest. Install Minisign to verify its signature.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user
 ```
