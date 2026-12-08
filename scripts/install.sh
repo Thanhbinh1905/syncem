@@ -6,6 +6,7 @@
 # --user        user service (no root): binary in ~/.local/bin, config in ~/.config/syncem
 # --system      system service (root): binary in /usr/local/bin, config in /etc/syncem
 # --join CODE   join an existing syncem system with a code from its Machines page
+# --join-stdin  read the join code from stdin instead of argv
 # --relay HOST  install the relay instead (root, on a VPS); HOST is its public name or IP
 # --name NAME   name this machine when joining
 # --relay-name HOST  override the relay name when joining
@@ -22,6 +23,7 @@ BINARY=""
 SHARE=""
 PORT=""
 JOIN=""
+JOIN_STDIN=0
 RELAY_HOST=""
 NODE_NAME=""
 RELAY_NAME=""
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
     --system) MODE=system ;;
     --no-service) MODE=none ;;
     --join) JOIN="$2"; shift ;;
+    --join-stdin) JOIN_STDIN=1 ;;
     --relay) MODE=relay; RELAY_HOST="$2"; shift ;;
     --binary) BINARY="$2"; shift ;;
     --root) SHARE="$2"; shift ;;
@@ -41,7 +44,7 @@ while [ $# -gt 0 ]; do
     --relay-name) RELAY_NAME="$2"; shift ;;
     --yes) YES=1 ;;
     -h|--help)
-      printf '%s\n' 'usage: install.sh [--user|--system|--relay HOST|--no-service] [--join CODE [--name NAME] [--relay-name HOST] [--yes]] [--binary FILE] [--root DIR] [--port N]' \
+      printf '%s\n' 'usage: install.sh [--user|--system|--relay HOST|--no-service] [(--join CODE|--join-stdin) [--name NAME] [--relay-name HOST] [--yes]] [--binary FILE] [--root DIR] [--port N]' \
         'HOST is the public name or IP of the relay. Nodes dial the HOST written into its pairing code.' \
         'Reread the pairing code with: sudo cat /var/lib/syncem-relay/pairing-code' \
         'With --join, --yes accepts the defaults without prompting.'
@@ -54,6 +57,12 @@ done
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+if [ "$JOIN_STDIN" -eq 1 ]; then
+  [ -z "$JOIN" ] || die "use either --join or --join-stdin"
+  IFS= read -r JOIN || [ -n "$JOIN" ] || die "missing join code on stdin"
+  [ -n "$JOIN" ] || die "missing join code on stdin"
+fi
 
 case "$MODE" in
   system|relay)

@@ -14,7 +14,7 @@ Every answer carries `version`, `op` and `outcome`. The operation's result field
 | --- | --- | --- |
 | `ok` | The operation succeeded. | 0 |
 | `refused` | The request was understood and declined. `code` is `bad_request`, `not_found`, `exists`, `forbidden` (no permission), `quota` (size limit reached) or `not_logged_in`; `error` explains. | 0 |
-| `error` | Transport or server failure; `error` explains. Safe to retry. | 1 |
+| `error` | Transport or server failure; `error` explains. A mutating operation may already have succeeded. | 1 |
 
 A refused request still exits 0, so scripts check `outcome`. Unknown request fields are refused, which catches typos.
 
@@ -34,10 +34,22 @@ A refused request still exits 0, so scripts check `outcome`. Unknown request fie
 | `mv` | `from`, `to` (ending in `/` moves into it), `overwrite` | `from`, `to`, `url` |
 | `url` | `path` | `url`, `type` |
 | `nodes` | | `nodes` with `id`, `name`, `self`, `control`, `online` (from the control only), `addrs`, `reachable_at`, `reachable_kind` |
+| `token_list` | | `tokens` with session IDs, `current`; no token secrets |
+| `token_create` | `name`, `scopes`, `expires` (default `90d`) | `token`, `session`, `user`, `server`, `expires` (Unix seconds; `0` for never) |
+| `token_revoke` | `id` (session ID) | `ok` |
+| `admin_user_list` | | `users` with roles, lock state, and grants |
+| `admin_node_list` | | `nodes` with relay assignments and Access warnings |
+| `join_code_create` | `urls` (optional list of control origins) | `code`, `url` (join link), `install_command`, `expires` (Unix seconds) |
+| `access_show` | `node` (optional) | `settings`, `revision`, `status`, `addrs`, and Tailscale details; no relay secret |
+| `access_check` | `node` (optional) | `results` of probes from the node |
+
+`token_create` requires a nonempty `scopes` array. Each entry has `node_id`, `path` (`/` for the root), and `access` (`read` or `write`). The expiry choices are `7d`, `30d`, `90d`, `1y`, and `never`. Use the CLI for explicit full-account or WebDAV token creation.
+
+The control runs the token, admin, and join-code operations. They require an unscoped login. `admin_user_list`, `admin_node_list`, `join_code_create`, and both Access operations also require an admin. Do not log `token_create` or `join_code_create` output. A retry after a connection failure can create another token or code.
 
 ## Machines
 
-Every op runs on the machine you logged in to, unless the request names another one: a remote path may start with a machine name (`"path":"laptop:/Drop/a.txt"`), or set `"node":"laptop"`. All remote paths of one request must be on the same machine. `nodes` lists the names and the address each one is reached at from here.
+File and Access operations run on the machine you logged in to unless you specify `"node":"laptop"`. File operations also accept a machine prefix (`"path":"laptop:/Drop/a.txt"`). All remote paths in one request must name the same machine. `nodes` lists each node's name and an address you can reach.
 
 ## Name conflicts
 

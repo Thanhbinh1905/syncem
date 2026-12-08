@@ -92,3 +92,12 @@ grep -Fq 'Machine name [stackwatch-lab-example]:' "$work/tty-out"
 grep -Fq "Shared folder [$HOME/syncem]:" "$work/tty-out"
 grep -Fxq 'SYNCEM_NAME=My-Node' "$work/member-env"
 grep -Fxq "SYNCEM_ROOT=$work/prompted folder" "$work/member-env"
+
+HOME=$work/stdin-member
+installer=$(cat "$work/install.sh")
+printf '%s\n' 'sj1.stdin-test' | sh -c "$installer" sh --user --join-stdin --yes --binary "$work/source-binary" > "$work/stdin-output"
+grep -Fxq 'SYNCEM_JOIN=sj1.stdin-test' "$work/member-env"
+if grep -q 'SYNCEM_JOIN=' "$HOME/.config/syncem/server.env"; then
+  echo 'installer kept the one-use code after joining' >&2
+  exit 1
+fi

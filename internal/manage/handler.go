@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	g := func(fn http.HandlerFunc) http.Handler { return guard(fn) }
 	mux.HandleFunc("GET /__syncem/ping", h.ping)
 	mux.HandleFunc("OPTIONS /__syncem/ping", h.ping)
+	mux.HandleFunc("GET "+control.JoinPath, h.joinPage)
 
 	mux.HandleFunc("POST /api/cluster/join", h.join)
 	mux.HandleFunc("GET /api/cluster/policy", h.policy)
@@ -409,7 +411,11 @@ func (h *Handler) nodes(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	respond(w, r, map[string]any{"nodes": out, "self": h.a.NodeID(), "control": pol.ControlNode}, nil)
+	result := map[string]any{"nodes": out, "self": h.a.NodeID(), "control": pol.ControlNode}
+	if !p.Session.Scoped() {
+		result["control_urls"] = h.urls()
+	}
+	respond(w, r, result, nil)
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
@@ -420,7 +426,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		single = &scopes[0]
 	}
 	respond(w, r, map[string]any{"id": p.User.ID, "name": p.User.Name, "role": p.User.Role, "session": p.Session.ID,
-		"scope": single, "scopes": scopes, "node": h.a.NodeID()}, nil)
+		"scope": single, "scopes": scopes, "node": h.a.NodeID(), "token_expiry": h.ctrl() != nil}, nil)
 }
 
 func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
@@ -483,10 +489,11 @@ func (h *Handler) endMySession(w http.ResponseWriter, r *http.Request) {
 }
 
 type tokenRequest struct {
-	Name   string         `json:"name"`
-	Scope  *policy.Grant  `json:"scope"`
-	Scopes []policy.Grant `json:"scopes"`
-	Expect string         `json:"kind"` // agent or mount, for the default name
+	Name      string         `json:"name"`
+	Scope     *policy.Grant  `json:"scope"`
+	Scopes    []policy.Grant `json:"scopes"`
+	Expect    string         `json:"kind"` // agent or mount, for the default name
+	ExpiresIn int64          `json:"expires_in"`
 }
 
 func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
@@ -521,13 +528,17 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidData"))
 		return
 	}
-	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, 0, req.Scopes, auth.ClientIP(r))
+	if req.ExpiresIn < 0 || req.ExpiresIn > int64((365*24*time.Hour)/time.Second) {
+		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidData"))
+		return
+	}
+	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, time.Duration(req.ExpiresIn)*time.Second, req.Scopes, auth.ClientIP(r))
 	if err != nil {
 		respond(w, r, nil, err)
 		return
 	}
 	h.log.Info("token created", "user", p.User.Name, "name", name, "scoped", sess.Scoped())
-	respond(w, r, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name}, nil)
+	respond(w, r, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name, "expires": sess.Expires}, nil)
 }
 
 // --- admin ---
@@ -608,17 +619,42 @@ func (h *Handler) joinCode(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, err
 	}
 	var urls []string
-	for _, u := range req.URLs {
-		u = strings.TrimRight(strings.TrimSpace(u), "/")
-		if (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && !slices.Contains(urls, u) {
-			urls = append(urls, u)
+	for _, raw := range req.URLs {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+			u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return nil, fail(http.StatusBadRequest, "errors.joinAddress")
+		}
+		origin := u.Scheme + "://" + u.Host
+		if !slices.Contains(urls, origin) {
+			urls = append(urls, origin)
 		}
 	}
 	code, exp, err := h.ctrl().CreateJoinCode(urls)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"code": code, "expires": exp}, nil
+	base := urls[0]
+	for _, u := range urls {
+		if strings.HasPrefix(u, "https://") {
+			base = u
+			break
+		}
+	}
+	return map[string]any{"code": code, "expires": exp, "url": base + control.JoinPath + "#" + code,
+		"install_command": strings.ReplaceAll(joinInstall, "{code}", code)}, nil
+}
+
+const joinInstall = `installer=$(curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh) && printf '%s\n' '{code}' | sh -c "$installer" sh --user --join-stdin`
+
+func (h *Handler) joinPage(w http.ResponseWriter, r *http.Request) {
+	if h.ctrl() == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.pages.Join(w, r, joinInstall); err != nil {
+		h.log.Error("join page", "err", err)
+	}
 }
 
 func relayHostname(s string) string {

@@ -34,7 +34,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - A session is a login: a browser, the CLI, an agent token or a drive mount. Users see and end their own sessions; admins see and end anyone's.
 - A token is `v2.<payload>.<signature>`. The payload holds the cluster ID, session ID, user ID, kind and expiry. The control signs with Ed25519; every node verifies with the control's public key.
 - A token is valid only while its session is active, so ending a session revokes the token everywhere.
-- Browser sessions last 12 hours, or 30 days with "remember me". API tokens for the CLI, agents, and drive mounts have names and do not expire on their own.
+- Browser sessions last 12 hours, or 30 days with "remember me". `syncem token create` defaults to 90 days and accepts `7d`, `30d`, `90d`, `1y`, or `never`. `POST /api/me/tokens` takes `expires_in` in seconds, up to 365 days. Omitting it or sending zero keeps the token valid until its session ends.
 - An unscoped token has the account's full permissions. A scoped token gets the union of its scopes, limited by the account's grants. Each scope names one node and one folder, with read or read and write access. A scoped token cannot manage the account or create public links.
 - `POST /api/me/tokens` accepts `scopes`, a list of objects with `node_id`, `path`, and `access` (`read` or `write`). Use `/` for the whole drive. A folder need not exist: a CLI upload inside it can create it if the token and account can both write there. A read-only token has to wait for someone else to create the folder.
 - The control and members read old `scope` records as one-item lists. Older nodes deny folder access for new tokens with multiple scopes. Removing a node revokes tokens that reference it.
@@ -43,7 +43,8 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 
 ## Nodes and the policy feed
 
-- An admin creates a join code on the control's Machines page. On the new machine, the setup page takes the code together with that machine's own setup code, so only its owner can join it. Use `install.sh --join CODE` to join in a terminal. For unattended installs, pass `--yes` and optionally `--name NAME`, `--root DIR`, and `--relay-name HOST`.
+- An admin creates a one-use join code on the control's Devices page or with `syncem admin join-code create`. Both show the bare `sj1.` code, the join link, and an install command that feeds the code to `install.sh --join-stdin`. The link prefers HTTPS among the selected addresses. The control serves `/__syncem/join` without a login; the page reads the code from the fragment to display the command. The fragment does not go to the server.
+- The setup page on the new machine accepts the code or join link along with that machine's own setup code. `control.ParseJoinCode` accepts either format and uses only the addresses inside the code. The installer still accepts `--join CODE`. For unattended installs, pass `--yes` and optionally `--name NAME`, `--root DIR`, and `--relay-name HOST`.
 - Joining gives the node an ID and a secret, and gives it the control's public key and addresses. A name already used by another node gets a number added, at join and on every rename.
 - The node long-polls the control for its **policy**: users, active sessions, its own grants, which users may see each other node (without their folders) and the list of nodes. It keeps the last policy on disk, so it serves users with valid tokens while the control is off.
 - `GET /api/admin/nodes` lists each member's assigned `relay_name`. `PUT /api/admin/nodes/{id}/relay-name` changes it with `{"relay_name":"laptop.example.com"}`. The authenticated policy feed carries the assignment and relay pairing only to the affected member. The member checks DNS before applying the new name and keeps its previous claim if the check fails.
@@ -129,7 +130,21 @@ A public link lets anyone without an account download one file or folder.
 
 ## CLI
 
-The CLI is for agents: `login`, `ls`, `push`, `pull`, `rm`, `mkdir`, `mv`, `url`, `nodes`, `share`, `links`, `unshare` and `axi`. A remote path may start with a node name, as in `laptop:/Drop`; the CLI looks up that node's addresses and uses the first that answers. The only administration command is `link-option`, which turns a grant's public link option on or off.
+A remote path may start with a node name, as in `laptop:/Drop`. The CLI uses the first address that answers for that node. `link-option` turns a grant's public link option on or off.
+
+Management commands use the same HTTP APIs and permissions as the web UI. `account`, `token`, `admin`, and `theme` go to the control. `/api/nodes` includes control addresses for an unscoped login even if the account has no folder grants on the control. `access` targets the connected node unless you specify `--node`. Run `syncem <group> --help` for arguments. Each command supports `--json`.
+
+| Group | Commands and inputs |
+| --- | --- |
+| `account` | `password`, `sessions list`, `sessions end`. `password` prompts without echo or takes the current and new passwords on separate lines with `--password-stdin`. A password change ends the CLI session. |
+| `token` | `create`, `list`, `revoke`. Repeat `--scope 'laptop:/Drop=read'` for multiple folders, or use `--full-account` for the account's full permissions. `--webdav` prints credentials and the mount URL for the first scoped node, or the control for a full-account token. `list` shows API sessions without their secrets. |
+| `admin` | `user list`, `promote`, `demote`, `lock`, `unlock`, `delete`, and `grants set`. `invite create`, `list`, and `cancel`; `create` prints the invite link and takes `--reset USER` for password resets. `session list` and `end`. `join-code create`, with repeatable `--url` to override the advertised addresses. `node list`, `remove`, and `relay-name`. |
+| `access` | `show`, `set`, `relay pair`, `relay disconnect`, and `check`. Repeat `--address` to replace the extra address list. Use `--clear-addresses` to empty it. Set both `--domain=` and `--tls-port 0` to disable direct TLS. `relay pair` prompts without echo or reads the code with `--code-stdin`. |
+| `theme` | `list`, `use`, `install`, and `remove`. `install` takes a public GitHub repository and checks it before installing the inspected commit. Use `--yes` to approve an update. |
+
+`admin user grants set` and `admin invite create` accept grants as a JSON array from `--grants-file FILE`. Use `-` to read stdin. Each item has `node_id`, `path`, and `access` (`read` or `write`), with optional `quota` in bytes and `links` as a boolean. An empty array clears grants when replacing them.
+
+Token creation, join-code creation, and invite creation print secrets. Keep their output out of shared logs. See [Axi operations](axi.md) for management operations that accept JSON on stdin.
 
 ## Settings
 
