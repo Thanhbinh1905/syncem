@@ -1,0 +1,9 @@
+
+Sign in on http://127.0.0.1:47624/device
+Code: WCML-NRFR
+
+Approve only if the browser shows this code. Waiting for approval...
+logged_in: demo @ http://127.0.0.1:47624
+config: /home/thanhbinh/.posse/scratch/syncem/t24/demo-client/config.json
+help[1]:
+  Run `syncem ls` to list the shared folder
