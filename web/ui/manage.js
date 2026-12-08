@@ -982,12 +982,16 @@ function nodeBox(n) {
   const kinds = [...new Set(n.addrs.filter((a) => !isLoopback(a.url)).map((a) => a.kind))];
   const state = n.online ? i18n("ui.online.status") : i18n("ui.offline.status") + fmtAgo(n.last_seen);
   const warning = n.access_warning ? i18n("manage.access.nodeWarning") : "";
+  const update = n.update ? i18n("manage.nodes.updateAvailable") : "";
   return `
-    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.connected.parenthetical") : ""}: ${esc(state)}. ${warning ? esc(warning) + ". " : ""}${i18n("ui.view-details")}">
+    <button type="button" class="mbox${host ? " host" : ""}${n.online ? "" : " off"}" data-node="${esc(n.id)}" aria-label="${esc(n.name)}${n.self ? i18n("ui.connected.parenthetical") : ""}: ${esc(state)}. ${warning ? esc(warning) + ". " : ""}${update ? esc(update) + ". " : ""}${i18n("ui.view-details")}">
       <span class="mbox-top"><span class="ico${host ? " yellow" : ""}">${svg("monitor")}</span><span class="mbox-role">${host ? i18n("ui.device.controlLabel") : i18n("ui.device.memberLabel")}</span>${warning ? `<span class="access-warning-icon" title="${esc(warning)}" aria-hidden="true">⚠</span>` : ""}<span class="dot${n.online ? " on" : ""}"></span></span>
       <span class="mbox-name">${esc(n.name)}</span>
       <span class="mbox-sub">${esc(state)}</span>
-      ${n.self ? `<span class="badge me">${i18n("ui.connected")}</span>` : ""}
+      ${n.self || update ? `<span class="mbox-badges">
+        ${n.self ? `<span class="badge me">${i18n("ui.connected")}</span>` : ""}
+        ${update ? `<span class="badge admin" data-update-available>${esc(update)}</span>` : ""}
+      </span>` : ""}
       ${kinds.length ? `<span class="mbox-routes">${kinds.map((k) => `<span class="rchip" title="${esc(P.label(k))}">${svg(ROUTE_ICON[k] || "pin")}</span>`).join("")}</span>` : ""}
     </button>`;
 }
@@ -1090,10 +1094,15 @@ function wires(dg, nodes, relays, animate) {
 
 async function pageMachines(view) {
   let last = "";
+  let release;
   let first = true;
   let observer;
+  call("GET", "/api/admin/update").then((result) => { release = result; }).catch(() => {});
   const draw = async () => {
     const { nodes } = await call("GET", "/api/admin/nodes");
+    for (const n of nodes) {
+      if (release && Object.hasOwn(release.older, n.id) && release.older[n.id] === n.version) n.update = release.version;
+    }
     const sig = JSON.stringify(nodes.map((n) => (n.online ? { ...n, last_seen: 0 } : { ...n, ago: fmtAgo(n.last_seen) })));
     if (sig === last || !view.isConnected) return;
     last = sig;
@@ -1170,6 +1179,10 @@ function nodeSheet(n) {
       <div><dt>${i18n("ui.version")}</dt><dd>${esc(n.version || i18n("ui.unknown"))}</dd></div>
       <div><dt>${i18n("manage.nodes.joined")}</dt><dd>${esc(fmtAgo(n.joined))}</dd></div>
     </dl>
+    ${n.update ? `
+      <p class="kv">${esc(i18n("manage.nodes.updateVersion", { version: n.update }))}</p>
+      ${copyBox("syncem update", i18n("manage.nodes.updateCommand"))}
+      <p class="hint">${esc(i18n("manage.nodes.updateHint", { name: n.name }))}</p>` : ""}
     ${copyRow(i18n("ui.device-id"), n.id)}
     ${host ? "" : `<form data-relay-name>
       <label class="f"><span>${i18n("manage.relay.claimedDomain")}</span><input name="relay_name" value="${esc(n.relay_name || "")}" placeholder="${i18n("ui.not-enabled")}" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
