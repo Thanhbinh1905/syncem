@@ -6,6 +6,8 @@ Keep your files on your own machines and open them from your other devices: in a
 
 ## Install
 
+Install Minisign to verify the release signature.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user
 ```

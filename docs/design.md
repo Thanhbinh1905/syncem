@@ -139,6 +139,14 @@ A public link lets anyone without an account download one file or folder.
 
 The CLI is for agents: `login`, `ls`, `push`, `pull`, `rm`, `mkdir`, `mv`, `url`, `nodes`, `share`, `links`, `unshare` and `axi`. A remote path may start with a node name, as in `laptop:/Drop`; the CLI looks up that node's addresses and uses the first that answers. The only administration command is `link-option`, which turns a grant's public link option on or off.
 
+## Release signing and install ownership
+
+Each release publishes `checksums.txt`, `manifest.json`, and `manifest.json.minisig`. The manifest binds the tag to each archive's name, OS, architecture, size in bytes, and SHA-256 digest. GitHub Actions signs the manifest with `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD`. The workflow refuses to publish without both secrets or if the signature does not match `RELEASE_KEY` in `scripts/install.sh`. The release build embeds that same key in the binary. Run `syncem version --release-key` to inspect it.
+
+`install.sh` resolves the latest tag once and reads its manifest with POSIX `awk`. The release workflow writes one compact asset object per line so the installer does not need a JSON parser. It checks the archive size and SHA-256 before extraction. If Minisign is installed, the script also requires a valid manifest signature. Without Minisign, it warns and proceeds with checksum verification, which detects corruption but does not authenticate the release. Service templates ship inside each verified archive. With `--binary`, the script trusts the supplied binary. It uses local templates when run from a checkout. Otherwise, it fetches templates from the binary's release tag, or the latest tag for a development build.
+
+The installer writes an owner-only `install.json` in `/etc/syncem` for system and relay installs or `~/.config/syncem` for user installs. It records `binary_path`, `scope` (`system` or `user`), `units` (the installed syncem unit names in that scope), and `version`. `--no-service` uses user scope and adds no units. Reinstalling records ownership for older installs without replacing the existing state.
+
 ## Settings
 
 Server environment variables, all optional:

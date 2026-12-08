@@ -3,6 +3,7 @@ module github.com/Thanhbinh1905/syncem
 go 1.26.0
 
 require (
+	aead.dev/minisign v0.4.0
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.4
 	github.com/hashicorp/yamux v0.1.2

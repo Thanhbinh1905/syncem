@@ -22,6 +22,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/config"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/relay"
+	"github.com/Thanhbinh1905/syncem/internal/release"
 )
 
 // version is set at release time with -ldflags "-X main.version=v1.2.3".
@@ -32,6 +33,10 @@ func main() {
 	defer stop()
 
 	args := os.Args[1:]
+	if len(args) == 2 && args[0] == "version" && args[1] == "--release-key" {
+		fmt.Println(release.PublicKey())
+		return
+	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "relay") {
 		run := serve
 		if args[0] == "relay" {
