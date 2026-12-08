@@ -43,6 +43,11 @@ func (r Runner) apply(ctx context.Context, f form, s service, role, admin, passw
 		}
 		return err
 	}
+	if s.configured != "" {
+		if err := s.confirmVersion(ctx, f); err != nil {
+			return err
+		}
+	}
 	local := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer local.CloseIdleConnections()

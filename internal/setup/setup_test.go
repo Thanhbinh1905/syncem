@@ -3,10 +3,13 @@ package setup
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/client"
 	"github.com/Thanhbinh1905/syncem/internal/cluster"
 	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/health"
 )
 
 func TestSetupCLI(t *testing.T) {
@@ -76,8 +80,8 @@ func TestSetupHost(t *testing.T) {
 	if err := r.Run(t.Context(), []string{"--role", "host", "--service", "user", "--non-interactive"}); err != nil {
 		t.Fatal(err)
 	}
-	if started != 1 || loggedIn != 1 || !strings.Contains(output.String(), "Already configured (Host)") {
-		t.Fatalf("rerun modified the host: %s", &output)
+	if started != 1 || loggedIn != 1 {
+		t.Fatalf("rerun replaced the existing admin: %s", &output)
 	}
 }
 
@@ -136,8 +140,72 @@ func TestSetupJoin(t *testing.T) {
 	if err := r.Run(t.Context(), []string{"--role", "join", "--service", "user", "--join", "invalid", "--non-interactive"}); err != nil {
 		t.Fatal(err)
 	}
-	if started != 1 || !strings.Contains(output.String(), "Already configured (Join)") {
+	if started != 1 {
 		t.Fatalf("rerun attempted to join: %s", &output)
+	}
+}
+
+func TestSetupRerun(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd requires Linux")
+	}
+	t.Cleanup(health.StartLocal("v2.5.1", slog.Default()))
+	for _, role := range []string{"Host", "Member"} {
+		t.Run(role, func(t *testing.T) {
+			home := t.TempDir()
+			state := t.TempDir()
+			if role == "Member" {
+				if err := cluster.SaveIdentity(filepath.Join(state, "node.json"), cluster.Identity{Role: cluster.RoleMember}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeTestEnv(t, home, "SYNCEM_STATE_DIR="+state+"\nSYNCEM_ADDR=:8460\n")
+			conf := filepath.Join(home, ".config", "syncem")
+			if err := os.Chmod(conf, 0o775); err != nil {
+				t.Fatal(err)
+			}
+			unit := filepath.Join(home, ".config", "systemd", "user", "syncem.service")
+			if err := control.WriteFileAtomic(unit, []byte("[Service]\n")); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			calls := filepath.Join(bin, "calls")
+			t.Setenv("CALLS", calls)
+			manager := fmt.Sprintf(`#!/bin/sh
+printf '%%s\n' "$*" >> "$CALLS"
+case "$*" in
+  *' show '*) printf 'ActiveState=active\nMainPID=%%s\n' %d ;;
+esac
+`, os.Getpid())
+			if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(manager), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			input := strings.NewReader("unread\n")
+			r := Runner{Home: home, Input: input, Output: &output, Terminal: true, Version: "v2.5.1"}
+			if err := r.Run(t.Context(), []string{"--service", "system", "--non-interactive"}); err == nil || !strings.Contains(err.Error(), "user") {
+				t.Fatalf("scope change should be refused: %v", err)
+			}
+			if _, err := os.Stat(calls); !os.IsNotExist(err) {
+				t.Fatalf("scope check must precede any systemctl calls: %v", err)
+			}
+			if err := r.Run(t.Context(), []string{"--plain"}); err != nil {
+				t.Fatalf("unexpected prompt or upgrade failure: %v; output: %s", err, &output)
+			}
+			if input.Len() != len("unread\n") || !strings.Contains(output.String(), "Already configured ("+role+", user): http://127.0.0.1:8460") ||
+				!strings.Contains(output.String(), "Running syncem v2.5.1") {
+				t.Fatalf("unexpected rerun: %s", &output)
+			}
+			b, err := os.ReadFile(calls)
+			if err != nil || !strings.Contains(string(b), "--user --no-ask-password try-restart -- syncem.service\n") {
+				t.Fatalf("user service did not restart: %s (%v)", b, err)
+			}
+			info, err := os.Stat(conf)
+			if err != nil || info.Mode().Perm() != 0o700 {
+				t.Fatalf("config directory must be private: %v (%v)", info, err)
+			}
+		})
 	}
 }
 

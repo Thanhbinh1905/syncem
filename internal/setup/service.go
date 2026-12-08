@@ -43,7 +43,7 @@ func (r Runner) service(f form, scope string) (service, error) {
 		}
 		s.owner = u.Username
 		s.confDir = filepath.Join(r.Home, ".config", "syncem")
-		s.unitDir = filepath.Join(r.Home, ".config", "systemd", "user")
+		s.unitDir = userUnitDir(r.Home)
 		s.stateDir = filepath.Join(r.Home, ".local", "state", "syncem")
 		s.env.path = filepath.Join(s.confDir, "server.env")
 	case "system":
@@ -59,7 +59,7 @@ func (r Runner) service(f form, scope string) (service, error) {
 			return service{}, err
 		}
 		s.owner, s.home = u.Username, u.HomeDir
-		s.confDir, s.unitDir, s.stateDir = "/etc/syncem", "/etc/systemd/system", "/var/lib/syncem"
+		s.confDir, s.unitDir, s.stateDir = "/etc/syncem", systemUnitDir, "/var/lib/syncem"
 		s.env.path = filepath.Join(s.confDir, "syncem.env")
 	default:
 		return service{}, f.err("badScope")
@@ -173,6 +173,9 @@ func (s service) install(ctx context.Context, f form) error {
 			return fmt.Errorf("create shared folder: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	} else if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
+	if err := s.privateConfigDir(); err != nil {
 		return err
 	}
 	if err := control.WriteFileAtomic(s.env.path, []byte(strings.Join(s.env.lines, "\n")+"\n")); err != nil {

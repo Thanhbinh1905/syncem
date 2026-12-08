@@ -4,6 +4,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+umask 002
 export work
 mkdir -p "$work/bin" "$work/systemd" "$work/relay"
 minisign -G -W -p "$work/test.pub" -s "$work/test.key" > /dev/null
@@ -16,7 +17,7 @@ sed -e "s|^RELEASE_KEY=.*|RELEASE_KEY='$test_key'|" \
 
 cat > "$work/bin/id" <<'EOF'
 #!/bin/sh
-printf '0\n'
+printf '%s\n' "${TEST_UID:-0}"
 EOF
 cat > "$work/bin/getent" <<'EOF'
 #!/bin/sh
@@ -134,7 +135,7 @@ printf '%s\n' --service user > "$work/expected"
 cmp "$work/expected" "$work/setup-args"
 
 mkdir "$work/posix-path"
-for tool in sh id uname tr curl cp mktemp minisign sha256sum wc mkdir tar gzip install awk mv rm grep; do
+for tool in sh id uname tr curl cp mktemp minisign sha256sum wc mkdir chmod tar gzip install awk mv rm grep; do
   ln -s "$(command -v "$tool")" "$work/posix-path/$tool"
 done
 HOME=$work/no-jq
@@ -192,8 +193,48 @@ check_owner "$work/member/.config/syncem/install.json" "$work/member/.local/bin/
 check_owner "$work/service\"home/.config/syncem/install.json" "$work/service\"home/.local/bin/syncem" user '[]' v9.8.7
 check_owner "$work/download/.config/syncem/install.json" "$work/download/.local/bin/syncem" user '[]' v9.8.7
 [ "$(stat -c %a "$work/etc/syncem/install.json")" = 600 ]
+[ "$(stat -c %a "$work/download/.local/bin")" = 755 ]
+[ "$(stat -c %a "$work/download/.config/syncem")" = 700 ] || {
+  echo 'installer left a new config directory accessible to group or others' >&2
+  exit 1
+}
 
 sh "$work/install.sh" --system --binary "$work/source-binary" > "$work/system-output"
 printf '%s\n' --service system > "$work/expected"
 cmp "$work/expected" "$work/setup-args"
 check_owner "$work/etc/syncem/install.json" "$work/bin/syncem" system '["syncem-relay.service"]' v1.2.3
+
+HOME=$work/upgrade-system
+printf '[Service]\n' > "$work/systemd/syncem.service"
+chmod 0775 "$work/etc/syncem"
+if TEST_UID=1000 sh "$work/install.sh" --binary "$work/source-binary" > "$work/upgrade-system-output" 2>&1; then
+  echo 'non-root installer accepted a system service' >&2
+  exit 1
+fi
+grep -Fq 'rerun with sudo' "$work/upgrade-system-output"
+[ ! -e "$HOME/.local/bin/syncem" ]
+if sh "$work/install.sh" --user --binary "$work/source-binary" > "$work/upgrade-system-output" 2>&1; then
+  echo 'installer accepted a change from system to user scope' >&2
+  exit 1
+fi
+[ ! -e "$HOME/.local/bin/syncem" ]
+sh "$work/install.sh" --binary "$work/source-binary" > "$work/upgrade-system-output"
+cmp "$work/expected" "$work/setup-args"
+[ "$(stat -c %a "$work/etc/syncem")" = 700 ]
+check_owner "$work/etc/syncem/install.json" "$work/bin/syncem" system '["syncem.service","syncem-relay.service"]' v1.2.3
+
+rm "$work/systemd/syncem.service"
+HOME=$work/upgrade-user
+mkdir -p "$HOME/.config/systemd/user" "$HOME/.config/syncem" "$HOME/.local/bin"
+printf '[Service]\n' > "$HOME/.config/systemd/user/syncem.service"
+chmod 0775 "$HOME/.config/syncem"
+if sh "$work/install.sh" --system --binary "$work/source-binary" > "$work/upgrade-user-output" 2>&1; then
+  echo 'installer accepted a change from user to system scope' >&2
+  exit 1
+fi
+sh "$work/install.sh" --binary "$work/source-binary" > "$work/upgrade-user-output"
+printf '%s\n' --service user > "$work/expected"
+cmp "$work/expected" "$work/setup-args"
+[ "$(stat -c %a "$HOME/.config/syncem")" = 700 ]
+[ "$(stat -c %a "$HOME/.local/bin")" = 755 ]
+check_owner "$HOME/.config/syncem/install.json" "$HOME/.local/bin/syncem" user '["syncem.service"]' v1.2.3

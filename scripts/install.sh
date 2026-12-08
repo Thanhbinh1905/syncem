@@ -70,10 +70,39 @@ done
 
 if [ -n "$JOIN_SOURCE" ]; then
   case "$MODE" in none|relay) die "--join needs a syncem service" ;; esac
+fi
+
+existing=
+if [ "$MODE" != none ] && [ "$MODE" != relay ]; then
+  user_home=$HOME
+  sudo_user=${SUDO_USER:-}
+  under_sudo=
+  if [ -n "$sudo_user" ] && [ "$sudo_user" != root ] && [ "$(id -u)" = 0 ]; then
+    under_sudo=yes
+    user_home=$(getent passwd "$sudo_user" | awk -F: '{print $6}')
+    [ -n "$user_home" ] || die "could not find the home directory for $sudo_user"
+  fi
+  if [ -f "$user_home/.config/systemd/user/syncem.service" ]; then
+    existing=user
+  fi
+  if [ -f /etc/systemd/system/syncem.service ]; then
+    [ -z "$existing" ] || die "both user and system syncem services exist; remove the unused service before rerunning the installer"
+    existing=system
+    [ "$(id -u)" = 0 ] || die "an existing system service needs root: rerun with sudo"
+  fi
+  if [ -n "$existing" ]; then
+    [ -z "$MODE" ] || [ "$MODE" = "$existing" ] || die "the existing syncem service uses $existing scope; rerun without a scope flag"
+    if [ "$existing" = user ] && [ -n "$under_sudo" ]; then
+      die "the existing user service belongs to $sudo_user; rerun without sudo"
+    fi
+    MODE=$existing
+  fi
+fi
+if [ -z "$existing" ] && [ -n "$JOIN_SOURCE" ]; then
   if [ -z "$ROLE" ]; then set -- "$@" --role join; fi
   MODE=${MODE:-user}
 fi
-if [ "$JOIN_SOURCE" = stdin ]; then
+if [ -z "$existing" ] && [ "$JOIN_SOURCE" = stdin ]; then
   JOIN=
   IFS= read -r JOIN || [ -n "$JOIN" ] || die "missing join code on stdin"
   [ -n "$JOIN" ] || die "missing join code on stdin"
@@ -99,7 +128,6 @@ case "$MODE" in
 esac
 
 record_install() {
-  mkdir -p "$CONF_DIR"
   units=
   if [ -f "$UNIT_DIR/syncem.service" ]; then
     units='"syncem.service"'
@@ -201,7 +229,13 @@ METADATA
   tar -xzf "$tmp/$asset" -C "$release_dir"
   BINARY=$release_dir/syncem
 fi
-mkdir -p "$BIN_DIR"
+[ ! -L "$CONF_DIR" ] || die "$CONF_DIR must not be a symbolic link"
+(umask 077; mkdir -p "$CONF_DIR")
+chmod 0700 "$CONF_DIR"
+(umask 022; mkdir -p "$BIN_DIR")
+if [ "$SCOPE" = user ] && [ ! -L "$BIN_DIR" ]; then
+  chmod go-w "$BIN_DIR"
+fi
 install -m 0755 "$BINARY" "$BIN_DIR/syncem"
 if [ -n "$tag" ]; then
   installed_version=$tag

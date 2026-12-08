@@ -72,6 +72,14 @@ func (r Runner) Run(ctx context.Context, args []string) error {
 	if f.interactive && f.plain {
 		f.lines = &lineReader{Reader: bufio.NewReader(f.in)}
 	}
+	scope, err := r.existingScope(f, o.scope)
+	if err != nil {
+		return err
+	}
+	if scope != "" {
+		o.scope = scope
+		return r.configureExisting(ctx, f, o)
+	}
 	if o.role == "" {
 		if !f.interactive {
 			return f.err("missing", "--role host|join|cli")
@@ -122,24 +130,16 @@ func (r Runner) configure(ctx context.Context, f form, o options) error {
 	if err := s.load(); err != nil {
 		return err
 	}
-	if s.configured == "" {
-		otherScope, otherUnit := "system", "/etc/systemd/system/syncem.service"
-		if s.scope == "system" {
-			otherScope = "user"
-			otherUnit = filepath.Join(s.home, ".config", "systemd", "user", "syncem.service")
-		}
-		if _, err := os.Stat(otherUnit); err == nil {
-			return f.err("otherScope", otherScope)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	if s.configured != "" {
+	if s.configured != "" && o.root == "" && o.port == "" {
 		f.say("configured", f.text(s.configured), s.address())
-		if o.root == "" && o.port == "" {
-			return nil
-		}
-	} else if o.role == "host" {
+		return s.privateConfigDir()
+	}
+	return r.configureNode(ctx, f, o, s)
+}
+
+func (r Runner) configureNode(ctx context.Context, f form, o options, s service) error {
+	var err error
+	if s.configured == "" && o.role == "host" {
 		if o.join != "" || o.joinFile != "" {
 			return f.err("needsJoinRole")
 		}
