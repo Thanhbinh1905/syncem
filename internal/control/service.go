@@ -268,9 +268,13 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 // NormalizeName lowercases and trims a user name.
 func NormalizeName(n string) string { return strings.ToLower(strings.TrimSpace(n)) }
 
+func ValidUserName(name string) bool { return namePattern.MatchString(NormalizeName(name)) }
+
+func ValidPassword(password string) bool { return len([]rune(password)) >= minPassword }
+
 func (s *Service) addUserLocked(name, password string, role policy.Role) (policy.User, error) {
 	name = NormalizeName(name)
-	if !namePattern.MatchString(name) {
+	if !ValidUserName(name) {
 		return policy.User{}, fmt.Errorf("%w: a user name has 1-32 lowercase letters, digits, dots, dashes or underscores", ErrInvalid)
 	}
 	if err := validPassword(password); err != nil {
@@ -285,7 +289,7 @@ func (s *Service) addUserLocked(name, password string, role policy.Role) (policy
 }
 
 func validPassword(p string) error {
-	if len([]rune(p)) < minPassword {
+	if !ValidPassword(p) {
 		return fmt.Errorf("%w: a password needs at least %d characters", ErrInvalid, minPassword)
 	}
 	return nil

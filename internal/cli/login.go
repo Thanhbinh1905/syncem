@@ -93,6 +93,9 @@ func (a *App) login(ctx context.Context, args []string, jsonOut bool) error {
 		}
 	default:
 		if id.Control != "" && id.Node != id.Control {
+			if a.NoPrompt {
+				return usageError{"set --server to the control address or Connect link, not a member address"}
+			}
 			c, err = a.confirmControl(ctx, id)
 			if err != nil {
 				return err
