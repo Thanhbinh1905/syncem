@@ -118,6 +118,7 @@ func (a *App) usage(w io.Writer) {
 	rows := [][]string{
 		{"serve [flags]", "run the server (see `syncem serve --help`)"},
 		{"relay [flags]", "run a relay on a VPS for machines that cannot open a port"},
+		{"update [--check | --rollback] [--yes]", "update this machine's installer-managed binary"},
 	}
 	for _, c := range a.commands() {
 		rows = append(rows, []string{c.usage, c.summary})

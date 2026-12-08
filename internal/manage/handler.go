@@ -23,6 +23,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/node"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
 	"github.com/Thanhbinh1905/syncem/internal/relay"
+	"github.com/Thanhbinh1905/syncem/internal/release"
 	"github.com/Thanhbinh1905/syncem/internal/token"
 	"github.com/Thanhbinh1905/syncem/web"
 	"golang.org/x/net/publicsuffix"
@@ -80,6 +81,7 @@ func (h *Handler) Register(mux *http.ServeMux, guard func(http.Handler) http.Han
 	mux.Handle("GET /api/admin/sessions", g(h.admin(h.sessions)))
 	mux.Handle("DELETE /api/admin/sessions/{id}", g(h.admin(h.endSession)))
 	mux.Handle("GET /api/admin/nodes", g(h.admin(h.adminNodes)))
+	mux.Handle("GET /api/admin/update", g(h.admin(h.latestRelease)))
 	mux.Handle("POST /api/admin/join-codes", g(h.admin(h.joinCode)))
 	mux.Handle("DELETE /api/admin/nodes/{id}", g(h.admin(h.removeNode)))
 	mux.Handle("PUT /api/admin/nodes/{id}/relay-name", g(h.admin(h.setRelayName)))
@@ -598,6 +600,22 @@ func (h *Handler) adminNodes(http.ResponseWriter, *http.Request) (any, error) {
 		}
 	}
 	return map[string]any{"nodes": nodes}, nil
+}
+
+func (h *Handler) latestRelease(_ http.ResponseWriter, r *http.Request) (any, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	m, err := release.Official(http.DefaultClient).Latest(ctx)
+	if err != nil {
+		return nil, nil
+	}
+	older := make(map[string]string)
+	for _, n := range h.ctrl().Nodes() {
+		if release.Newer(m.Version, n.Version) {
+			older[n.ID] = n.Version
+		}
+	}
+	return map[string]any{"version": m.Version, "older": older}, nil
 }
 
 func (h *Handler) joinCode(_ http.ResponseWriter, r *http.Request) (any, error) {

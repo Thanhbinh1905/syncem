@@ -301,6 +301,7 @@
 .mbox-top .ico, .mbox-top .dot { flex: none; }
 .mbox-name { font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; }
 .mbox-sub { color: var(--text-3); font-size: 15px; line-height: 1.25; }
+.mbox-badges { display: flex; flex-wrap: wrap; gap: 4px; }
 .mbox-routes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .rchip { display: inline-grid; place-items: center; width: 28px; height: 26px; color: var(--text-2); background: var(--bg); border: 1.5px solid var(--line-soft); border-radius: var(--r3); }
 .rchip svg { width: 16px; height: 16px; }

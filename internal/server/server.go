@@ -27,6 +27,7 @@ type Deps struct {
 	Files  *files.Handler
 	Links  *links.Handler
 	DAV    http.Handler
+	Health http.Handler
 	Pages  *web.Pages
 	Themes http.Handler // serves theme.Prefix
 }
@@ -43,7 +44,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle(web.AssetsPrefix, assets)
 	mux.Handle("GET "+theme.Prefix, d.Themes)
 	mux.Handle("GET /apple-touch-icon.png", assets)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.Handle("GET /healthz", d.Health)
 	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })
 	mux.Handle("/login", h(login.Login))
 	mux.Handle("/logout", h(login.Logout))
