@@ -426,7 +426,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		single = &scopes[0]
 	}
 	respond(w, r, map[string]any{"id": p.User.ID, "name": p.User.Name, "role": p.User.Role, "session": p.Session.ID,
-		"scope": single, "scopes": scopes, "node": h.a.NodeID(), "token_expiry": h.ctrl() != nil}, nil)
+		"scope": single, "scopes": scopes, "node": h.a.NodeID()}, nil)
 }
 
 func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
@@ -489,11 +489,10 @@ func (h *Handler) endMySession(w http.ResponseWriter, r *http.Request) {
 }
 
 type tokenRequest struct {
-	Name      string         `json:"name"`
-	Scope     *policy.Grant  `json:"scope"`
-	Scopes    []policy.Grant `json:"scopes"`
-	Expect    string         `json:"kind"` // agent or mount, for the default name
-	ExpiresIn int64          `json:"expires_in"`
+	Name   string         `json:"name"`
+	Scope  *policy.Grant  `json:"scope"`
+	Scopes []policy.Grant `json:"scopes"`
+	Expect string         `json:"kind"` // agent or mount, for the default name
 }
 
 func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
@@ -528,17 +527,13 @@ func (h *Handler) newToken(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidData"))
 		return
 	}
-	if req.ExpiresIn < 0 || req.ExpiresIn > int64((365*24*time.Hour)/time.Second) {
-		respond(w, r, nil, fail(http.StatusBadRequest, "errors.invalidData"))
-		return
-	}
-	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, time.Duration(req.ExpiresIn)*time.Second, req.Scopes, auth.ClientIP(r))
+	tok, sess, err := h.ctrl().NewSession(p.User.ID, policy.KindAPI, name, 0, req.Scopes, auth.ClientIP(r))
 	if err != nil {
 		respond(w, r, nil, err)
 		return
 	}
 	h.log.Info("token created", "user", p.User.Name, "name", name, "scoped", sess.Scoped())
-	respond(w, r, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name, "expires": sess.Expires}, nil)
+	respond(w, r, map[string]any{"token": tok, "session": sess.ID, "user": p.User.Name}, nil)
 }
 
 // --- admin ---

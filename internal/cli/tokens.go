@@ -63,16 +63,16 @@ func createManagementToken(ctx context.Context, c managementTarget, name, expire
 	if expires == "" {
 		expires = "90d"
 	}
-	days := map[string]int{"7d": 7, "30d": 30, "90d": 90, "1y": 365, "never": 0}
-	d, ok := days[expires]
-	if !ok {
+	switch expires {
+	case "7d", "30d", "90d", "1y", "never":
+	default:
 		return nil, usageError{"expiry must be 7d, 30d, 90d, 1y or never"}
 	}
 	kind := "agent"
 	if webdav {
 		kind = "mount"
 	}
-	body := managementResult{"name": name, "kind": kind, "expires_in": d * 86400}
+	body := managementResult{"name": name, "kind": kind, "expiry": expires}
 	if len(scopes) > 0 {
 		for _, s := range scopes {
 			if s.NodeID == "" || !strings.HasPrefix(s.Path, "/") || (s.Access != "read" && s.Access != "write") {
@@ -89,22 +89,16 @@ func createManagementToken(ctx context.Context, c managementTarget, name, expire
 		}
 		mountURL = mount.Server()
 	}
-	if d > 0 {
-		me, err := c.Manage(ctx, http.MethodGet, "api/me", nil)
-		if err != nil {
-			return nil, err
-		}
-		if me["token_expiry"] != true {
-			return nil, errors.New("the control does not support token expiry; update the control or explicitly choose never")
-		}
+	me, err := c.Manage(ctx, http.MethodGet, "api/me", nil)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := me["expires"]; !ok {
+		return nil, errors.New("this control cannot issue tokens with a chosen expiry; update the control")
 	}
 	result, err := c.Manage(ctx, http.MethodPost, "api/me/tokens", body)
 	if err != nil {
 		return nil, err
-	}
-	result["server"] = c.shareOrigin()
-	if _, ok := result["expires"]; !ok && d == 0 {
-		result["expires"] = 0
 	}
 	if webdav {
 		result["url"] = mountURL + "/dav/"
