@@ -1,6 +1,16 @@
-<p align="center"><img src="docs/assets/banner.png" alt="syncem: drop files between your devices" width="840"></p>
+<p align="center"><img src="web/ui/logo.svg" alt="syncem logo" width="120"></p>
 
-# syncem
+<h1 align="center">syncem</h1>
+
+<p align="center">
+  <a href="https://github.com/Thanhbinh1905/syncem/blob/main/go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Thanhbinh1905/syncem?style=flat-square" alt="Go version"></a>
+  <a href="https://github.com/Thanhbinh1905/syncem/releases"><img src="https://img.shields.io/github/v/release/Thanhbinh1905/syncem?style=flat-square" alt="Latest release"></a>
+  <a href="https://github.com/Thanhbinh1905/syncem/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Thanhbinh1905/syncem/ci.yml?branch=main&amp;label=CI&amp;style=flat-square" alt="CI status"></a>
+  <a href="https://github.com/Thanhbinh1905/syncem/stargazers"><img src="https://img.shields.io/github/stars/Thanhbinh1905/syncem?style=flat-square" alt="GitHub stars"></a>
+  <a href="https://github.com/Thanhbinh1905/syncem/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Thanhbinh1905/syncem?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center">Drop files between your devices.</p>
 
 Keep your files on your own machines and open them from your other devices: in a browser, as a mounted WebDAV drive, or with the CLI for scripts and AI agents. Each machine serves its own drive; one of them holds the accounts, so you can invite family and friends to the folders you choose.
 
