@@ -21,6 +21,9 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/internal/cli"
+	"github.com/Thanhbinh1905/syncem/internal/client"
+	"github.com/Thanhbinh1905/syncem/internal/config"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 )
 
@@ -170,6 +173,42 @@ func sampleTheme(css string) map[string]string {
 func withFile(files map[string]string, name, body string) map[string]string {
 	files[name] = body
 	return files
+}
+
+func TestCLITheme(t *testing.T) {
+	gh := fakeGitHub(t, map[string]map[string]string{"octo/paper": sampleTheme("body{}")})
+	pc := apptest.Start(t, apptest.Options{GitHub: gh})
+	member := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t)})
+	hc := http.DefaultClient
+	c, err := client.New(member.URL, "", hc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := c.Login(t.Context(), apptest.Admin, apptest.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := cli.App{Config: config.Client{Server: member.URL, Token: tok}, HTTP: hc, Stderr: io.Discard}
+	run := func(parts ...string) string {
+		t.Helper()
+		var out strings.Builder
+		a.Stdout = &out
+		if code := a.Run(t.Context(), append(parts, "--json")); code != 0 {
+			t.Fatalf("syncem %s: exit %d: %s", strings.Join(parts, " "), code, out.String())
+		}
+		return out.String()
+	}
+	if got := run("theme", "install", "octo/paper"); !strings.Contains(got, `"id":"octo/paper"`) {
+		t.Fatalf("install: %s", got)
+	}
+	run("theme", "use", "octo/paper")
+	if got := run("theme", "list"); !strings.Contains(got, `"current":"octo/paper"`) {
+		t.Fatalf("use/list: %s", got)
+	}
+	run("theme", "remove", "octo/paper")
+	if got := run("theme", "list"); strings.Contains(got, "octo/paper") || !strings.Contains(got, `"current":"notebook"`) {
+		t.Fatalf("remove: %s", got)
+	}
 }
 
 func TestThemeInstallChooseAndSync(t *testing.T) {

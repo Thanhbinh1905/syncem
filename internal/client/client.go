@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -60,10 +61,16 @@ func New(server, token string, hc *http.Client) (*Client, error) {
 		server = "http://" + server
 	}
 	u, err := url.Parse(strings.TrimRight(server, "/"))
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("bad server URL %q", server)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("give a server URL with only a host and optional port")
 	}
-	return &Client{base: u, token: token, hc: hc}, nil
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	noFollow := *hc
+	noFollow.CheckRedirect = noRedirect
+	return &Client{base: u, token: token, hc: &noFollow}, nil
 }
 
 // Server is the normalized server URL.
@@ -177,25 +184,35 @@ type Scope struct {
 	Access string `json:"access"`
 }
 
-// Whoami returns the user and any folder scopes of the current token.
-func (c *Client) Whoami(ctx context.Context) (string, []Scope, error) {
+type Account struct {
+	Name    string  `json:"name"`
+	Scopes  []Scope `json:"scopes"`
+	Expires int64   `json:"expires"`
+}
+
+func (c *Client) Account(ctx context.Context) (Account, error) {
 	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/me", nil, 0, nil)
 	if err != nil {
-		return "", nil, err
+		return Account{}, err
 	}
 	defer res.Body.Close()
 	var body struct {
-		Name   string  `json:"name"`
-		Scopes []Scope `json:"scopes"`
-		Scope  *Scope  `json:"scope"`
+		Account
+		Scope *Scope `json:"scope"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		return "", nil, fmt.Errorf("decode account: %w", err)
+		return Account{}, fmt.Errorf("decode account: %w", err)
 	}
 	if len(body.Scopes) == 0 && body.Scope != nil {
 		body.Scopes = []Scope{*body.Scope}
 	}
-	return body.Name, body.Scopes, nil
+	return body.Account, nil
+}
+
+// Whoami returns the user and any folder scopes of the current token.
+func (c *Client) Whoami(ctx context.Context) (string, []Scope, error) {
+	a, err := c.Account(ctx)
+	return a.Name, a.Scopes, err
 }
 
 // Addr is one way to reach a node.
@@ -216,18 +233,44 @@ type Node struct {
 
 // Nodes lists the machines the user may see, as the server knows them.
 func (c *Client) Nodes(ctx context.Context) ([]Node, error) {
+	result, err := c.directory(ctx)
+	return result.Nodes, err
+}
+
+type directory struct {
+	Nodes       []Node   `json:"nodes"`
+	Self        string   `json:"self"`
+	Control     string   `json:"control"`
+	ControlURLs []string `json:"control_urls"`
+}
+
+func (c *Client) directory(ctx context.Context) (directory, error) {
 	res, err := c.send(ctx, http.MethodGet, c.URL("", false)+"api/nodes", nil, 0, nil)
 	if err != nil {
-		return nil, err
+		return directory{}, err
 	}
 	defer res.Body.Close()
-	var body struct {
-		Nodes []Node `json:"nodes"`
-	}
+	var body directory
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		return nil, fmt.Errorf("decode nodes: %w", err)
+		return directory{}, fmt.Errorf("decode nodes: %w", err)
 	}
-	return body.Nodes, nil
+	return body, nil
+}
+
+func (c *Client) Controls(ctx context.Context) ([]string, error) {
+	result, err := c.directory(ctx)
+	if err != nil || len(result.ControlURLs) != 0 {
+		return result.ControlURLs, err
+	}
+	for _, n := range result.Nodes {
+		if n.Control {
+			for _, a := range n.Addrs {
+				result.ControlURLs = append(result.ControlURLs, a.URL)
+			}
+			break
+		}
+	}
+	return result.ControlURLs, nil
 }
 
 // ErrNoNode means no machine has that name.
@@ -263,32 +306,71 @@ func (c *Client) ForNode(ctx context.Context, name string) (*Client, Node, error
 	if err != nil {
 		return nil, Node{}, err
 	}
-	var n *Node
-	for i := range nodes {
-		if strings.EqualFold(nodes[i].Name, name) || nodes[i].ID == name {
-			n = &nodes[i]
+	n, ok := FindNode(nodes, name)
+	if !ok {
+		return nil, Node{}, fmt.Errorf("%w: %s", ErrNoNode, name)
+	}
+	return c.forNode(ctx, n)
+}
+
+// FindNode matches an exact ID first, then a case-insensitive name.
+func FindNode(nodes []Node, name string) (Node, bool) {
+	var named Node
+	for _, n := range nodes {
+		if n.ID == name {
+			return n, true
+		}
+		if strings.EqualFold(n.Name, name) {
+			named = n
+		}
+	}
+	return named, named.ID != ""
+}
+
+// ForControl returns a client for the control and its advertised addresses.
+func (c *Client) ForControl(ctx context.Context) (*Client, Node, error) {
+	view, err := c.directory(ctx)
+	if err != nil {
+		return nil, Node{}, err
+	}
+	if view.Control == "" {
+		return nil, Node{}, fmt.Errorf("%w: control", ErrNoNode)
+	}
+	n := Node{ID: view.Control, Name: "control", Self: view.Control == view.Self, Control: true}
+	for _, node := range view.Nodes {
+		if node.ID == view.Control {
+			n = node
 			break
 		}
 	}
-	if n == nil {
-		return nil, Node{}, fmt.Errorf("%w: %s", ErrNoNode, name)
+	for _, u := range view.ControlURLs {
+		if !slices.ContainsFunc(n.Addrs, func(a Addr) bool { return a.URL == u }) {
+			n.Addrs = append(n.Addrs, Addr{URL: u})
+		}
 	}
+	if !n.Self && len(n.Addrs) == 0 {
+		return nil, Node{}, ErrForbidden
+	}
+	return c.forNode(ctx, n)
+}
+
+func (c *Client) forNode(ctx context.Context, n Node) (*Client, Node, error) {
 	if n.Self {
-		return c, *n, nil
+		return c, n, nil
 	}
 	var errs []string
 	for _, a := range n.Addrs {
 		id, _, err := c.Probe(ctx, a.URL)
 		if err == nil && id == n.ID {
 			nc, err := New(a.URL, c.token, c.hc)
-			return nc, *n, err
+			return nc, n, err
 		}
 		if err == nil {
 			err = errors.New("reaches another machine")
 		}
 		errs = append(errs, a.URL+": "+err.Error())
 	}
-	return nil, *n, fmt.Errorf("machine %s is offline or unreachable (%s)", n.Name, strings.Join(errs, "; "))
+	return nil, n, fmt.Errorf("machine %s is offline or unreachable (%s)", n.Name, strings.Join(errs, "; "))
 }
 
 // Stat says whether a remote path is a file, a folder or missing.
@@ -585,6 +667,19 @@ func (c *Client) SetGrants(ctx context.Context, userID string, grants []Grant) e
 	return c.api(ctx, http.MethodPut, "api/admin/users/"+url.PathEscape(userID)+"/grants", map[string]any{"grants": grants}, nil)
 }
 
+// Manage calls a management endpoint and returns its response fields.
+// A successful empty response is reported as {"ok":true}.
+func (c *Client) Manage(ctx context.Context, method, endpoint string, in any) (map[string]any, error) {
+	var out map[string]any
+	if err := c.api(ctx, method, endpoint, in, &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = map[string]any{"ok": true}
+	}
+	return out, nil
+}
+
 // api calls a JSON endpoint and turns its {"error"} answer into an error.
 func (c *Client) api(ctx context.Context, method, p string, in, out any) error {
 	var body io.Reader
@@ -633,5 +728,7 @@ func (c *Client) api(ctx context.Context, method, p string, in, out any) error {
 	if out == nil || res.StatusCode == http.StatusNoContent {
 		return nil
 	}
-	return json.NewDecoder(res.Body).Decode(out)
+	dec := json.NewDecoder(res.Body)
+	dec.UseNumber()
+	return dec.Decode(out)
 }

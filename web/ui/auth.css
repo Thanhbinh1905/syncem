@@ -36,6 +36,11 @@ a { color: var(--info); }
   width: 84px; height: 24px; background: color-mix(in srgb, var(--tape) 75%, transparent); transform: rotate(calc(-3deg * var(--tilt)));
 }
 .card.shake { animation: shake .45s; }
+.join-card { width: min(100%, 540px); }
+.join-card .go { margin-top: 10px; padding-inline: 20px; }
+@media (max-width: 480px) {
+  .join-card .code-box { min-height: min(9lh, 38dvh); }
+}
 
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand > svg { width: 42px; height: 42px; flex: none; fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

@@ -70,8 +70,8 @@ func csrf(next http.Handler) http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
 			p := r.URL.Path
-			tokenLogin := p == "/api/token" && r.Method == http.MethodPost
-			if strings.HasPrefix(p, "/api/") && !tokenLogin && !strings.HasPrefix(p, "/api/cluster/") && r.Header.Get("X-Syncem") == "" {
+			publicLogin := r.Method == http.MethodPost && (p == "/api/token" || p == "/api/device/start" || p == "/api/device/poll")
+			if strings.HasPrefix(p, "/api/") && !publicLogin && !strings.HasPrefix(p, "/api/cluster/") && r.Header.Get("X-Syncem") == "" {
 				http.Error(w, "missing X-Syncem header", http.StatusForbidden)
 				return
 			}

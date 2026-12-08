@@ -349,6 +349,12 @@ async function pageAccount(view) {
       <button type="button" class="tile" id="new-agent"><span class="ico green">${svg("term")}</span><span class="tile-t"><span class="hl">${i18n("ui.agent-token")}</span></span><span class="tile-s">${i18n("ui.for-cli-and-scripts")}</span></button>
     </div>
 
+    <section class="section card">
+      <h3>${i18n("device.connectLink")}</h3>
+      <p class="hint">${i18n("device.connectHint")}</p>
+      ${copyBox(D.connect_link, i18n("device.connectLink"))}
+    </section>
+
     ${fold({ id: "acc-theme", icon: "palette", tint: "yellow", title: i18n("theme.title"), open: true,
       body: `<p class="hint">${i18n("theme.hint")}</p><div class="themes" data-themes><p class="lead"><span class="spin"></span>${i18n("ui.loading")}</p></div>` })}
     ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.active-tokens"), meta: count(tokens.length),
@@ -356,6 +362,7 @@ async function pageAccount(view) {
     ${fold({ id: "acc-devices", icon: "phone", title: i18n("ui.signed-in-devices"), meta: count(browsers.length), open: true,
       body: `<ul class="items">${browsers.map(sessionItem).join("")}</ul>` })}`;
 
+  bindCopy(view);
   $("#pw-open").onclick = passwordSheet;
   $$("[data-end]", view).forEach((b) => (b.onclick = async () => {
     const s = mine.sessions.find((x) => x.id === b.dataset.end);
@@ -533,24 +540,18 @@ function nodeOptions(nodes, selected) {
 
 function tokenSheet(kind, nodes) {
   const mount = kind === "mount";
-  const connections = !mount && !nodes.some((n) => n.self)
-    ? [{ id: D.node, name: D.node_name, self: true, addrs: D.addrs }, ...nodes]
-    : nodes;
-  const suggested = P.connectionNode(connections, location.origin);
   const sheet = openSheet(`
     <h3>${mount ? i18n("ui.mount-a-drive") : i18n("ui.agent-token")}</h3>
     <p class="desc">${i18n("token.portable")}</p>
     <form>
       <label class="f"><span>${i18n("ui.label")}</span><input name="name" placeholder="${mount ? i18n("ui.macbook-finder") : i18n("ui.my-agent")}" autocomplete="off"></label>
-      <fieldset class="token-section">
-        <legend>${i18n("token.connectThrough")}</legend>
-        <p class="hint">${i18n(mount ? "token.mountConnection" : "token.agentConnection")}</p>
-        <div class="token-connection">
-          <label class="f"><span>${i18n("token.machine")}</span><select name="connection">${nodeOptions(connections, suggested?.id)}</select></label>
-          <label class="f"><span>${i18n("token.address")}</span><select name="addr" required aria-describedby="token-reach"></select></label>
-        </div>
-        <p class="hint" id="token-reach" aria-live="polite"></p>
-      </fieldset>
+      <label class="f"><span>${i18n("token.expiry")}</span><select name="expiry">
+        <option value="7d">${i18n("token.days7")}</option>
+        <option value="30d">${i18n("token.days30")}</option>
+        <option value="90d" selected>${i18n("token.days90")}</option>
+        <option value="1y">${i18n("token.year1")}</option>
+        <option value="never">${i18n("token.never")}</option>
+      </select></label>
       <fieldset class="token-section">
         <legend>${i18n("token.access")}</legend>
         <label class="tick"><input type="radio" name="mode" value="all" checked> ${i18n("token.all")}</label>
@@ -570,29 +571,14 @@ function tokenSheet(kind, nodes) {
   const rows = $("[data-scopes]", f);
   const add = $("[data-add-scope]", f);
   const submit = $("button[type=submit]", f);
-  const node = () => connections.find((n) => n.id === f.connection.value);
-  let addrs = [];
-  const reach = () => {
-    const a = addrs.find((a) => a.url === f.addr.value);
-    const key = !a ? "token.noAddress" : P.isPublic(a.kind) ? "token.publicReach" : a.kind === "tailscale" ? "token.tailnetReach" : isLoopback(a.url) ? "token.localReach" : "token.directReach";
-    $("#token-reach", f).textContent = i18n(key);
-  };
   let issuing = false;
-  const ready = () => (submit.disabled = issuing || !f.addr.value || (f.mode.value === "limited" && !rows.children.length));
-  f.connection.onchange = () => {
-    addrs = P.connectionAddrs(node(), location.origin);
-    f.addr.innerHTML = addrs.map((a) => `<option value="${esc(a.url)}">${esc(a.kind === "current" ? i18n("ui.current-address") : P.label(a.kind))}: ${esc(a.url)}</option>`).join("");
-    reach();
-    ready();
-  };
-  f.addr.onchange = reach;
-  f.connection.onchange();
+  const ready = () => (submit.disabled = issuing || (f.mode.value === "limited" && !rows.children.length));
   let next = 0;
   const addScope = (focus) => {
     const id = `token-folder-${++next}`;
     rows.insertAdjacentHTML("beforeend", `
       <div class="token-scope">
-        <label class="f"><span>${i18n("token.machine")}</span><select name="scope-node">${nodeOptions(nodes, nodes.find((n) => n.id === f.connection.value)?.id || nodes[0]?.id)}</select></label>
+        <label class="f"><span>${i18n("token.machine")}</span><select name="scope-node">${nodeOptions(nodes, nodes.find((n) => n.self)?.id || nodes[0]?.id)}</select></label>
         <div class="token-folder">
           <label class="f"><span>${i18n("token.folder")}</span><input name="path" aria-describedby="${id}-status" placeholder="/Photos" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <ul class="token-suggestions" aria-label="${i18n("token.suggestions")}"></ul>
@@ -622,7 +608,7 @@ function tokenSheet(kind, nodes) {
   f.onsubmit = (e) => {
     e.preventDefault();
     if (submit.disabled) return;
-    const body = { name: f.name.value.trim(), kind };
+    const body = { name: f.name.value.trim(), kind, expiry: f.expiry.value };
     if (f.mode.value === "limited") {
       body.scopes = $$(".token-scope", rows).map((row) => ({
         node_id: $("[name=scope-node]", row).value,
@@ -630,10 +616,10 @@ function tokenSheet(kind, nodes) {
         access: $("[name=access]", row).value,
       }));
     }
-    const server = f.addr.value.replace(/\/$/, "");
-    const selected = node();
+    const eligible = body.scopes ? nodes.filter((n) => body.scopes.some((s) => s.node_id === n.id)) : nodes;
+    const selected = P.connectionNode(eligible, location.origin);
     issuing = true;
-    busy(submit, async () => showToken(kind, await call("POST", "/api/me/tokens", body), selected, server)).finally(() => {
+    busy(submit, async () => showToken(kind, await call("POST", "/api/me/tokens", body), selected)).finally(() => {
       issuing = false;
       ready();
     });
@@ -697,8 +683,9 @@ function bindScopeLookup(row) {
   access.onchange = describe;
 }
 
-function showToken(kind, res, node, server) {
+function showToken(kind, res, node) {
   if (kind === "mount") {
+    const server = node?.self ? res.server : P.connectionAddrs(node, location.origin)[0]?.url || res.server;
     openSheet(`
       <h3>${i18n("manage.drive")} ${i18n("ui.of")}${esc(node?.name || i18n("ui.this-device"))}</h3>
       <div class="warn-note">${i18n("ui.this-token-is-shown-only-once-save-it-in-a-password-ma")}</div>
@@ -720,7 +707,7 @@ function showToken(kind, res, node, server) {
     <div class="warn-note">${i18n("ui.this-token-is-shown-only-once")}</div>
     ${copyBox(res.token, "token")}
     <p class="kv">${i18n("ui.for-use-with-the-syncem-cli-or-agent-skill")}</p>
-    ${copyBox(`export SYNCEM_SERVER=${shq(server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, i18n("ui.environment-variables"))}
+    ${copyBox(`export SYNCEM_SERVER=${shq(res.server)}\nexport SYNCEM_TOKEN=${shq(res.token)}`, i18n("ui.environment-variables"))}
     <div class="sheet-buttons"><button type="button" class="btn primary" data-cancel>${i18n("ui.done")}</button></div>`, { wide: true, onClose: render });
 }
 
@@ -1416,12 +1403,13 @@ function joinSheet() {
       const res = await call("POST", "/api/admin/join-codes", { urls });
       openSheet(`
         <h3>${i18n("ui.join-code")}</h3>
-        ${copyBox(res.code, i18n("ui.joinCode.label"))}
+        ${copyRow(i18n("join.link"), res.url)}
+        ${copyRow(i18n("ui.joinCode.label"), res.code)}
         <p class="hint">${i18n("ui.one-time-code")}${esc(fmtLeft(res.expires))}.</p>
         <ol class="steps">
           <li>${i18n("ui.install-on-new-device-with-join-code")}</li>
         </ol>
-        ${copyBox(`curl -fsSL https://raw.githubusercontent.com/Thanhbinh1905/syncem/main/scripts/install.sh | sh -s -- --user --join ${res.code}`, i18n("ui.install-command"))}
+        ${copyBox(res.install_command, i18n("ui.install-command"))}
         <ol class="steps" start="2">
           <li>${i18n("ui.if-syncem-is-already-installed-open-its-page-on-the-ne")}</li>
           <li>${i18n("ui.the-new-device-will-appear-here-in-a-few-seconds-then")}</li>

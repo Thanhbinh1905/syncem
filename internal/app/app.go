@@ -57,6 +57,10 @@ var ErrJoined = errors.New("joined a cluster")
 
 // New builds a node from its configuration. Background work stops with ctx.
 func New(ctx context.Context, cfg config.Server, log *slog.Logger, version string) (*App, error) {
+	return NewWithClock(ctx, cfg, log, version, time.Now)
+}
+
+func NewWithClock(ctx context.Context, cfg config.Server, log *slog.Logger, version string, now func() time.Time) (*App, error) {
 	a := &App{}
 	ok := false
 	defer func() {
@@ -64,7 +68,6 @@ func New(ctx context.Context, cfg config.Server, log *slog.Logger, version strin
 			a.Close()
 		}
 	}()
-	now := time.Now
 	state := func(name string) string { return filepath.Join(cfg.StateDir, name) }
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err

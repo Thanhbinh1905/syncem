@@ -121,8 +121,10 @@ func TestAddDeviceCopyClarifiesAddressesAndNextStep(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(string(source), "--join ${res.code}") {
-		t.Fatal("join code view does not show the install command with --join")
+	for _, field := range []string{`copyRow(i18n("join.link"), res.url)`, `copyBox(res.install_command, i18n("ui.install-command"))`} {
+		if !strings.Contains(string(source), field) {
+			t.Fatalf("join code view is missing %s", field)
+		}
 	}
 }
 

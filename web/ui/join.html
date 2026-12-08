@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="__THEME_ID__">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="__THEME_COLOR__">
+  <meta name="color-scheme" content="__THEME_SCHEME__">
+  <link rel="icon" href="__ASSETS_PREFIX__icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__tokens.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__language.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__auth.css">
+  <link rel="stylesheet" href="__THEME_CSS__" id="theme-css">
+  <title>__MSG_join.title__</title>
+</head>
+<body data-page="join">
+  <div class="lang-switch auth-lang" role="group" aria-label="__MSG_lang.switch__" data-lang-switch><button type="button" lang="vi" data-lang="vi">VI</button><button type="button" lang="en" data-lang="en">EN</button></div>
+  <main class="card join-card">
+    <h1>__MSG_join.title__</h1>
+    <p class="notice-text" id="join-missing">__MSG_join.missing__</p>
+    <div id="join-ready" hidden>
+      <p class="sub">__MSG_join.instructions__</p>
+      <label class="field" for="join-command"><span>__MSG_join.install__</span></label>
+      <textarea id="join-command" class="code-box" rows="6" readonly spellcheck="false" data-template="__JOIN_INSTALL__"></textarea>
+      <button type="button" class="go" id="join-copy">__MSG_join.copy__</button>
+      <p class="foot" id="join-copied" role="status" hidden>__MSG_join.copied__</p>
+    </div>
+  </main>
+  <script type="application/json" id="language-catalog">__LANG_CATALOG__</script>
+  <script src="__ASSETS_PREFIX__language.js"></script>
+  <script src="__ASSETS_PREFIX__join.js"></script>
+</body>
+</html>

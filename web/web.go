@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"io/fs"
@@ -34,6 +35,8 @@ type Pages struct {
 	index   []byte
 	manage  []byte
 	handoff []byte
+	join    []byte
+	device  []byte
 	auth    *template.Template
 	share   *template.Template
 
@@ -73,6 +76,12 @@ func NewPages(themes *theme.Registry) (*Pages, error) {
 	if p.handoff, err = page("handoff.html"); err != nil {
 		return nil, err
 	}
+	if p.join, err = page("join.html"); err != nil {
+		return nil, err
+	}
+	if p.device, err = page("device.html"); err != nil {
+		return nil, err
+	}
 	funcs := template.FuncMap{
 		"asset": func(name string) string { return prefix + name },
 		"json": func(v any) (string, error) {
@@ -106,11 +115,24 @@ func (p *Pages) Manage(w http.ResponseWriter, r *http.Request, status int, data 
 	return p.writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
 }
 
+func (p *Pages) Device(w http.ResponseWriter, r *http.Request, data any) error {
+	return p.writeData(w, r, http.StatusOK, p.device, "__DEVICE_DATA__", data)
+}
+
 // Handoff writes the page that receives a login from another node.
 func (p *Pages) Handoff(w http.ResponseWriter, r *http.Request) error {
 	out := withTheme(p.handoff, p.Theme(w, r))
 	writeHTML(w, http.StatusOK)
 	_, err := w.Write(withLanguage(out, LanguageFromRequest(r)))
+	return err
+}
+
+func (p *Pages) Join(w http.ResponseWriter, r *http.Request, installCommand string) error {
+	page := bytes.Replace(p.join, []byte("__JOIN_INSTALL__"), []byte(html.EscapeString(installCommand)), 1)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	writeHTML(w, http.StatusOK)
+	_, err := w.Write(withLanguage(withTheme(page, p.Theme(w, r)), LanguageFromRequest(r)))
 	return err
 }
 

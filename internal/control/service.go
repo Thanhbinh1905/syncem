@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -36,6 +37,8 @@ var (
 	ErrNodeUnknown    = errors.New("unknown node")
 )
 
+const DefaultTokenTTL = 90 * 24 * time.Hour
+
 const (
 	inviteTTL   = 7 * 24 * time.Hour
 	joinCodeTTL = 24 * time.Hour
@@ -54,6 +57,7 @@ type Service struct {
 	changed   chan struct{}
 	setupCode string
 	dirty     bool
+	devices   deviceFlow
 }
 
 // Open loads the control file, creating a new cluster with this node as its
@@ -331,6 +335,10 @@ func (s *Service) Login(name, password string) (policy.User, error) {
 func (s *Service) NewSession(userID, kind, name string, ttl time.Duration, scopes []policy.Grant, ip string) (string, policy.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.newSessionLocked(userID, kind, name, ttl, scopes, ip)
+}
+
+func (s *Service) newSessionLocked(userID, kind, name string, ttl time.Duration, scopes []policy.Grant, ip string) (string, policy.Session, error) {
 	u := s.userLocked(userID)
 	if u == nil || u.Locked {
 		return "", policy.Session{}, ErrNotFound
@@ -904,7 +912,10 @@ type JoinCode struct {
 	ClusterID string   `json:"c"`
 }
 
-const joinPrefix = "sj1."
+const (
+	joinPrefix = "sj1."
+	JoinPath   = "/__syncem/join"
+)
 
 // Encode renders the code as one copyable string.
 func (c JoinCode) Encode() string {
@@ -912,11 +923,16 @@ func (c JoinCode) Encode() string {
 	return joinPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// ParseJoinCode reads a code made by Encode.
+// ParseJoinCode reads a bare code or a join link. Only addresses inside the code are used.
 func ParseJoinCode(s string) (JoinCode, error) {
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, joinPrefix) {
-		return JoinCode{}, ErrBadCode
+		u, err := url.Parse(s)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+			u.Path != JoinPath || u.RawQuery != "" || u.ForceQuery || !strings.HasPrefix(u.Fragment, joinPrefix) {
+			return JoinCode{}, ErrBadCode
+		}
+		s = u.Fragment
 	}
 	b, err := base64.RawURLEncoding.DecodeString(s[len(joinPrefix):])
 	var c JoinCode

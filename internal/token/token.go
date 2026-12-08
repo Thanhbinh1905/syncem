@@ -45,7 +45,19 @@ func Verify(key ed25519.PublicKey, token string) (Claims, error) {
 	if err != nil || !ed25519.Verify(key, []byte(head), sig) {
 		return Claims{}, ErrInvalid
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(head[len(tokenPrefix):])
+	return ReadClaims(token)
+}
+
+// ReadClaims decodes the payload without verifying it. Use only for local metadata.
+func ReadClaims(token string) (Claims, error) {
+	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 4096 {
+		return Claims{}, ErrInvalid
+	}
+	i := strings.LastIndexByte(token, '.')
+	if i <= len(tokenPrefix) {
+		return Claims{}, ErrInvalid
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(token[len(tokenPrefix):i])
 	if err != nil {
 		return Claims{}, ErrInvalid
 	}
