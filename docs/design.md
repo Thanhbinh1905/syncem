@@ -102,6 +102,7 @@ Put visible copy in `web/ui/catalog.json` with `vi` and `en` entries, then rende
 A theme is CSS, fonts and pictures with a `theme.json` and a `preview.png`; [themes/template/README.md](../themes/template/README.md) is the format. Notebook, Pixel Paper and Arcade are built in. Core styles sit in the CSS layer `syncem` and read design tokens, so a theme's unlayered rules win; markup exposes stable classes, `data-page` and `data-icon` slots.
 
 - An admin installs a theme from a public GitHub repository: the control takes the latest release, else the default branch, downloads that commit's archive, checks it and stores it under its content hash. Updates happen only when an admin confirms one.
+- Account's Theme section and the GitHub install sheet link to the theme guide in a new tab. The link loads no external resources on the syncem page.
 - The policy lists installed themes by ID and hash, and each user's choice. Members fetch missing archives from the control and check them again.
 - Checks refuse scripts, HTML, `@import`, any `url()` outside the theme, unsafe SVG, mislabelled files, links and paths that leave the archive, and size limits. Pages also send a Content-Security-Policy that loads styles, fonts and pictures from the node only; theme files are served with a sandbox policy.
 - The signed-in user's theme wins, then a cookie the browser keeps for sign-in pages, then Notebook.

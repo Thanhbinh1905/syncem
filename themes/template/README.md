@@ -2,7 +2,7 @@
 
 A theme changes how every syncem page looks: the file list, the account and admin pages, sign-in, invite, setup and the hand-off page. It holds CSS, fonts and pictures only. It cannot change the HTML or run code, so a theme from a stranger is safe to install.
 
-This folder is a working theme called Starter. Copy it, replace this README with your own and `preview.png` with a screenshot of your theme, change the rest, publish it as a public GitHub repository, and any syncem admin can install it by typing `your-name/your-repo`.
+Start with the working Starter theme in this folder. You can preview your changes locally before publishing the theme on GitHub.
 
 Contents:
 
@@ -22,12 +22,17 @@ Contents:
 
 ## Quick start
 
-```sh
-cp -r themes/template ~/my-theme          # or download this folder
-syncem serve --theme-dir ~/my-theme
-```
+1. [Install syncem](../../README.md). Download and extract the [syncem source ZIP](https://github.com/Thanhbinh1905/syncem/archive/refs/heads/main.zip), or use an existing clone.
+2. From the repository folder, copy the template and start a separate preview node:
 
-Open syncem, go to **Account → Theme**, and pick **Starter** (it is listed last, with your author name). The page tries it on; press **Apply** to keep it. Edit `theme.css`, reload the page, and the change shows. If an edit breaks a rule, the server log says which, and the page keeps the last good version.
+   ```sh
+   cp -r themes/template ~/my-theme
+   syncem serve --theme-dir ~/my-theme --addr 127.0.0.1:7461 \
+     --root ~/syncem-preview/files --state-dir ~/syncem-preview/state
+   ```
+
+3. On the first run, open [http://127.0.0.1:7461/setup](http://127.0.0.1:7461/setup) and use the setup code from the terminal. Sign in and choose **Account → Theme → Starter**. Select **Apply** to keep the theme on reload.
+4. Give your theme a name in `theme.json`, edit `theme.css`, and reload to see your changes. If an edit fails validation, syncem logs the error and keeps the last valid version.
 
 ## Files
 
@@ -337,26 +342,22 @@ syncem checks a theme when you run `--theme-dir`, when an admin checks a reposit
 
 ## Preview locally
 
-```sh
-syncem serve --theme-dir ~/my-theme
-```
-
-or `SYNCEM_THEME_DIR=~/my-theme` in the server's settings. The folder is checked at start, and the server refuses to start with the error if it is not valid. The theme appears in **Account → Theme** with ID `local`; each page load picks up your edits. Check:
+Start syncem with `--theme-dir` as shown in [Quick start](#quick-start), or set `SYNCEM_THEME_DIR` to the theme folder. If the folder is invalid at startup, syncem exits and prints the validation error. Check:
 
 - the file list, a folder with uploads in progress, an empty folder, the ⋮ menu, the photo viewer and the text editor;
 - every tab of the admin pages and a dialog such as **Change password**;
-- the sign-in page signed out (open a private window), with a wrong password;
+- the sign-in page, including the error after a wrong password;
 - a phone width (390 px) and a desktop width;
 - both languages (the **EN** / **VI** button): Vietnamese text is longer and has accents.
 
-To try it signed out, apply it once while signed in: the browser remembers the theme for the sign-in pages.
+To preview the sign-in page, apply the theme, then sign out in the same browser. The browser remembers the theme.
 
 ## Publish and install
 
-1. Create a **public** GitHub repository, for example `your-name/syncem-theme-paper`, with `theme.json` at the top level, or in one top folder such as `paper/theme.json`. With a folder, syncem installs only that folder, and a script anywhere in the repository still rejects the theme.
-2. Push the files. Optionally create a release: syncem installs the latest release, or the default branch when there is none.
-3. In syncem, an admin goes to **Account → Theme → Install from GitHub** and types `your-name/syncem-theme-paper` (a full `https://github.com/...` link also works). syncem shows the repository, its description, stars, the release or branch, the commit and your preview, checks the theme, and installs it on confirmation.
-4. Everyone on that syncem picks it on their own account page. The theme reaches the other machines of the network by itself.
+1. Replace `preview.png` with a screenshot of your theme and replace this README with your own.
+2. Create a **public** GitHub repository and push the contents of `my-theme` so `theme.json`, `theme.css`, and `preview.png` are at the root. Do not include the full syncem repository: scripts and HTML make the install fail. If you publish a release, syncem uses the latest release instead of the default branch.
+3. As an admin, open **Account → Theme → Install from GitHub**. Enter `your-name/syncem-theme-paper` or its full GitHub URL. Select **Check**, review the preview, then confirm the install.
+4. Users can now pick the theme on their account page.
 
 To ship an update, push and create a new release. Admins press ⋮ → **Check for an update** on the theme; syncem shows the new commit and installs it when they confirm. Nothing updates on its own.
 
