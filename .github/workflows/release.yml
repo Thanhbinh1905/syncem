@@ -11,24 +11,63 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Read release key
+        run: |
+          key=$(sed -n "s/^RELEASE_KEY='\([^']*\)'$/\1/p" scripts/install.sh)
+          if [[ ! "$key" =~ ^RW[A-Za-z0-9+/]{54}$ ]]; then
+            echo 'Configure the Minisign public key in scripts/install.sh before publishing a release.' >&2
+            exit 1
+          fi
+          echo "RELEASE_KEY=$key" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go test -race ./...
       - name: Build
         run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9][a-zA-Z0-9.+-]*$ ]]
           mkdir dist
+          assets=$(mktemp)
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             os=${target%/*}; arch=${target#*/}
             dir=$(mktemp -d)
             bin=syncem; [ "$os" = windows ] && bin=syncem.exe
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o "$dir/$bin" ./cmd/syncem
+              -ldflags "-s -w -X main.version=$GITHUB_REF_NAME -X github.com/Thanhbinh1905/syncem/internal/release.publicKey=$RELEASE_KEY" \
+              -o "$dir/$bin" ./cmd/syncem
             cp LICENSE README.md "$dir/"
-            tar -czf "dist/syncem_${os}_${arch}.tar.gz" -C "$dir" .
-          done
-          (cd dist && sha256sum * > checksums.txt)
+            cp -R deployments/systemd "$dir/"
+            name=syncem_${os}_${arch}.tar.gz
+            tar -czf "dist/$name" -C "$dir" .
+            digest=$(sha256sum < "dist/$name")
+            jq -cn --arg name "$name" --arg os "$os" --arg arch "$arch" \
+              --argjson size "$(stat -c %s "dist/$name")" --arg sha256 "${digest%% *}" \
+              '{name: $name, os: $os, arch: $arch, size: $size, sha256: $sha256}'
+          done > "$assets"
+          {
+            printf '{\n"version":"%s",\n"assets":[\n' "$GITHUB_REF_NAME"
+            awk 'NR > 1 { print previous "," } { previous = $0 } END { print previous }' "$assets"
+            printf ']\n}\n'
+          } > dist/manifest.json
+          jq -r '.assets[] | "\(.sha256)  \(.name)"' dist/manifest.json > dist/checksums.txt
+      - name: Sign release manifest
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ] || [ -z "$MINISIGN_PASSWORD" ]; then
+            echo 'Set MINISIGN_SECRET_KEY and MINISIGN_PASSWORD before publishing a release.' >&2
+            exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          umask 077
+          secret_key=$(mktemp)
+          trap 'rm -f "$secret_key"' EXIT
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$secret_key"
+          printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$secret_key" -m dist/manifest.json
+          minisign -Vm dist/manifest.json -P "$RELEASE_KEY"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag
