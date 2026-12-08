@@ -18,6 +18,7 @@
 set -eu
 
 REPO="Thanhbinh1905/syncem"
+RELEASE_KEY='RWSVck5WdCvdctKO26cL7/+b18+3qZpFuWtMr06DoK0KJ03o1s/ulT53'
 MODE=""
 BINARY=""
 SHARE=""
@@ -28,6 +29,8 @@ RELAY_HOST=""
 NODE_NAME=""
 RELAY_NAME=""
 YES=0
+release_dir=
+tag=
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -71,6 +74,8 @@ case "$MODE" in
     RUN_HOME=$(getent passwd "$RUN_USER" | cut -d: -f6)
     BIN_DIR=/usr/local/bin
     CONF_DIR=/etc/syncem
+    UNIT_DIR=/etc/systemd/system
+    SCOPE=system
     ENV_FILE=$CONF_DIR/syncem.env
     STATE_DIR=/var/lib/syncem
     RESTART="sudo systemctl restart syncem"
@@ -80,6 +85,8 @@ case "$MODE" in
     RUN_HOME=$HOME
     BIN_DIR=$HOME/.local/bin
     CONF_DIR=$HOME/.config/syncem
+    UNIT_DIR=$HOME/.config/systemd/user
+    SCOPE=user
     ENV_FILE=$CONF_DIR/server.env
     STATE_DIR=$HOME/.local/state/syncem
     RESTART="systemctl --user restart syncem"
@@ -130,38 +137,147 @@ if [ -n "$SHARE" ]; then
   SHARE=$(cd "$SHARE" && pwd)
 fi
 
+record_install() {
+  mkdir -p "$CONF_DIR"
+  units=
+  if [ -f "$UNIT_DIR/syncem.service" ]; then
+    units='"syncem.service"'
+  fi
+  if [ "$SCOPE" = system ] && [ -f "$UNIT_DIR/syncem-relay.service" ]; then
+    units=${units:+$units,}'"syncem-relay.service"'
+  fi
+  record=$(mktemp "$CONF_DIR/.install.XXXXXX")
+  INSTALL_BINARY=$BIN_DIR/syncem INSTALL_VERSION=$installed_version INSTALL_SCOPE=$SCOPE INSTALL_UNITS=$units LC_ALL=C awk '
+    function quote(s,    i, c, out) {
+      out = "\""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\"" || c == "\\") out = out "\\" c
+        else if (c in controls) out = out controls[c]
+        else out = out c
+      }
+      return out "\""
+    }
+    BEGIN {
+      for (i = 1; i < 32; i++) controls[sprintf("%c", i)] = sprintf("\\u%04x", i)
+      printf "{\"binary_path\":%s,\"scope\":%s,\"units\":[%s],\"version\":%s}\n",
+        quote(ENVIRON["INSTALL_BINARY"]), quote(ENVIRON["INSTALL_SCOPE"]),
+        ENVIRON["INSTALL_UNITS"], quote(ENVIRON["INSTALL_VERSION"])
+    }' > "$record"
+  mv -f "$record" "$CONF_DIR/install.json"
+}
+
+valid_tag() {
+  case "$1" in *[!a-zA-Z0-9.+-]*) return 1 ;; esac
+  case "$1" in v[0-9]*) return 0 ;; *) return 1 ;; esac
+}
+
+release=https://github.com/$REPO/releases
+latest_tag() {
+  latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$release/latest") || die "could not find the latest release"
+  resolved=${latest#"$release/tag/"}
+  valid_tag "$resolved" || die "invalid latest release URL: $latest"
+  printf '%s\n' "$resolved"
+}
+
+# The release workflow writes one compact asset per line in this field order.
+manifest_asset() {
+  LC_ALL=C awk -F '[,:"]+' -v tag="$tag" -v name="$asset" -v os="$os" -v arch="$arch" '
+    function reject() { invalid = 1; exit 1 }
+    NR == 1 { if ($0 != "{") reject(); next }
+    NR == 2 { if ($0 != "\"version\":\"" tag "\",") reject(); next }
+    NR == 3 { if ($0 != "\"assets\":[") reject(); next }
+    closed == 1 { if ($0 != "}") reject(); closed = 2; next }
+    closed == 2 { reject() }
+    $0 == "]" { if (!last_asset) reject(); closed = 1; next }
+    {
+      if (last_asset || $0 !~ /^\{"name":"[a-z0-9_.-]+","os":"[a-z0-9]+","arch":"[a-z0-9]+","size":[1-9][0-9]*,"sha256":"[0-9a-f]+"\},?$/ || length($11) != 64) reject()
+      last_asset = $0 !~ /,$/
+      if ($3 == name) {
+        if (++matches != 1 || $5 != os || $7 != arch) reject()
+        size = $9
+        digest = $11
+      }
+    }
+    END { if (invalid || closed != 2 || matches != 1) exit 1; print size, digest }
+  ' "$1"
+}
+
 # 1. Binary
-mkdir -p "$BIN_DIR"
-if [ -n "$BINARY" ]; then
-  install -m 0755 "$BINARY" "$BIN_DIR/syncem"
-else
+if [ -z "$BINARY" ]; then
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
   case "$(uname -m)" in
     x86_64|amd64) arch=amd64 ;;
     aarch64|arm64) arch=arm64 ;;
     *) die "unsupported CPU $(uname -m)" ;;
   esac
-  url="https://github.com/$REPO/releases/latest/download/syncem_${os}_${arch}.tar.gz"
+  tag=$(latest_tag)
+  asset=syncem_${os}_${arch}.tar.gz
+  url=$release/download/$tag
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  say "downloading $url"
-  curl -fsSL "$url" | tar -xz -C "$tmp"
-  install -m 0755 "$tmp/syncem" "$BIN_DIR/syncem"
+  say "downloading $url/$asset"
+  curl -fsSL -o "$tmp/manifest.json" "$url/manifest.json"
+  curl -fsSL -o "$tmp/manifest.json.minisig" "$url/manifest.json.minisig"
+  if command -v minisign >/dev/null 2>&1; then
+    minisign -Vm "$tmp/manifest.json" -x "$tmp/manifest.json.minisig" -P "$RELEASE_KEY" -q || die "release manifest signature verification failed"
+  else
+    printf '%s\n' 'warning: minisign not found; checking SHA-256 only' >&2
+  fi
+  metadata=$(manifest_asset "$tmp/manifest.json") || die "invalid release manifest for $tag/$asset"
+  read -r size digest <<METADATA
+$metadata
+METADATA
+  curl -fsSL -o "$tmp/$asset" "$url/$asset"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum < "$tmp/$asset")
+  else
+    actual=$(shasum -a 256 < "$tmp/$asset")
+  fi
+  [ "${actual%% *}" = "$digest" ] || die "release archive SHA-256 mismatch: $asset"
+  [ "$(wc -c < "$tmp/$asset")" -eq "$size" ] || die "release archive size mismatch: $asset"
+  release_dir=$tmp/archive
+  mkdir "$release_dir"
+  tar -xzf "$tmp/$asset" -C "$release_dir"
+  BINARY=$release_dir/syncem
 fi
-say "installed: $BIN_DIR/syncem ($("$BIN_DIR/syncem" version))"
-[ "$MODE" = none ] && exit 0
+mkdir -p "$BIN_DIR"
+install -m 0755 "$BINARY" "$BIN_DIR/syncem"
+if [ -n "$tag" ]; then
+  installed_version=$tag
+else
+  version_output=$("$BIN_DIR/syncem" version) || die "could not read the installed syncem version"
+  installed_version=${version_output#syncem }
+fi
+say "installed: $BIN_DIR/syncem (syncem $installed_version)"
+if [ "$MODE" = none ]; then
+  record_install
+  exit 0
+fi
 
-unit_src="https://raw.githubusercontent.com/$REPO/main/deployments/systemd"
-here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
 fetch_unit() {
-  if [ -n "$here" ] && [ -f "$here/../deployments/systemd/$1" ]; then cat "$here/../deployments/systemd/$1"
-  else curl -fsSL "$unit_src/$1"; fi
+  if [ -n "$release_dir" ]; then
+    cat "$release_dir/systemd/$1"
+    return
+  fi
+  here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
+  if [ -n "$here" ] && [ -f "$here/../deployments/systemd/$1" ]; then
+    cat "$here/../deployments/systemd/$1"
+  else
+    unit_tag=$installed_version
+    if ! valid_tag "$unit_tag"; then
+      unit_tag=$(latest_tag)
+    fi
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/$unit_tag/deployments/systemd/$1"
+  fi
 }
 
 if [ "$MODE" = relay ]; then
   code=/var/lib/syncem-relay/pairing-code
   case "$RELAY_HOST" in ''|*[!a-zA-Z0-9.:-]*) die "--relay HOST needs a public DNS name or IP address" ;; esac
-  fetch_unit syncem-relay.service | sed "s|@HOST@|$RELAY_HOST|" > /etc/systemd/system/syncem-relay.service
+  unit=$(fetch_unit syncem-relay.service)
+  printf '%s\n' "$unit" | sed "s|@HOST@|$RELAY_HOST|" > "$UNIT_DIR/syncem-relay.service"
+  record_install
   systemctl daemon-reload
   systemctl enable syncem-relay
   systemctl stop syncem-relay
@@ -246,15 +362,19 @@ mkdir -p "$SHARE"
 # 3. Service
 if [ "$MODE" = system ]; then
   unit_root=$(printf '%s' "$SHARE" | sed 's/[%]/%%/g; s/[\\"]/\\&/g; s/[\\&|]/\\&/g')
-  fetch_unit syncem.service | sed "s|@USER@|$RUN_USER|; s|@ROOT@|\"$unit_root\"|" > /etc/systemd/system/syncem.service
+  unit=$(fetch_unit syncem.service)
+  printf '%s\n' "$unit" | sed "s|@USER@|$RUN_USER|; s|@ROOT@|\"$unit_root\"|" > "$UNIT_DIR/syncem.service"
+  record_install
   systemctl daemon-reload
   systemctl enable syncem
   systemctl restart syncem
   AS="sudo -u $RUN_USER"
   LOGS="journalctl -u syncem"
 else
-  mkdir -p "$HOME/.config/systemd/user"
-  fetch_unit syncem-user.service > "$HOME/.config/systemd/user/syncem.service"
+  unit=$(fetch_unit syncem-user.service)
+  mkdir -p "$UNIT_DIR"
+  printf '%s\n' "$unit" > "$UNIT_DIR/syncem.service"
+  record_install
   systemctl --user daemon-reload
   systemctl --user enable syncem
   systemctl --user restart syncem
