@@ -1,0 +1,9 @@
+
+## Standalone setup
+Old MainPID=577
+$ syncem setup
+Already configured (Member, system): http://127.0.0.1:8460
+Running syncem v2.5.1.
+New MainPID=648
+Already configured (Member, system): http://127.0.0.1:8460
+The syncem service was not running and has not been started.

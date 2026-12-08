@@ -1,0 +1,16 @@
+MainPID=74
+ActiveState=active
+syncem v2.4.0
+installed: /home/syncemproof/.local/bin/syncem (syncem v2.5.1)
+MainPID=74
+ActiveState=active
+syncem v2.4.0
+775 /home/syncemproof/.config/syncem
+MainPID=98
+ActiveState=active
+syncem v2.4.0
+installed: /usr/local/bin/syncem (syncem v2.5.1)
+MainPID=98
+ActiveState=active
+syncem v2.4.0
+775 /etc/syncem

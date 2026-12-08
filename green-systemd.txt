@@ -1,0 +1,40 @@
+
+## User service: control
+775 /home/syncemproof/.config/syncem
+Old MainPID=80: syncem v2.4.0
+$ sh install.sh --binary new  # as the user-service owner, in a TTY
+installed: /home/syncemproof/.local/bin/syncem (syncem v2.5.1)
+Already configured (Host, user): http://127.0.0.1:7460
+Running syncem v2.5.1.
+New MainPID=176: syncem v2.5.1
+Syncem-Version: v2.5.1
+700 /home/syncemproof/.config/syncem
+/home/syncemproof/.config/syncem/server.env: OK
+/home/syncemproof/.config/systemd/user/syncem.service: OK
+$ syncem update --check
+Installed: v2.5.1
+Owner:     user (/home/syncemproof/.config/syncem/install.json)
+Units:     syncem.service
+Latest:    v2.5.1
+Active:    syncem.service
+
+## System service: member
+775 /etc/syncem
+Old MainPID=259: syncem v2.4.0
+$ sh install.sh --binary new  # as a non-root user
+$ sh install.sh --binary new  # as root, in a TTY
+installed: /usr/local/bin/syncem (syncem v2.5.1)
+Already configured (Member, system): http://127.0.0.1:8460
+Running syncem v2.5.1.
+New MainPID=334: syncem v2.5.1
+Syncem-Version: v2.5.1
+700 /etc/syncem
+/etc/syncem/syncem.env: OK
+/etc/systemd/system/syncem.service: OK
+/var/lib/syncem/node.json: OK
+$ syncem update --check
+Installed: v2.5.1
+Owner:     system (/etc/syncem/install.json)
+Units:     syncem.service
+Latest:    v2.5.1
+Active:    syncem.service
