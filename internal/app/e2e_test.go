@@ -672,6 +672,10 @@ func TestMemberRelayFromJoinAndAdminOverride(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(body, `"relay_name":"laptop.example.invalid"`) || strings.Contains(body, code) {
 		t.Fatalf("admin node list did not show the inherited name without the secret: %d %s", res.StatusCode, body)
 	}
+	apptest.WaitFor(t, "admin session on the member", func() bool {
+		res, _ := send(t, nil, req{method: "GET", url: member.URL + "/api/me", bearer: tok})
+		return res.StatusCode == http.StatusOK
+	})
 	res, body = send(t, nil, req{method: "GET", url: member.URL + "/api/node/access", bearer: tok})
 	if res.StatusCode != 200 || !strings.Contains(body, memberSettings.RelayNote) {
 		t.Fatalf("Access API did not report the skipped claim: %d %s", res.StatusCode, body)

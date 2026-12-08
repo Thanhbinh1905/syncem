@@ -88,7 +88,7 @@ func (a *App) managementTarget(ctx context.Context, control bool) (managementTar
 	if a.Node != "" {
 		return managementTarget{}, usageError{"only `access` accepts --node for management commands"}
 	}
-	c, err := a.client()
+	c, err := a.client(ctx)
 	if err != nil {
 		return managementTarget{}, err
 	}

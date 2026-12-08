@@ -41,6 +41,7 @@ type Options struct {
 	Legacy  [2]string // SYNCEM_USER and SYNCEM_PASSWORD instead of the default admin
 	GitHub  string    // base URL serving both the GitHub API and archive downloads
 	Domain  string    // a domain address outsiders could open; no certificate is ever issued
+	Now     func() time.Time
 }
 
 // Start runs a node on a loopback port until the test ends.
@@ -73,9 +74,12 @@ func Start(t *testing.T, o Options) *Node {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a, err := app.New(ctx, cfg, log, "test")
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	a, err := app.NewWithClock(ctx, cfg, log, "test", o.Now)
 	if errors.Is(err, app.ErrJoined) {
-		a, err = app.New(ctx, cfg, log, "test")
+		a, err = app.NewWithClock(ctx, cfg, log, "test", o.Now)
 	}
 	if err != nil {
 		cancel()

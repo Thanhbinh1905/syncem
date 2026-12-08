@@ -111,7 +111,7 @@ func (a *App) axiRun(ctx context.Context, req axiRequest) (any, error) {
 		return nil, usageError{fmt.Sprintf("unknown op %q; send {\"version\":1,\"op\":\"ops\"} to list them", req.Op)}
 	}
 	if req.Op == "nodes" {
-		c, err := a.client()
+		c, err := a.client(ctx)
 		if err != nil {
 			return nil, err
 		}

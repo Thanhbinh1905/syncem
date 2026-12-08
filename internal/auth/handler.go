@@ -414,7 +414,7 @@ func (h *Handler) Token(w http.ResponseWriter, r *http.Request) error {
 	if name == "" {
 		name = "CLI"
 	}
-	tok, _, err := h.ctrl().NewSession(u.ID, policy.KindAPI, name, 0, nil, ip)
+	tok, _, err := h.ctrl().NewSession(u.ID, policy.KindAPI, name, control.DefaultTokenTTL, nil, ip)
 	if err != nil {
 		return err
 	}

@@ -37,6 +37,8 @@ var (
 	ErrNodeUnknown    = errors.New("unknown node")
 )
 
+const DefaultTokenTTL = 90 * 24 * time.Hour
+
 const (
 	inviteTTL   = 7 * 24 * time.Hour
 	joinCodeTTL = 24 * time.Hour
@@ -55,6 +57,7 @@ type Service struct {
 	changed   chan struct{}
 	setupCode string
 	dirty     bool
+	devices   deviceFlow
 }
 
 // Open loads the control file, creating a new cluster with this node as its
@@ -332,6 +335,10 @@ func (s *Service) Login(name, password string) (policy.User, error) {
 func (s *Service) NewSession(userID, kind, name string, ttl time.Duration, scopes []policy.Grant, ip string) (string, policy.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.newSessionLocked(userID, kind, name, ttl, scopes, ip)
+}
+
+func (s *Service) newSessionLocked(userID, kind, name string, ttl time.Duration, scopes []policy.Grant, ip string) (string, policy.Session, error) {
 	u := s.userLocked(userID)
 	if u == nil || u.Locked {
 		return "", policy.Session{}, ErrNotFound

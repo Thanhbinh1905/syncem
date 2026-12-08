@@ -45,6 +45,29 @@ func run(app *cli.App, stdin string, args ...string) (string, int) {
 	return out.String(), code
 }
 
+func TestLogoutRevokesScopedToken(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	uid := n.App.Control.Users()[0].ID
+	secret, _, err := n.App.Control.NewSession(uid, policy.KindAPI, "test", 0, []policy.Grant{{NodeID: n.App.NodeID, Path: "/", Access: policy.Read}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newCLI(t, n.URL)
+	if out, code := run(app, secret, "login", n.URL+"/__syncem/connect", "--with-token"); code != cli.ExitOK {
+		t.Fatalf("login with token: %d %s", code, out)
+	}
+	if out, code := run(app, "", "logout"); code != cli.ExitOK {
+		t.Fatalf("logout: %d %s", code, out)
+	}
+	if app.Config.Token != "" {
+		t.Fatal("logout kept credentials")
+	}
+	app.Config.Token = secret
+	if out, code := run(app, "", "ls"); code != cli.ExitAuth {
+		t.Fatalf("revoked token still usable: %d %s", code, out)
+	}
+}
+
 func TestCLIFlow(t *testing.T) {
 	app, dir := newApp(t)
 	if out, code := run(app, "", "ls"); code != cli.ExitAuth {

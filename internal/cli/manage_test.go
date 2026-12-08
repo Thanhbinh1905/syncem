@@ -21,6 +21,7 @@ func managementCLI(t *testing.T, server string) *cli.App {
 	if out, code := run(a, apptest.Password+"\n", "login", "--user", apptest.Admin, "--password-stdin"); code != 0 {
 		t.Fatalf("login: exit %d: %s", code, out)
 	}
+	a.Config.Server = server
 	return a
 }
 
@@ -49,10 +50,12 @@ func TestAXIManagement(t *testing.T) {
 		return got
 	}
 	call("token_create", "", "refused")
-	created := call("token_create", `,"scopes":[{"node_id":"`+member.App.NodeID+`","path":"/Drop","access":"read"}],"expires":"1y"`, "ok")
+	created := call("token_create", `,"scopes":[{"node_id":"`+member.App.NodeID+`","path":"/Drop","access":"read"}]`, "ok")
 	id, _ := created["session"].(string)
-	if id == "" || created["token"] == "" {
-		t.Fatal("no scoped token or session ID")
+	expires, _ := created["expires"].(float64)
+	ttl := time.Until(time.Unix(int64(expires), 0))
+	if id == "" || created["token"] == "" || created["server"] != control.URL || ttl < 89*24*time.Hour || ttl > 90*24*time.Hour {
+		t.Fatal("expected a scoped token with the control address and 90-day default expiry")
 	}
 	listed := call("token_list", "", "ok")
 	if len(listed["tokens"].([]any)) != 2 {
@@ -231,6 +234,7 @@ func TestCLIAdmin(t *testing.T) {
 	if out, code := run(guest, "password9\n", "login", "--user", "guest", "--password-stdin"); code != 0 {
 		t.Fatalf("guest login: %d %s", code, out)
 	}
+	guest.Config.Server = member.URL
 	apptest.WaitFor(t, "guest login on member", func() bool {
 		_, code := run(guest, "", "ls")
 		return code == 0
