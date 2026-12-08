@@ -1,0 +1,6 @@
+{"version": 2, "width": 80, "height": 24, "title": "syncem setup \u00b7 cli-plain", "env": {"TERM": "xterm-256color"}}
+[0.0004, "o", "$ syncem setup --skip-login --plain\r\n"]
+[0.0375, "o", "What is this machine for? \r\n1. Host\r\n2. Join\r\n3. CLI only\r\nEnter a number between 1 and 3: "]
+[0.1876, "o", "3\r\n"]
+[0.1877, "o", "\r\n"]
+[0.1877, "o", "CLI ready. To connect later, run syncem login.\r\n"]

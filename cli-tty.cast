@@ -1,0 +1,6 @@
+{"version": 2, "width": 80, "height": 24, "title": "syncem setup \u00b7 cli-tty", "env": {"TERM": "xterm-256color"}}
+[0.0004, "o", "$ syncem setup --skip-login\r\n"]
+[0.0416, "o", "\u001b[?25l\u001b[?2004h\u001b[?1004h"]
+[0.0591, "o", "\r\u001b[38;5;74m┃\u001b[0m \u001b[1;38;5;74mWhat is this machine for?\u001b[0m                                     \u001b[K\r\n\u001b[38;5;74m┃\u001b[0m Arrow keys and Enter, or press a number                       \u001b[K\r\n\u001b[38;5;74m┃\u001b[0m \u001b[38;5;74m> \u001b[0m1. Host                                                     \u001b[K\r\n\u001b[38;5;74m┃\u001b[0m   2. Join                                                     \u001b[K\r\n\u001b[38;5;74m┃\u001b[0m   3. CLI only                                                \u001b[K\u001b[80D"]
+[0.2101, "o", "\u001b[4A \u001b[K\u001b[J\u001b[80D\u001b[2K\r\u001b[?2004l\u001b[?25h\u001b[?1002l\u001b[?1003l\u001b[?1006l\u001b[?1004l"]
+[0.2102, "o", "What is this machine for?: CLI only\r\nCLI ready. To connect later, run syncem login.\r\n"]
