@@ -162,6 +162,13 @@ Each release publishes `checksums.txt`, `manifest.json`, and `manifest.json.mini
 
 The installer writes an owner-only `install.json` in `/etc/syncem` for system and relay installs or `~/.config/syncem` for user installs. It records `binary_path`, `scope` (`system` or `user`), `units` (the installed syncem unit names in that scope), and `version`. `--no-service` uses user scope and adds no units. Reinstalling records ownership for older installs without replacing the existing state.
 
+### Local updates
+
+- Run `syncem update --check` to see the running binary's version, the latest signed stable release, and the owner and units from the install record. Self-update supports Linux installs owned by `install.sh`. Run it as the install owner, or with `sudo /usr/local/bin/syncem update` for a system install. Use the package manager for a packaged binary. If the installed version predates `syncem update`, rerun the verified installer with the original install flags. On a member, omit `--join` to keep the existing membership.
+- `syncem update` asks before replacing the binary. Pass `--yes` for unattended runs. The updater locks the executable, verifies the archive against the signed manifest, and stages the new binary on the same filesystem. It saves one previous binary at `syncem.previous` and syncs the file and directory before and after the atomic replacement.
+- The updater sends `try-restart` only to recorded active systemd services that use the binary. It waits for `/healthz` to return the expected `Syncem-Version` header over a local Unix socket owned by each service's main process. A failed update restores the old binary, restarts the affected units once, and returns an error. `syncem update --rollback` switches to the kept binary without downloading anything. Rollback replaces the binary, not its state. Restart foreground servers yourself.
+- Devices checks for a signed release when an admin opens the page. It shows an update badge and a copyable command on nodes that report an older stable version. The page cannot update a node remotely.
+
 ## Settings
 
 Server environment variables, all optional:

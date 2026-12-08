@@ -20,6 +20,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/dav"
 	"github.com/Thanhbinh1905/syncem/internal/files"
+	"github.com/Thanhbinh1905/syncem/internal/health"
 	"github.com/Thanhbinh1905/syncem/internal/links"
 	"github.com/Thanhbinh1905/syncem/internal/manage"
 	"github.com/Thanhbinh1905/syncem/internal/node"
@@ -274,6 +275,7 @@ func NewWithClock(ctx context.Context, cfg config.Server, log *slog.Logger, vers
 		Files:  fh,
 		Links:  lh,
 		DAV:    dav.NewHandler(fsvc, log),
+		Health: health.Handler(version),
 		Pages:  pages,
 		Themes: reg.Handler(),
 	}, cfg.AllowHTTP)
@@ -302,7 +304,7 @@ func NewWithClock(ctx context.Context, cfg config.Server, log *slog.Logger, vers
 
 // Run serves until ctx ends, or until the node joins another cluster, which
 // asks for a restart with the new identity.
-func Run(parent context.Context, cfg config.Server, log *slog.Logger, version string) (restart bool, err error) {
+func Run(parent context.Context, cfg config.Server, log *slog.Logger, version string, systemd bool) (restart bool, err error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	a, err := New(ctx, cfg, log, version)
@@ -325,6 +327,9 @@ func Run(parent context.Context, cfg config.Server, log *slog.Logger, version st
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	if systemd {
+		defer health.StartLocal(version, log)()
+	}
 	log.Info("syncem serving", "version", version, "addr", cfg.Addr, "root", cfg.Root, "role", a.Role, "node", a.NodeID)
 
 	select {

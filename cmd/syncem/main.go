@@ -21,6 +21,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/cli"
 	"github.com/Thanhbinh1905/syncem/internal/config"
 	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/health"
 	"github.com/Thanhbinh1905/syncem/internal/relay"
 	"github.com/Thanhbinh1905/syncem/internal/release"
 )
@@ -35,6 +36,14 @@ func main() {
 	args := os.Args[1:]
 	if len(args) == 2 && args[0] == "version" && args[1] == "--release-key" {
 		fmt.Println(release.PublicKey())
+		return
+	}
+	if len(args) > 0 && args[0] == "update" {
+		interactive := os.Getenv("CI") == "" && term.IsTerminal(int(os.Stdin.Fd()))
+		if err := runUpdate(ctx, args[1:], os.Stdin, os.Stdout, interactive); err != nil {
+			fmt.Fprintf(os.Stderr, "syncem update: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "relay") {
@@ -93,7 +102,7 @@ func serve(ctx context.Context, args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	for {
-		restart, err := app.Run(ctx, cfg, log, buildVersion())
+		restart, err := app.Run(ctx, cfg, log, buildVersion(), os.Getenv("INVOCATION_ID") != "")
 		if err != nil || !restart || ctx.Err() != nil {
 			return err
 		}
@@ -123,6 +132,9 @@ func relayMain(ctx context.Context, args []string) error {
 	}
 	log.Info("syncem relay listening", "addr", cfg.Addr, "public", cfg.Host)
 	fmt.Fprintln(os.Stderr, "pairing code (paste it on a machine's Access page):\n"+code)
+	if os.Getenv("INVOCATION_ID") != "" {
+		defer health.StartLocal(buildVersion(), log)()
+	}
 	return srv.Serve(ctx, l)
 }
 
