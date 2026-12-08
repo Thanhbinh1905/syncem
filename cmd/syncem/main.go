@@ -66,9 +66,10 @@ func runCLI(ctx context.Context, args []string) int {
 			// The client reads redirects itself: a 301 means "this is a folder".
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		Stdin:  os.Stdin,
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
+		Stdin:    os.Stdin,
+		Stdout:   os.Stdout,
+		Stderr:   os.Stderr,
+		Terminal: term.IsTerminal(int(os.Stderr.Fd())),
 	}
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		app.ReadPassword = func(prompt string) (string, error) {

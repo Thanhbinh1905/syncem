@@ -165,7 +165,7 @@ func (a *App) linkOption(ctx context.Context, args []string, jsonOut bool) error
 		return usageError{"give a user, a granted folder and on or off"}
 	}
 	name, folder, on := pos[0], pos[1], pos[2] == "on"
-	c, err := a.client()
+	c, err := a.client(ctx)
 	if err != nil {
 		return err
 	}

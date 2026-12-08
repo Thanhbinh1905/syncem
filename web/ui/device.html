@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="__THEME_ID__">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="__THEME_COLOR__">
+  <meta name="color-scheme" content="__THEME_SCHEME__">
+  <link rel="icon" href="__ASSETS_PREFIX__icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__tokens.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__language.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__index.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__manage.css">
+  <link rel="stylesheet" href="__ASSETS_PREFIX__device.css">
+  <link rel="stylesheet" href="__THEME_CSS__" id="theme-css">
+  <title>__MSG_device.title__ · syncem</title>
+</head>
+<body data-page="device">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="__MSG_ui.back-to-files__">
+      <span class="logo" data-icon="logo"><img src="__ASSETS_PREFIX__logo.svg" alt="" width="32" height="32"></span>
+      <span class="brand-name">syncem</span>
+    </a>
+    <div class="lang-switch" role="group" aria-label="__MSG_lang.switch__" data-lang-switch><button type="button" lang="vi" data-lang="vi">VI</button><button type="button" lang="en" data-lang="en">EN</button></div>
+  </header>
+  <main class="page manage device">
+    <h1>__MSG_device.title__</h1>
+    <p id="account"></p>
+    <p class="warn-note">__MSG_device.phishing__</p>
+    <p id="error" class="warn-note" role="alert" hidden></p>
+    <form id="lookup">
+      <label class="f"><span>__MSG_device.code__</span><input name="code" required maxlength="16" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+      <button class="btn primary" type="submit">__MSG_device.review__</button>
+    </form>
+    <form id="approve" method="post" hidden>
+      <dl class="device-details">
+        <div><dt>__MSG_device.code__</dt><dd><code id="code"></code></dd></div>
+        <div><dt>__MSG_device.client__</dt><dd id="client" dir="auto"></dd></div>
+        <div><dt>__MSG_device.requestExpires__</dt><dd><time id="expires"></time></dd></div>
+      </dl>
+      <fieldset class="token-section">
+        <legend>__MSG_token.access__</legend>
+        <label class="tick"><input type="radio" name="mode" value="scoped" checked> __MSG_token.limited__</label>
+        <label class="tick"><input type="radio" name="mode" value="full"> __MSG_device.fullAccess__</label>
+      </fieldset>
+      <section id="scoped">
+        <p class="hint">__MSG_device.scopedHint__</p>
+        <p class="hint" id="no-nodes" hidden>__MSG_device.noNodes__</p>
+        <div id="scopes"></div>
+        <button class="link-btn" id="add-scope" type="button">__MSG_token.addFolder__</button>
+      </section>
+      <section id="full" hidden>
+        <p class="warn-note">__MSG_device.fullWarning__</p>
+        <label class="f"><span>__MSG_device.password__</span><input name="password" type="password" autocomplete="current-password" disabled></label>
+      </section>
+      <div class="device-actions">
+        <button type="submit" class="btn primary">__MSG_device.approve__</button>
+        <button type="button" class="btn" id="deny">__MSG_device.deny__</button>
+      </div>
+    </form>
+    <div id="done" hidden>
+      <p id="result" tabindex="-1"></p>
+      <a href="/">__MSG_ui.back-to-files__</a>
+    </div>
+  </main>
+  <template id="device-data">__DEVICE_DATA__</template>
+  <template id="scope-row">
+    <div class="device-scope">
+      <label class="f"><span>__MSG_token.machine__</span><select name="node" required></select></label>
+      <label class="f"><span>__MSG_token.folder__</span><input name="path" placeholder="/Photos" required autocomplete="off" spellcheck="false"><datalist></datalist></label>
+      <label class="f"><span>__MSG_token.permission__</span><select name="access"><option value="read">__MSG_ui.read-only__</option><option value="write">__MSG_ui.read-and-write__</option></select></label>
+      <button class="link-btn" type="button">__MSG_device.removeFolder__</button>
+    </div>
+  </template>
+  <script type="application/json" id="language-catalog">__LANG_CATALOG__</script>
+  <script src="__ASSETS_PREFIX__language.js"></script>
+  <script src="__ASSETS_PREFIX__device.js"></script>
+</body>
+</html>
