@@ -1,0 +1,15 @@
+Before: syncem v2.5.0
+MainPID=4733
+ActiveState=active
+Installed: v2.5.0
+Owner:     system (/etc/syncem/install.json)
+Units:     syncem.service, syncem-relay.service
+Latest:    v2.5.2
+Active units using this binary will restart.
+Restarting syncem.service; waiting for v2.5.2.
+Update exit code: 1
+After: syncem v2.5.0
+MainPID=4872
+ActiveState=active
+Syncem-Version: v2.5.0
+"version":"v2.5.0"

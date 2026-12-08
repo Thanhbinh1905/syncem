@@ -1,0 +1,6 @@
+notebook en: both nodes show "Update available"; member sheet copied syncem update
+notebook vi: both nodes show "Có bản cập nhật"; member sheet copied syncem update
+pixel-paper en: both nodes show "Update available"; member sheet copied syncem update
+pixel-paper vi: both nodes show "Có bản cập nhật"; member sheet copied syncem update
+arcade en: both nodes show "Update available"; member sheet copied syncem update
+arcade vi: both nodes show "Có bản cập nhật"; member sheet copied syncem update

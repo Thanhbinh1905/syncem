@@ -1,0 +1,67 @@
+Original v2.4.0 release, signature and archive digest verified.
+syncem v2.4.0
+error: unknown command "update"
+help[1]:
+  Run `syncem --help` to list commands
+
+Installed the first updater build without rejoining; test tags use a disposable signing key.
+installed: /home/syncemproof/.local/bin/syncem (syncem v2.5.0)
+config: /home/syncemproof/.config/syncem/server.env (kept)
+installed: /usr/local/bin/syncem (syncem v2.5.0)
+config: /etc/syncem/syncem.env (kept)
+inactive
+$ systemd --version
+systemd 252 (252.39-1~deb12u2)
+$ syncem update --check  # as the user-service owner
+Installed: v2.5.0
+Owner:     user (/home/syncemproof/.config/syncem/install.json)
+Units:     syncem.service
+Latest:    v2.5.1
+Active:    syncem.service
+MainPID=4349
+ActiveState=active
+Syncem-Version: v2.5.0
+$ syncem update  # user-service control, on a pseudoterminal
+y
+Installed: v2.5.0
+Owner:     user (/home/syncemproof/.config/syncem/install.json)
+Units:     syncem.service
+Latest:    v2.5.1
+Active units using this binary will restart.
+Continue? [y/N] Restarting syncem.service; waiting for v2.5.1.
+Installed v2.5.1. Previous binary: /home/syncemproof/.local/bin/syncem.previous
+MainPID=4599
+ActiveState=active
+Syncem-Version: v2.5.1
+$ /usr/local/bin/syncem update --check  # without root
+$ /usr/local/bin/syncem update --check  # as root
+Installed: v2.5.0
+Owner:     system (/etc/syncem/install.json)
+Units:     syncem.service, syncem-relay.service
+Latest:    v2.5.1
+Active:    syncem.service
+MainPID=4453
+ActiveState=active
+Syncem-Version: v2.5.0
+$ /usr/local/bin/syncem update --yes  # system-service member, no terminal
+Installed: v2.5.0
+Owner:     system (/etc/syncem/install.json)
+Units:     syncem.service, syncem-relay.service
+Latest:    v2.5.1
+Active units using this binary will restart.
+Restarting syncem.service; waiting for v2.5.1.
+Installed v2.5.1. Previous binary: /usr/local/bin/syncem.previous
+MainPID=4688
+ActiveState=active
+Syncem-Version: v2.5.1
+Recorded relay unit, before and after upgrade: inactive
+$ /usr/local/bin/syncem update --rollback --yes
+Installed: v2.5.1
+Owner:     system (/etc/syncem/install.json)
+Units:     syncem.service, syncem-relay.service
+Restore v2.5.0?
+Active units using this binary will restart.
+Restarting syncem.service; waiting for v2.5.0.
+Restored v2.5.0.
+Syncem-Version: v2.5.0
+Member still joined: ig3g5fuzlu
