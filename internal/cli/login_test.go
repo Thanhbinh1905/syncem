@@ -77,6 +77,23 @@ type lineWriter func(string) (int, error)
 
 func (f lineWriter) Write(p []byte) (int, error) { return f(string(p)) }
 
+func TestLogoutForgetsRejectedToken(t *testing.T) {
+	n := apptest.Start(t, apptest.Options{})
+	app := newCLI(t, n.URL)
+	if err := config.SaveClient(app.ConfigPath, config.Client{
+		Server: n.URL, Token: "invalid-token", ClusterID: n.App.Control.ClusterID(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := run(app, "", "logout"); code != cli.ExitOK {
+		t.Fatalf("logout after the server rejected the token: %d %s", code, out)
+	}
+	saved, err := config.LoadClient(app.ConfigPath, func(string) string { return "" })
+	if err != nil || saved.Token != "" {
+		t.Fatalf("logout did not clear the saved token; load error: %v", err)
+	}
+}
+
 func TestSavedLoginChecksClusterAndFallsBack(t *testing.T) {
 	n := apptest.Start(t, apptest.Options{})
 	app := newCLI(t, n.URL)

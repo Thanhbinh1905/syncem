@@ -126,6 +126,9 @@ func (c *Client) LoginNamed(ctx context.Context, user, password, name string) (s
 // RevokeToken ends this client's bearer session, if still valid.
 func (c *Client) RevokeToken(ctx context.Context) error {
 	res, err := c.send(ctx, http.MethodDelete, c.Server()+"/api/token", nil, 0, http.Header{"X-Syncem": {"1"}})
+	if errors.Is(err, ErrUnauthorized) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

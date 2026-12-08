@@ -39,7 +39,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - `POST /api/me/tokens` accepts `scopes`, a list of objects with `node_id`, `path`, and `access` (`read` or `write`). Use `/` for the whole drive. A folder need not exist: a CLI upload inside it can create it if the token and account can both write there. A read-only token has to wait for someone else to create the folder.
 - The control and members read old `scope` records as one-item lists. Older nodes deny folder access for new tokens with multiple scopes. Removing a node revokes tokens that reference it.
 - Agent token creation returns `server`, the control's preferred public HTTPS address if advertised, otherwise a private HTTPS address or the current origin. The result uses that address for `SYNCEM_SERVER`. The address does not change the token's permissions. Create separate tokens to revoke each agent or device independently.
-- Logging out on a member node asks the control to end that session. `syncem logout` revokes the saved token before removing it from the local config. If revocation fails, the CLI keeps the saved login so you can retry.
+- Logging out on a member node asks the control to end that session. `syncem logout` clears the saved login once the server revokes or rejects the token. If the server cannot be reached or fails to revoke the token, the CLI keeps the saved login so you can retry.
 
 ### Device authorization
 
