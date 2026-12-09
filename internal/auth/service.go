@@ -23,9 +23,10 @@ const (
 )
 
 var (
-	ErrUnauthorized   = errors.New("unauthorized")
-	ErrBadCredentials = control.ErrBadCredentials
-	ErrForbidden      = errors.New("forbidden")
+	ErrUnauthorized      = errors.New("unauthorized")
+	ErrBadCredentials    = control.ErrBadCredentials
+	ErrForbidden         = errors.New("forbidden")
+	ErrPolicyUnavailable = errors.New("session policy unavailable; try again shortly")
 )
 
 // ThrottledError means the client failed too often and must wait.
@@ -56,15 +57,16 @@ func (p *Principal) Admin() bool { return p.User.Role == policy.RoleAdmin && !p.
 
 // Authenticator checks credentials. ctrl is nil on a member node, which cannot check passwords.
 type Authenticator struct {
-	src      Source
-	ctrl     *control.Service
-	throttle *throttle
-	now      func() time.Time
+	src              Source
+	ctrl             *control.Service
+	throttle         *throttle
+	now              func() time.Time
+	policyForVersion func(context.Context, int64) (*policy.Policy, error)
 }
 
-// NewAuthenticator wires the policy source and, on the control, the control service.
-func NewAuthenticator(src Source, ctrl *control.Service, now func() time.Time) *Authenticator {
-	return &Authenticator{src: src, ctrl: ctrl, throttle: newThrottle(now), now: now}
+// NewAuthenticator wires the local policy and, on members, a way to read it from the control.
+func NewAuthenticator(src Source, ctrl *control.Service, now func() time.Time, policyForVersion func(context.Context, int64) (*policy.Policy, error)) *Authenticator {
+	return &Authenticator{src: src, ctrl: ctrl, throttle: newThrottle(now), now: now, policyForVersion: policyForVersion}
 }
 
 // Control is the control service, or nil on a member node.
@@ -77,7 +79,7 @@ func (a *Authenticator) Policy() *policy.Policy { return a.src.Policy() }
 func (a *Authenticator) NodeID() string { return a.src.NodeID() }
 
 // FromToken checks a token against the policy.
-func (a *Authenticator) FromToken(tok string) (*Principal, error) {
+func (a *Authenticator) FromToken(ctx context.Context, tok string) (*Principal, error) {
 	p := a.src.Policy()
 	c, err := token.Verify(p.ControlKey, tok)
 	if err != nil || c.Cluster != p.ClusterID {
@@ -87,6 +89,16 @@ func (a *Authenticator) FromToken(tok string) (*Principal, error) {
 		return nil, ErrUnauthorized
 	}
 	sess, ok := p.Session(c.Session)
+	if !ok && c.PolicyVersion > p.Version && a.policyForVersion != nil {
+		p, err = a.policyForVersion(ctx, c.PolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+		if c.Expires != 0 && a.now().Unix() > c.Expires {
+			return nil, ErrUnauthorized
+		}
+		sess, ok = p.Session(c.Session)
+	}
 	if !ok || sess.UserID != c.User || (sess.Expires != 0 && a.now().Unix() > sess.Expires) {
 		return nil, ErrUnauthorized
 	}
@@ -105,18 +117,18 @@ func (a *Authenticator) Authenticate(r *http.Request) (*Principal, error) {
 		scheme, value, _ := strings.Cut(h, " ")
 		switch strings.ToLower(scheme) {
 		case "bearer":
-			return a.touch(a.FromToken(strings.TrimSpace(value)))(ip)
+			return a.touch(a.FromToken(r.Context(), strings.TrimSpace(value)))(ip)
 		case "basic":
 			user, pass, ok := r.BasicAuth()
 			if !ok {
 				return nil, ErrUnauthorized
 			}
-			return a.basic(ip, user, pass)
+			return a.basic(r.Context(), ip, user, pass)
 		}
 		return nil, ErrUnauthorized
 	}
 	if ck, err := r.Cookie(CookieName); err == nil {
-		p, err := a.FromToken(ck.Value)
+		p, err := a.FromToken(r.Context(), ck.Value)
 		if err == nil {
 			p.Cookie = true
 		}
@@ -134,12 +146,15 @@ func (a *Authenticator) touch(p *Principal, err error) func(ip string) (*Princip
 	}
 }
 
-func (a *Authenticator) basic(ip, user, pass string) (*Principal, error) {
+func (a *Authenticator) basic(ctx context.Context, ip, user, pass string) (*Principal, error) {
 	if d := a.throttle.blocked(ip); d > 0 {
 		return nil, &ThrottledError{Wait: d}
 	}
 	if strings.HasPrefix(pass, "v2.") {
-		p, err := a.FromToken(pass)
+		p, err := a.FromToken(ctx, pass)
+		if errors.Is(err, ErrPolicyUnavailable) {
+			return nil, err
+		}
 		if err == nil && strings.EqualFold(p.User.Name, strings.TrimSpace(user)) {
 			a.throttle.reset(ip)
 			return a.touch(p, nil)(ip)

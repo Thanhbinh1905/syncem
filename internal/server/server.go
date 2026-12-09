@@ -117,6 +117,8 @@ func statusOf(err error) int {
 		return http.StatusMethodNotAllowed
 	case errors.Is(err, auth.ErrBadCredentials), errors.Is(err, auth.ErrUnauthorized):
 		return http.StatusUnauthorized
+	case errors.Is(err, auth.ErrPolicyUnavailable):
+		return http.StatusServiceUnavailable
 	case errors.As(err, &throttled):
 		return http.StatusTooManyRequests
 	case errors.As(err, &tooBig):
@@ -150,6 +152,8 @@ func message(err error, status int) (string, []any) {
 		return "errors.forbidden", nil
 	case errors.Is(err, auth.ErrUnauthorized):
 		return "errors.unauthorized", nil
+	case errors.Is(err, auth.ErrPolicyUnavailable):
+		return "errors.policyUnavailable", nil
 	case errors.Is(err, auth.ErrNotControl):
 		return "errors.notControl", nil
 	case errors.Is(err, auth.ErrBadCredentials):

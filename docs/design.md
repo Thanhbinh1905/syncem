@@ -32,7 +32,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 ## Sessions and tokens
 
 - A session is a login: a browser, the CLI, an agent token or a drive mount. Users see and end their own sessions; admins see and end anyone's.
-- A token is `v2.<payload>.<signature>`. The payload holds the cluster ID, session ID, user ID, kind and expiry. The control signs with Ed25519; every node verifies with the control's public key.
+- A token is `v2.<payload>.<signature>`. The payload holds the cluster ID, session ID, user ID, kind and expiry. New session tokens also carry the version of the first policy that contains the session. The control signs with Ed25519; every node verifies with the control's public key.
 - A token is valid only while its session is active, so ending a session revokes the token everywhere.
 - Browser sessions last 12 hours, or 30 days with "remember me". New CLI, agent, and drive tokens expire after 90 days by default. The Account form offers 7, 30, or 90 days, 1 year, or no expiry. Existing tokens keep their original expiry.
 - An unscoped token has the account's full permissions. A scoped token gets the union of its scopes, limited by the account's grants. Each scope names one node and one folder, with read or read and write access. A scoped token cannot manage the account or create public links.
@@ -56,6 +56,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - Setup reports membership separately from reachability. If the relay claim failed because of DNS, setup prints the record to fix. An address is reported as reachable only when it answers with this machine's identity.
 - Joining gives the node an ID and a secret, and gives it the control's public key and addresses. A name already used by another node gets a number added, at join and on every rename.
 - The node long-polls the control for its **policy**: users, active sessions, its own grants, which users may see each other node (without their folders) and the list of nodes. It keeps the last policy on disk, so it serves users with valid tokens while the control is off.
+- If the member's policy predates a verified, unexpired token and does not contain its session, the member fetches the current policy from the control. The session must still be active and the user unlocked. If the member cannot get a recent enough policy, it returns `503` instead of `401`. Tokens without a version still use the cached policy.
 - `GET /api/admin/nodes` lists each member's assigned `relay_name`. `PUT /api/admin/nodes/{id}/relay-name` changes it with `{"relay_name":"laptop.example.com"}`. The authenticated policy feed carries the assignment and relay pairing only to the affected member. The member checks DNS before applying the new name and keeps its previous claim if the check fails.
 - Every 30 seconds the node reports its addresses to the control.
 

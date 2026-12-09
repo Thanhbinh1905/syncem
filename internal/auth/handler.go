@@ -75,7 +75,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	if r.Method != http.MethodPost {
-		if p, err := h.a.Authenticate(r); err == nil && p.Cookie {
+		if p, err := h.a.Authenticate(r); errors.Is(err, ErrPolicyUnavailable) {
+			return err
+		} else if err == nil && p.Cookie {
 			return h.finish(w, r, p.Token, p.Session, to, next)
 		}
 		if h.ctrl() == nil {
@@ -342,8 +344,11 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 		return ErrUnauthorized
 	}
-	p, err := h.a.FromToken(req.Token)
-	if err != nil || p.Session.Kind != policy.KindBrowser {
+	p, err := h.a.FromToken(r.Context(), req.Token)
+	if err != nil {
+		return err
+	}
+	if p.Session.Kind != policy.KindBrowser {
 		return ErrUnauthorized
 	}
 	h.setCookie(w, r, req.Token, p.Session)
@@ -433,6 +438,8 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 			switch {
 			case errors.As(err, &throttled):
 				http.Error(w, err.Error(), http.StatusTooManyRequests)
+			case errors.Is(err, ErrPolicyUnavailable):
+				http.Error(w, web.T(web.LanguageFromRequest(r), "errors.policyUnavailable"), http.StatusServiceUnavailable)
 			case r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html"):
 				target := "/login?next=" + url.QueryEscape(r.URL.RequestURI())
 				if h.needsSetup() {
@@ -458,6 +465,10 @@ func (h *Handler) BasicGuard(next http.Handler) http.Handler {
 			var throttled *ThrottledError
 			if errors.As(err, &throttled) {
 				http.Error(w, err.Error(), http.StatusTooManyRequests)
+				return
+			}
+			if errors.Is(err, ErrPolicyUnavailable) {
+				http.Error(w, web.T(web.LanguageFromRequest(r), "errors.policyUnavailable"), http.StatusServiceUnavailable)
 				return
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="syncem", charset="UTF-8"`)

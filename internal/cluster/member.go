@@ -152,6 +152,34 @@ func (m *Member) poll(ctx context.Context) error {
 	return lastErr
 }
 
+// PolicyForVersion reads the current policy without waiting for the background poll.
+func (m *Member) PolicyForVersion(ctx context.Context, version int64) (*policy.Policy, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, base := range m.ControlURLs() {
+		if m.Removed() {
+			return nil, ErrRemoved
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		if p := m.Policy(); p.Version >= version {
+			return p, nil
+		}
+		p, err := m.fetchPolicy(ctx, base+"/api/cluster/policy")
+		if errors.Is(err, ErrRemoved) || m.Removed() {
+			return nil, ErrRemoved
+		}
+		if latest := m.Policy(); latest.Version >= version && (err != nil || latest.Version >= p.Version) {
+			return latest, nil
+		}
+		if err == nil && p.Version >= version {
+			return p.Index(), nil
+		}
+	}
+	return nil, errors.New("policy version unavailable")
+}
+
 func (m *Member) fetchPolicy(ctx context.Context, u string) (*policy.Policy, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {

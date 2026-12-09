@@ -42,6 +42,7 @@ type Options struct {
 	GitHub  string    // base URL serving both the GitHub API and archive downloads
 	Domain  string    // a domain address outsiders could open; no certificate is ever issued
 	Now     func() time.Time
+	Wrap    func(http.Handler) http.Handler
 }
 
 // Start runs a node on a loopback port until the test ends.
@@ -87,6 +88,9 @@ func Start(t *testing.T, o Options) *Node {
 	}
 	n.App = a
 	ts.Config.Handler = a.Router
+	if o.Wrap != nil {
+		ts.Config.Handler = o.Wrap(a.Router)
+	}
 	ts.Start()
 	t.Cleanup(func() {
 		ts.Close()
