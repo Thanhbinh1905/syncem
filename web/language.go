@@ -28,8 +28,11 @@ func LanguageFromRequest(r *http.Request) string {
 	}
 	best, bestQ := defaultLanguage, 0.0
 	for _, part := range strings.Split(strings.Join(r.Header.Values("Accept-Language"), ","), ",") {
-		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		q, ok := weight(params)
+		tag, params, weighted := strings.Cut(strings.TrimSpace(part), ";")
+		q, ok := 1.0, true
+		if weighted {
+			q, ok = weight(params)
+		}
 		if !ok {
 			continue
 		}
@@ -43,16 +46,11 @@ func LanguageFromRequest(r *http.Request) string {
 // qvalue is the HTTP weight grammar: 0 to 1 with at most three decimals.
 var qvalue = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 
-// weight reads the parameters of an Accept-Language entry: 1 when there are
-// none, and not ok for anything but a single valid q.
+// weight reads the parameter after an Accept-Language tag's semicolon: only a
+// valid q=, with no spaces around the equals sign, is ok.
 func weight(params string) (float64, bool) {
-	params = strings.TrimSpace(params)
-	if params == "" {
-		return 1, true
-	}
-	name, value, _ := strings.Cut(params, "=")
-	value = strings.TrimSpace(value)
-	if !strings.EqualFold(strings.TrimSpace(name), "q") || !qvalue.MatchString(value) {
+	value, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(params)), "q=")
+	if !ok || !qvalue.MatchString(value) {
 		return 0, false
 	}
 	q, err := strconv.ParseFloat(value, 64)

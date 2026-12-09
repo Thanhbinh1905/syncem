@@ -26,7 +26,6 @@ document.querySelectorAll("[data-i18n]").forEach((element) => {
 document.querySelectorAll("[data-i18n-attr]").forEach((element) => {
   for (const [attr, key] of Object.entries(JSON.parse(element.dataset.i18nAttr))) element.setAttribute(attr, i18n(key));
 });
-// Pages without the Account page's Language section get a compact switch.
 document.querySelectorAll("[data-lang-switch]").forEach((group) => {
   for (const { code, name } of SyncemLanguage.list) {
     const button = document.createElement("button");
