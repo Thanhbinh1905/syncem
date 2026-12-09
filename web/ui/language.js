@@ -12,7 +12,6 @@ window.i18n = (key, params = {}) => {
   if (message === undefined) throw new Error(`Missing ${lang} catalog entry: ${key}`);
   return message.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ""));
 };
-// Every language in the catalog, each named in its own language.
 window.SyncemLanguage = {
   current: lang,
   list: Object.keys(catalog).map((code) => ({ code, name: catalog[code]["lang.name"] })),

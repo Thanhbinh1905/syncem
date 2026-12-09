@@ -109,21 +109,21 @@ func NewPages(themes *theme.Registry) (*Pages, error) {
 
 // Index writes the file browser page with data embedded as base64 JSON.
 func (p *Pages) Index(w http.ResponseWriter, r *http.Request, status int, data any) error {
-	return p.writeData(w, r, status, p.index, "__INDEX_DATA__", data)
+	return p.writeData(w, r, status, p.index, "__INDEX_DATA__", data, p.Language(w, r))
 }
 
 // Manage writes the account and administration page.
 func (p *Pages) Manage(w http.ResponseWriter, r *http.Request, status int, data any) error {
-	return p.writeData(w, r, status, p.manage, "__MANAGE_DATA__", data)
+	return p.writeData(w, r, status, p.manage, "__MANAGE_DATA__", data, p.Language(w, r))
 }
 
 func (p *Pages) Device(w http.ResponseWriter, r *http.Request, data any) error {
-	return p.writeData(w, r, http.StatusOK, p.device, "__DEVICE_DATA__", data)
+	return p.writeData(w, r, http.StatusOK, p.device, "__DEVICE_DATA__", data, LanguageFromRequest(r))
 }
 
 // Handoff writes the page that receives a login from another node.
 func (p *Pages) Handoff(w http.ResponseWriter, r *http.Request) error {
-	out := withLanguage(withTheme(p.handoff, p.Theme(w, r)), p.Language(w, r))
+	out := withLanguage(withTheme(p.handoff, p.Theme(w, r)), LanguageFromRequest(r))
 	writeHTML(w, http.StatusOK)
 	_, err := w.Write(out)
 	return err
@@ -133,20 +133,20 @@ func (p *Pages) Join(w http.ResponseWriter, r *http.Request, installCommand stri
 	page := bytes.Replace(p.join, []byte("__JOIN_INSTALL__"), []byte(html.EscapeString(installCommand)), 1)
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	page = withLanguage(withTheme(page, p.Theme(w, r)), p.Language(w, r))
+	page = withLanguage(withTheme(page, p.Theme(w, r)), LanguageFromRequest(r))
 	writeHTML(w, http.StatusOK)
 	_, err := w.Write(page)
 	return err
 }
 
-func (p *Pages) writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, marker string, data any) error {
+func (p *Pages) writeData(w http.ResponseWriter, r *http.Request, status int, page []byte, marker string, data any, lang string) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	out := bytes.Replace(page, []byte(marker), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
 	out = withTheme(out, p.Theme(w, r))
-	out = withLanguage(out, p.Language(w, r))
+	out = withLanguage(out, lang)
 	writeHTML(w, status)
 	_, err = w.Write(out)
 	return err
@@ -231,7 +231,7 @@ func (v AuthView) PageTitle() string {
 
 // Auth writes one of the sign-in pages.
 func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthView) error {
-	v.Lang = p.Language(w, r)
+	v.Lang = LanguageFromRequest(r)
 	if v.Error != "" {
 		v.Error = T(v.Lang, v.Error, v.ErrorParams...)
 	}
@@ -279,7 +279,7 @@ func (v ShareView) T(key string, params ...any) string { return T(v.Lang, key, p
 // Share writes a public link page. It is never indexed and sends no referrer,
 // so the link's secret does not leak to sites the page links to.
 func (p *Pages) Share(w http.ResponseWriter, r *http.Request, status int, v ShareView) error {
-	v.Lang = p.Language(w, r)
+	v.Lang = LanguageFromRequest(r)
 	var buf bytes.Buffer
 	if err := p.share.Execute(&buf, v); err != nil {
 		return err

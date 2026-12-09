@@ -20,6 +20,7 @@ func TestLanguageFromRequest(t *testing.T) {
 		{name: "first supported language wins", accept: "fr-FR,vi;q=0.8,en;q=0.5", want: "vi"},
 		{name: "higher weight wins over order", accept: "vi;q=0.4,en-GB;q=0.9", want: "en"},
 		{name: "refused language is skipped", accept: "vi;q=0", want: "en"},
+		{name: "region tag falls back to its language", accept: "VI-vn", want: "vi"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -32,5 +33,24 @@ func TestLanguageFromRequest(t *testing.T) {
 				t.Fatalf("LanguageFromRequest() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLanguageFromRequestReadsEveryHeaderLine(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Add("Accept-Language", "en;q=0.2")
+	r.Header.Add("Accept-Language", "vi;q=0.9")
+	if got := LanguageFromRequest(r); got != "vi" {
+		t.Fatalf("LanguageFromRequest() = %q, want vi", got)
+	}
+}
+
+func TestCatalogLanguagePrefersTheWholeTag(t *testing.T) {
+	catalogs["pt-BR"], catalogs["pt"] = catalogs["en"], catalogs["en"]
+	t.Cleanup(func() { delete(catalogs, "pt-BR"); delete(catalogs, "pt") })
+	for tag, want := range map[string]string{"pt-br": "pt-BR", "pt-PT": "pt", "pt": "pt", "fr-CA": ""} {
+		if got, _ := catalogLanguage(tag); got != want {
+			t.Errorf("catalogLanguage(%q) = %q, want %q", tag, got, want)
+		}
 	}
 }

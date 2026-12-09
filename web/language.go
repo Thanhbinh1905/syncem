@@ -19,26 +19,44 @@ func HasLanguage(lang string) bool {
 }
 
 // LanguageFromRequest returns the stored language, or the browser's most
-// preferred language the catalog has, or English.
+// preferred language the catalog has, or English. A tag such as pt-BR matches
+// a pt-BR catalog first, then pt.
 func LanguageFromRequest(r *http.Request) string {
 	if cookie, err := r.Cookie(languageCookie); err == nil && HasLanguage(cookie.Value) {
 		return cookie.Value
 	}
 	best, bestQ := defaultLanguage, 0.0
-	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
+	for _, part := range strings.Split(strings.Join(r.Header.Values("Accept-Language"), ","), ",") {
 		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(tag)), "-")
 		q := 1.0
 		if v, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
 			if f, err := strconv.ParseFloat(v, 64); err == nil {
 				q = f
 			}
 		}
-		if q > bestQ && HasLanguage(base) {
-			best, bestQ = base, q
+		if lang, ok := catalogLanguage(strings.TrimSpace(tag)); ok && q > bestQ {
+			best, bestQ = lang, q
 		}
 	}
 	return best
+}
+
+// catalogLanguage finds the catalog key for a language tag, ignoring case,
+// trying the whole tag before shorter prefixes.
+func catalogLanguage(tag string) (string, bool) {
+	for tag != "" {
+		for lang := range catalogs {
+			if strings.EqualFold(lang, tag) {
+				return lang, true
+			}
+		}
+		i := strings.LastIndex(tag, "-")
+		if i < 0 {
+			break
+		}
+		tag = tag[:i]
+	}
+	return "", false
 }
 
 // SetLanguageCookie stores a language in the browser for a year.
@@ -47,9 +65,9 @@ func SetLanguageCookie(w http.ResponseWriter, r *http.Request, lang string) {
 		SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil})
 }
 
-// Language picks the language of a page: the signed-in user's choice, else
-// LanguageFromRequest. A signed-in page brings the cookie up to date, so API
-// messages and pages shown before sign-in follow the user's choice too.
+// Language picks the language of the Files and Manage pages: the signed-in
+// user's choice, else LanguageFromRequest. It brings the cookie up to date, so
+// API messages and the pages with a cookie-only switch follow the choice too.
 func (p *Pages) Language(w http.ResponseWriter, r *http.Request) string {
 	if p.UserLanguage != nil {
 		if lang, ok := p.UserLanguage(r); ok && HasLanguage(lang) {

@@ -105,7 +105,6 @@ func (h *Handler) setTheme(w http.ResponseWriter, r *http.Request) {
 	respond(w, r, map[string]string{"theme": req.Theme}, err)
 }
 
-// setLanguage saves the user's UI language (PUT /api/me/language).
 func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Lang string `json:"lang"`

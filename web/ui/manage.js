@@ -361,7 +361,7 @@ async function pageAccount(view) {
       body: `<p class="hint">${i18n("lang.hint")}</p><ul class="items">${SyncemLanguage.list.map(({ code, name }) => `
         <li class="item">
           <div class="item-main"><div class="item-title"><span lang="${esc(code)}">${esc(name)}</span>${code === SyncemLanguage.current ? `<span class="badge ok">${i18n("lang.current")}</span>` : ""}</div></div>
-          ${code === SyncemLanguage.current ? "" : `<button type="button" class="link-btn" data-lang-use="${esc(code)}">${i18n("lang.use")}</button>`}
+          ${code === D.lang ? "" : `<button type="button" class="link-btn" data-lang-use="${esc(code)}">${i18n("lang.use")}</button>`}
         </li>`).join("")}</ul>` })}
     ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.active-tokens"), meta: count(tokens.length),
       body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : `<p class="empty-line">${i18n("ui.no-tokens-yet")}</p>` })}

@@ -111,9 +111,9 @@ Put visible copy in `web/ui/catalog.json` with an entry in every language, then 
 
 Each top-level key of the catalog is a language, and its `lang.name` names it in that language. Adding a language is a catalog change: it must have every key the English catalog has, and pickers list it from the catalog.
 
-- A page's language is the signed-in user's choice, then the `syncem_lang` cookie, then the browser's most preferred language in the catalog by `Accept-Language` weight, then English.
-- Account's Language section saves the choice on the control. The policy carries it to every node, like the theme. A signed-in page sets the cookie to match, so API errors and the sign-in pages follow it.
-- Pages without Account (sign-in, public links, join, handoff, device approval) keep a compact switch that writes only the cookie.
+- Files and Manage use the signed-in user's choice, then the `syncem_lang` cookie, then the browser's most preferred language in the catalog by `Accept-Language` weight, then English. A tag such as `pt-BR` matches a `pt-BR` catalog before `pt`.
+- Account's Language section saves the choice on the control. The policy carries it to every node, like the theme. Files and Manage set the cookie to match, so API errors and the other pages follow it.
+- Pages without Account (sign-in, public links, join, handoff, device approval) keep a compact switch that writes only the cookie, and they start from the cookie.
 
 ### Themes
 

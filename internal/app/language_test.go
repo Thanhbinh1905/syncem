@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/url"
@@ -149,6 +150,20 @@ func TestUserLanguageFollowsAcrossNodes(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Set-Cookie"), "syncem_lang="+other) {
 		t.Fatalf("choose: %d %s %q", res.StatusCode, body, res.Header.Get("Set-Cookie"))
 	}
+	// The device page keeps a cookie-only switch, so it honours the cookie.
+	// Manage follows the account, resets the cookie and reports the saved choice.
+	pcURL, _ := url.Parse(pc.URL)
+	c.Jar.SetCookies(pcURL, []*http.Cookie{{Name: "syncem_lang", Value: languageText("vi", "en"), Path: "/"}})
+	if _, page := send(t, c, req{method: "GET", url: pc.URL + "/device", hdr: map[string]string{"Accept": "text/html"}}); !strings.Contains(page, `<html lang="`+languageText("vi", "en")+`"`) {
+		t.Errorf("device page ignored the cookie switch")
+	}
+	_, page := send(t, c, req{method: "GET", url: pc.URL + "/__syncem/manage", hdr: map[string]string{"Accept": "text/html"}})
+	data := page[strings.Index(page, `<template id="manage-data">`)+len(`<template id="manage-data">`):]
+	raw, err := base64.StdEncoding.DecodeString(data[:strings.Index(data, "</template>")])
+	if err != nil || !strings.Contains(page, `<html lang="`+other+`"`) || !strings.Contains(string(raw), `"lang":"`+other+`"`) {
+		t.Errorf("manage page: err %v, data %s", err, raw)
+	}
+
 	apptest.WaitFor(t, "the language on the laptop", func() bool {
 		for _, u := range laptop.App.Member.Policy().Users {
 			if u.Name == apptest.Admin {
@@ -160,7 +175,7 @@ func TestUserLanguageFollowsAcrossNodes(t *testing.T) {
 
 	// The laptop serves the chosen language over an older cookie for the
 	// other one, and sets a cookie to match.
-	res, page := send(t, nil, req{method: "GET", url: laptop.URL + "/", bearer: token(t, pc.URL, apptest.Admin, apptest.Password),
+	res, page = send(t, nil, req{method: "GET", url: laptop.URL + "/", bearer: token(t, pc.URL, apptest.Admin, apptest.Password),
 		hdr: map[string]string{"Accept": "text/html", "Cookie": "syncem_lang=" + languageText("vi", "en")}})
 	if !strings.Contains(page, `<html lang="`+other+`"`) || !slices.ContainsFunc(res.Cookies(), func(c *http.Cookie) bool { return c.Name == "syncem_lang" && c.Value == other }) {
 		t.Fatalf("laptop files page: %d, cookies %v", res.StatusCode, res.Cookies())
