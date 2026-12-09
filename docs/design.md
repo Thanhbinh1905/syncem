@@ -107,7 +107,7 @@ On a node that is not the control, Account, Users and Machines open on the contr
 
 ### Translations
 
-Put visible copy in `web/ui/catalog.json` with an entry in every language, then render it with `i18n()`. Translate whole phrases rather than mixing literal words and interpolations. `web/markup-i18n.test.cjs` checks JavaScript markup for literal text next to tags and in quoted UI attributes. It does not resolve JavaScript expressions. The test lists exceptions for fixed names, commands, and example placeholders.
+Put visible copy in `web/ui/catalog.json` with an entry in every language, then render it with `i18n()`. Translate whole phrases rather than mixing literal words and interpolations. A message with a count has two entries, `<key>.one` for a count of 1 and `<key>.other` for any other count; `i18nCount()` in JavaScript and `web.Plural` in Go pick one. `web/markup-i18n.test.cjs` checks JavaScript markup for literal text next to tags and in quoted UI attributes. It does not resolve JavaScript expressions. The test lists exceptions for fixed names, commands, and example placeholders.
 
 Each top-level key of the catalog is a language, and its `lang.name` names it in that language. Adding a language is a catalog change: it must have every key the English catalog has, and pickers list it from the catalog.
 

@@ -131,7 +131,8 @@ func statusOf(err error) int {
 func message(err error, status int) (string, []any) {
 	var throttled *auth.ThrottledError
 	if errors.As(err, &throttled) {
-		return "errors.rateLimit", []any{strconv.Itoa(int(throttled.Wait.Seconds()) + 1)}
+		secs := int(throttled.Wait.Seconds()) + 1
+		return web.Plural("errors.rateLimit", secs), []any{strconv.Itoa(secs)}
 	}
 	switch {
 	case status == http.StatusInternalServerError:

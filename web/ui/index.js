@@ -79,7 +79,7 @@ function fmtTime(ms) {
   return new Date(ms).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const metaOf = (p) => (isDir(p) ? `${p.size}${i18n("ui.items")}` : fmtSize(p.size)) + " · " + fmtTime(p.mtime);
+const metaOf = (p) => (isDir(p) ? i18nCount("ui.itemCount", p.size) : fmtSize(p.size)) + " · " + fmtTime(p.mtime);
 
 /* ---------- toast ---------- */
 let toastTimer;
@@ -305,7 +305,7 @@ function renderList() {
   const total = files.reduce((s, p) => s + p.size, 0);
   const summary = $(".summary");
   if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.results-for")}<span class="query">“${esc(Q)}”</span>`;
-  else summary.innerHTML = VIEW.length ? `<b>${VIEW.length}</b>${i18n("ui.items")}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
+  else summary.innerHTML = VIEW.length ? `${i18nCount("ui.itemCount", VIEW.length, { count: `<b>${VIEW.length}</b>` })}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
 
   const empty = $(".empty");
   empty.hidden = VIEW.length > 0;
@@ -718,7 +718,7 @@ function updateUploadHead() {
   const failed = queue.filter((u) => u.state === "fail").length;
   const finished = done + failed === queue.length;
   $(".up-title", panel).textContent = finished
-    ? `${i18n("ui.uploaded")}${done}/${queue.length}${failed ? ` · ${failed}${i18n("ui.errors")}` : ""}`
+    ? `${i18n("ui.uploaded")}${done}/${queue.length}${failed ? ` · ${i18nCount("ui.errorCount", failed)}` : ""}`
     : `${i18n("ui.uploading")}${done + failed}/${queue.length}`;
   $(".uploads-head button", panel).hidden = !finished;
 }
