@@ -12,6 +12,8 @@ window.i18n = (key, params = {}) => {
   if (message === undefined) throw new Error(`Missing ${lang} catalog entry: ${key}`);
   return message.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ""));
 };
+// i18nCount picks key.one for a count of 1 and key.other otherwise.
+window.i18nCount = (key, count, params = {}) => i18n(`${key}.${count === 1 ? "one" : "other"}`, { count, ...params });
 window.SyncemLanguage = {
   current: lang,
   list: Object.keys(catalog).map((code) => ({ code, name: catalog[code]["lang.name"] })),

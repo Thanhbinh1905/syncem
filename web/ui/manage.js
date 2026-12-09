@@ -98,18 +98,18 @@ function fmtAgo(unix) {
   if (!unix) return i18n("ui.never");
   const s = Math.round(Date.now() / 1000 - unix);
   if (s < 60) return i18n("ui.just-now");
-  if (s < 3600) return `${Math.floor(s / 60)}${i18n("ui.minutes-ago")}`;
-  if (s < 86400) return `${Math.floor(s / 3600)}${i18n("ui.hours-ago")}`;
-  if (s < 30 * 86400) return `${Math.floor(s / 86400)}${i18n("ui.days-ago")}`;
+  if (s < 3600) return i18nCount("ui.minutesAgo", Math.floor(s / 60));
+  if (s < 86400) return i18nCount("ui.hoursAgo", Math.floor(s / 3600));
+  if (s < 30 * 86400) return i18nCount("ui.daysAgo", Math.floor(s / 86400));
   return new Date(unix * 1000).toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "vi-VN");
 }
 
 function fmtLeft(unix) {
   const s = unix - Date.now() / 1000;
   if (s <= 0) return i18n("ui.expired");
-  if (s < 3600) return `${i18n("ui.in")}${Math.max(1, Math.floor(s / 60))}${i18n("ui.minutes")}`;
-  if (s < 86400) return `${i18n("ui.in")}${Math.round(s / 3600)}${i18n("ui.hours")}`;
-  return `${i18n("ui.in")}${Math.round(s / 86400)}${i18n("ui.days")}`;
+  if (s < 3600) return i18nCount("ui.inMinutes", Math.max(1, Math.floor(s / 60)));
+  if (s < 86400) return i18nCount("ui.inHours", Math.round(s / 3600));
+  return i18nCount("ui.inDays", Math.round(s / 86400));
 }
 
 const isLoopback = (u) => /^https?:\/\/(127\.|localhost|\[::1\])/.test(u);
@@ -494,7 +494,7 @@ function showCandidate(box, c) {
         <ul class="facts-list">
           <li><a class="link-btn" href="${esc(c.repo_info.url)}" target="_blank" rel="noopener">${esc(c.repo_info.full_name)}</a></li>
           ${c.repo_info.description ? `<li>${esc(c.repo_info.description)}</li>` : ""}
-          <li>${esc(i18n("theme.stars", { 0: c.repo_info.stars }))}${c.repo_info.license ? ` · ${esc(c.repo_info.license)}` : ""}</li>
+          <li>${esc(i18nCount("theme.stars", c.repo_info.stars))}${c.repo_info.license ? ` · ${esc(c.repo_info.license)}` : ""}</li>
           <li>${esc(ref)} · <code>${esc(c.commit.slice(0, 7))}</code></li>
         </ul>
       </div>
@@ -1008,7 +1008,7 @@ function nodeBox(n) {
 
 function relayBox(r, i) {
   const count = r.users.length;
-  const devices = esc(count === 1 ? i18n("manage.relay.deviceCount.one", { count }) : i18n("manage.relay.deviceCount.other", { count }));
+  const devices = esc(i18nCount("manage.relay.deviceCount", count));
   return `
     <button type="button" class="mbox relay" data-relay="${i}" aria-label="${i18n("ui.relay")} ${esc(r.via ? shortVia(r.via) : "")}: ${devices}. ${i18n("ui.view-details")}">
       <span class="mbox-top"><span class="ico">${svg("server")}</span><span class="mbox-role">${i18n("ui.relay")}</span></span>
@@ -1610,7 +1610,7 @@ async function pageLinks(view) {
       <div class="item-main">
         <div class="item-title"><span class="link-path">/${esc(l.path === "." ? "" : l.path)}</span>${l.state === "active" ? "" : ` <span class="badge${l.state === "missing" || l.state === "forbidden" ? " warn" : ""}">${i18n(LINK_STATE[l.state])}</span>`}${l.password ? ` <span class="badge">${i18n("links.password")}</span>` : ""}</div>
         <div class="item-sub">${all ? esc(l.user_name) + " · " : ""}${i18n("ui.created")}${esc(fmtAgo(l.created))} · ${l.expires ? esc(fmtLeft(l.expires)) : i18n("links.neverExpires")}</div>
-        <div class="item-sub">${l.limit ? i18n("links.downloads.limit", { used: l.used, limit: l.limit }) : i18n("links.downloads.count", { used: l.used })}</div>
+        <div class="item-sub">${l.limit ? i18n("links.downloads.limit", { used: l.used, limit: l.limit }) : i18nCount("links.downloads.count", l.used)}</div>
       </div>
       <button type="button" class="link-btn danger" data-revoke="${esc(l.id)}">${i18n("ui.revoke")}</button>
     </li>`;

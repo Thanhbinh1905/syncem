@@ -97,8 +97,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 	var throttled *ThrottledError
 	switch {
 	case errors.As(err, &throttled):
-		view.Error = "errors.rateLimit"
-		view.ErrorParams = []any{strconv.Itoa(int(throttled.Wait.Seconds()) + 1)}
+		secs := int(throttled.Wait.Seconds()) + 1
+		view.Error = web.Plural("errors.rateLimit", secs)
+		view.ErrorParams = []any{strconv.Itoa(secs)}
 		return h.pages.Auth(w, r, http.StatusTooManyRequests, view)
 	case err != nil:
 		h.log.Warn("login failed", "ip", ip, "user", user)
@@ -312,7 +313,8 @@ func userError(err error) (string, []any) {
 	}
 	var throttled *ThrottledError
 	if errors.As(err, &throttled) {
-		return "errors.rateLimit", []any{strconv.Itoa(int(throttled.Wait.Seconds()) + 1)}
+		secs := int(throttled.Wait.Seconds()) + 1
+		return web.Plural("errors.rateLimit", secs), []any{strconv.Itoa(secs)}
 	}
 	return "errors.requestFailed", []any{err.Error()}
 }

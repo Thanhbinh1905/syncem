@@ -236,9 +236,9 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request, l Link, secre
 	ip := auth.ClientIP(r)
 	done, wait := h.throttle.attempt(limit{"ip " + ip, maxClientFailures, clientChecks, true}, limit{"link " + l.ID, maxLinkFailures, linkChecks, false})
 	if done == nil {
-		secs := strconv.Itoa(int(wait.Seconds()) + 1)
-		w.Header().Set("Retry-After", secs)
-		view.Error = web.T(web.LanguageFromRequest(r), "errors.rateLimit", secs)
+		secs := int(wait.Seconds()) + 1
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		view.Error = web.T(web.LanguageFromRequest(r), web.Plural("errors.rateLimit", secs), secs)
 		h.render(w, r, http.StatusTooManyRequests, view)
 		return
 	}
@@ -283,7 +283,7 @@ func (h *Handler) folder(w http.ResponseWriter, r *http.Request, l Link, base, s
 		row := web.ShareEntry{Name: e.Name, Dir: e.Dir, Kind: kindOf(e.Name, e.Dir), Href: here + escape(e.Name)}
 		if e.Dir {
 			row.Href += "/"
-			row.Size = web.T(lang, "share.items", e.Size)
+			row.Size = web.T(lang, web.Plural("share.items", e.Size), e.Size)
 		} else {
 			row.Size = fmtSize(e.Size)
 		}
@@ -461,7 +461,7 @@ func (h *Handler) note(r *http.Request, l Link) string {
 		parts = append(parts, web.T(lang, "share.note.expires", fmtLeft(lang, time.Unix(l.Expires, 0).Sub(h.now()))))
 	}
 	if l.Limit > 0 {
-		parts = append(parts, web.T(lang, "share.note.downloads", l.Limit-l.Used))
+		parts = append(parts, web.T(lang, web.Plural("share.note.downloads", l.Limit-l.Used), l.Limit-l.Used))
 	}
 	return strings.Join(parts, " · ")
 }

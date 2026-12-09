@@ -18,6 +18,14 @@ var catalogs = func() map[string]map[string]string {
 	return messages
 }()
 
+// Plural picks key.one for a count of 1 and key.other otherwise.
+func Plural[N int | int64](key string, n N) string {
+	if n == 1 {
+		return key + ".one"
+	}
+	return key + ".other"
+}
+
 // T formats a catalog message without translating user-provided values.
 func T(lang, key string, params ...any) string {
 	messages := catalogs[lang]

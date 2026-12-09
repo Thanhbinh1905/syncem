@@ -10,6 +10,7 @@ import (
 )
 
 var catalogReference = regexp.MustCompile(`(?:i18n\("([^"]+)"(?:\s*,[^)]*)?\)|\.T "([^"]+)"|__MSG_([^_]+)__)`)
+var pluralReference = regexp.MustCompile(`(?:Plural|i18nCount)\("([^"]+)"`)
 var goCallKey = regexp.MustCompile(`(?:web\.)?T\([^,\n()]+,\s*"([^"]+)"`)
 var goMessageKey = regexp.MustCompile(`"(errors|auth|manage)\.([A-Za-z][A-Za-z0-9.]*)"`)
 var vietnameseSource = regexp.MustCompile(`[\x{00C0}-\x{024F}\x{1EA0}-\x{1EF9}]`)
@@ -44,6 +45,18 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		counted := map[string]bool{}
+		for _, match := range pluralReference.FindAllSubmatch(source, -1) {
+			key := string(match[1])
+			counted[key] = true
+			for _, form := range []string{".one", ".other"} {
+				for lang, messages := range catalogs {
+					if _, ok := messages[key+form]; !ok {
+						t.Errorf("%s counts with %q, but the %s catalog lacks %q", path, key, lang, key+form)
+					}
+				}
+			}
+		}
 		for _, match := range catalogReference.FindAllSubmatch(source, -1) {
 			key := string(match[1])
 			if key == "" {
@@ -64,6 +77,9 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 		}
 		for _, match := range goMessageKey.FindAllSubmatch(source, -1) {
 			key := string(match[1]) + "." + string(match[2])
+			if counted[key] {
+				continue
+			}
 			if _, ok := catalogs["vi"][key]; !ok {
 				t.Errorf("%s references missing Vietnamese catalog key %q", path, key)
 			}
@@ -217,7 +233,7 @@ func TestVietnameseUIStringsLiveOnlyInCatalog(t *testing.T) {
 }
 
 func TestCatalogParametersStaySeparateFromTranslation(t *testing.T) {
-	if got := T("en", "errors.rateLimit", 42); got != "Too many attempts. Try again in 42 seconds." {
+	if got := T("en", Plural("errors.rateLimit", 42), 42); got != "Too many attempts. Try again in 42 seconds." {
 		t.Fatalf("T() = %q", got)
 	}
 }
@@ -281,6 +297,21 @@ func TestRelayExplainerIsAccessibleAndThemed(t *testing.T) {
 	for _, rule := range rules {
 		if m := fixed.Find(rule); m != nil {
 			t.Errorf("relay explainer rule uses a fixed color %s instead of a theme token: %s", m, rule)
+		}
+	}
+}
+
+func TestCountMessagesHaveOneAndOther(t *testing.T) {
+	if got := T("en", Plural("errors.rateLimit", 1), 1); got != "Too many attempts. Try again in 1 second." {
+		t.Fatalf("T() = %q", got)
+	}
+	for lang, messages := range catalogs {
+		for key := range messages {
+			if base, ok := strings.CutSuffix(key, ".one"); ok {
+				if _, ok := messages[base+".other"]; !ok {
+					t.Errorf("%s: %s has no %s.other", lang, key, base)
+				}
+			}
 		}
 	}
 }

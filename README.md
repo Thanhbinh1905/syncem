@@ -49,7 +49,7 @@ Choose **Host** to share a folder and create the first admin, **Join** to add th
 | --- | --- |
 | `--root DIR` folder to share | `~/syncem` |
 | `--port N` plain HTTP port for this machine and Tailscale | `7460` |
-| `--join CODE` join an existing system (code from Machines → Add machine) | |
+| `--join CODE` join an existing system (code from Devices → Add device) | |
 | `--system` system service instead of a user service (needs sudo) | |
 
 For an unattended host install, pass `--role host --user --admin NAME --admin-password-file FILE --yes`. The password file should be readable only by you. Use `syncem setup --help` for all options, including `--plain` for line-by-line prompts.
@@ -63,12 +63,12 @@ Docker: `docker compose -f deployments/compose.yaml up -d`, then take the setup 
 | Account | Change your password, sign devices out, make a token for an agent or for mounting a drive, pick a theme |
 | Links | See and revoke public links: a file or folder anyone can download without an account, created from the file's menu |
 | Users | Invite people by link, choose which folders on which machine they see, read or write, with a size limit |
-| Machines | A diagram of the machines and their relays; add one with a join code, open one for its addresses, remove one |
+| Devices | A diagram of the devices and their relays; add one with a join code, open one for its addresses, remove one |
 | Access | Name this machine and choose how it is reached: Tailscale, your own domain, a relay |
 
-## Reaching a machine
+## Reaching a device
 
-The browser measures every address a machine has and moves to one that is clearly faster, unless an upload or download is running; the CLI uses the first address that answers. The ways in from other devices are encrypted:
+The browser measures every address a device has and moves to one that is clearly faster, unless an upload or download is running; the CLI uses the first address that answers. The ways in from other devices are encrypted:
 
 - **Tailscale**: run `tailscale serve --bg 7460` (the port in `SYNCEM_ADDR`: 7460 on new installs, 5000 on older ones; with Docker, the published host port); syncem notices within a minute. Funnel opens it to anyone: it makes every path on its port public, so the Access page gives a command for a port that serves syncem alone.
 - **Your own domain**: point its DNS at the machine, forward the port, and enter it on the Access page. syncem gets a Let's Encrypt certificate.
