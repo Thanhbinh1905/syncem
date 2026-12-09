@@ -213,10 +213,6 @@ func (s *Server) tunnel(raw net.Conn) {
 		}
 	}
 	s.mu.Unlock()
-	if err := writeFrame(tc, reply{OK: true}); err != nil {
-		tc.Close()
-		return
-	}
 	_ = tc.SetDeadline(time.Time{})
 	sess, err := yamux.Client(tc, yamuxConfig())
 	if err != nil {
@@ -231,6 +227,17 @@ func (s *Server) tunnel(raw net.Conn) {
 		s.sessions[n] = sess
 	}
 	s.mu.Unlock()
+	if err := writeFrame(tc, reply{OK: true}); err != nil {
+		s.mu.Lock()
+		for _, n := range h.Names {
+			if s.sessions[n] == sess {
+				delete(s.sessions, n)
+			}
+		}
+		s.mu.Unlock()
+		sess.Close()
+		return
+	}
 	s.log.Info("node connected", "names", strings.Join(h.Names, ","), "ip", raw.RemoteAddr())
 	<-sess.CloseChan()
 	s.mu.Lock()
