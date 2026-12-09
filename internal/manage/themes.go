@@ -22,6 +22,7 @@ func (h *Handler) registerThemes(mux *http.ServeMux, g func(http.HandlerFunc) ht
 	mux.HandleFunc("GET /api/cluster/themes/{hash}", h.themeArchive)
 	mux.Handle("GET /api/themes", g(h.listThemes))
 	mux.Handle("PUT /api/me/theme", g(h.account(h.setTheme)))
+	mux.Handle("PUT /api/me/language", g(h.account(h.setLanguage)))
 	mux.Handle("POST /api/admin/themes/inspect", g(h.admin(h.inspectTheme)))
 	mux.Handle("POST /api/admin/themes", g(h.admin(h.installTheme)))
 	mux.Handle("DELETE /api/admin/themes/{id...}", g(h.admin(h.removeTheme)))
@@ -102,6 +103,26 @@ func (h *Handler) setTheme(w http.ResponseWriter, r *http.Request) {
 		web.SetThemeCookie(w, r, req.Theme)
 	}
 	respond(w, r, map[string]string{"theme": req.Theme}, err)
+}
+
+func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Lang string `json:"lang"`
+	}
+	err := decode(r, &req)
+	switch {
+	case err != nil:
+	case h.ctrl() == nil:
+		err = errNotControl
+	case !web.HasLanguage(req.Lang):
+		err = fail(http.StatusBadRequest, "errors.languageUnknown")
+	default:
+		err = h.ctrl().SetUserLanguage(principal(r).User.ID, req.Lang)
+	}
+	if err == nil {
+		web.SetLanguageCookie(w, r, req.Lang)
+	}
+	respond(w, r, map[string]string{"lang": req.Lang}, err)
 }
 
 type inspectView struct {

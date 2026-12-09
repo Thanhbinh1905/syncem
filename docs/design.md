@@ -97,7 +97,7 @@ A node can be reached through these paths, configured on its Access page:
 | --- | --- | --- |
 | Setup | first visit | create the admin, or join an existing cluster |
 | Files | everyone | browse, upload, move, delete, create public links; a node switcher and the path badge |
-| Account | everyone | change password, sessions, Connect link, agent tokens, drive mount address, theme |
+| Account | everyone | change password, sessions, Connect link, agent tokens, drive mount address, theme, language |
 | Links | everyone | this node's public links: your own, or everyone's for an admin; revoke |
 | Users | admin | invite, edit grants and quotas, reset passwords, lock, delete, sessions |
 | Machines | admin | nodes with status, join codes, remove a node |
@@ -107,7 +107,13 @@ On a node that is not the control, Account, Users and Machines open on the contr
 
 ### Translations
 
-Put visible copy in `web/ui/catalog.json` with `vi` and `en` entries, then render it with `i18n()`. Translate whole phrases rather than mixing literal words and interpolations. `web/markup-i18n.test.cjs` checks JavaScript markup for literal text next to tags and in quoted UI attributes. It does not resolve JavaScript expressions. The test lists exceptions for fixed names, commands, and example placeholders.
+Put visible copy in `web/ui/catalog.json` with an entry in every language, then render it with `i18n()`. Translate whole phrases rather than mixing literal words and interpolations. `web/markup-i18n.test.cjs` checks JavaScript markup for literal text next to tags and in quoted UI attributes. It does not resolve JavaScript expressions. The test lists exceptions for fixed names, commands, and example placeholders.
+
+Each top-level key of the catalog is a language, and its `lang.name` names it in that language. Adding a language is a catalog change: it must have every key the English catalog has, and pickers list it from the catalog.
+
+- Files and Manage use the signed-in user's choice, then the `syncem_lang` cookie, then the browser's most preferred language in the catalog by `Accept-Language` weight, then English. A tag such as `pt-BR` matches a `pt-BR` catalog before `pt`.
+- Account's Language section saves the choice on the control. The policy carries it to every node, like the theme. Files and Manage set the cookie to match, so API errors and the other pages follow it.
+- Pages without Account (sign-in, public links, join, handoff, device approval) keep a compact switch that writes only the cookie, and they start from the cookie.
 
 ### Themes
 

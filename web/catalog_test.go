@@ -20,14 +20,16 @@ func TestLanguageCatalogKeysMatch(t *testing.T) {
 			t.Errorf("catalog key %q is not semantic and namespaced", key)
 		}
 	}
-	for key := range catalogs["vi"] {
-		if _, ok := catalogs["en"][key]; !ok {
-			t.Errorf("English catalog is missing key %q", key)
+	for lang, messages := range catalogs {
+		for key := range catalogs[defaultLanguage] {
+			if _, ok := messages[key]; !ok {
+				t.Errorf("%s catalog is missing key %q", lang, key)
+			}
 		}
-	}
-	for key := range catalogs["en"] {
-		if _, ok := catalogs["vi"][key]; !ok {
-			t.Errorf("Vietnamese catalog is missing key %q", key)
+		for key := range messages {
+			if _, ok := catalogs[defaultLanguage][key]; !ok {
+				t.Errorf("%s catalog has key %q that English lacks", lang, key)
+			}
 		}
 	}
 

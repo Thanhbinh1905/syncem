@@ -369,6 +369,7 @@ func (h *Handler) endSessionFromNode(w http.ResponseWriter, r *http.Request) {
 type pageData struct {
 	User        string        `json:"user"`
 	UserID      string        `json:"user_id"`
+	Lang        string        `json:"lang"`
 	Admin       bool          `json:"admin"`
 	Scoped      bool          `json:"scoped"`
 	Node        string        `json:"node"`
@@ -385,7 +386,7 @@ type pageData struct {
 func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	pol := h.a.Policy()
-	d := pageData{User: p.User.Name, UserID: p.User.ID, Admin: p.Admin(), Scoped: p.Session.Scoped(),
+	d := pageData{User: p.User.Name, UserID: p.User.ID, Lang: p.User.Lang, Admin: p.Admin(), Scoped: p.Session.Scoped(),
 		Node: h.a.NodeID(), NodeName: h.rt.Name(), Control: h.ctrl() != nil, ControlNode: pol.ControlNode,
 		ControlURLs: h.urls(), Version: h.version, Origin: auth.Origin(r), Addrs: h.rt.Addresses()}
 	if d.Control {

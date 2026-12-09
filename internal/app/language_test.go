@@ -1,14 +1,17 @@
 package app_test
 
 import (
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/web"
 )
 
 func languageText(vietnamese, english string) string {
@@ -124,5 +127,58 @@ func TestBrowserLanguageOnFileAndManagePages(t *testing.T) {
 				t.Fatalf("%s with %s language: %d, expected html lang", path, lang, res.StatusCode)
 			}
 		}
+	}
+}
+
+// A language chosen on the Account page follows the user to every node, over
+// the browser's own language and an older cookie.
+func TestUserLanguageFollowsAcrossNodes(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	laptop := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t), Name: "Laptop"})
+	other := "en"
+	if web.LanguageFromRequest(&http.Request{Header: http.Header{"Accept-Language": {languageText("vi", "en")}}}) == "en" {
+		other = "vi"
+	}
+	c := browser(t)
+	if res, err := c.PostForm(pc.URL+"/login", url.Values{"user": {apptest.Admin}, "password": {apptest.Password}}); err != nil || res.StatusCode != 303 {
+		t.Fatalf("login: %v", err)
+	}
+	if res, _ := send(t, c, req{method: "PUT", url: pc.URL + "/api/me/language", body: `{"lang": "xx"}`, hdr: api}); res.StatusCode != 400 {
+		t.Errorf("unknown language: %d", res.StatusCode)
+	}
+	res, body := send(t, c, req{method: "PUT", url: pc.URL + "/api/me/language", body: `{"lang": "` + other + `"}`, hdr: api})
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Set-Cookie"), "syncem_lang="+other) {
+		t.Fatalf("choose: %d %s %q", res.StatusCode, body, res.Header.Get("Set-Cookie"))
+	}
+	pcURL, _ := url.Parse(pc.URL)
+	c.Jar.SetCookies(pcURL, []*http.Cookie{{Name: "syncem_lang", Value: languageText("vi", "en"), Path: "/"}})
+	if _, page := send(t, c, req{method: "GET", url: pc.URL + "/device", hdr: map[string]string{"Accept": "text/html"}}); !strings.Contains(page, `<html lang="`+languageText("vi", "en")+`"`) {
+		t.Errorf("device page ignored the cookie switch")
+	}
+	var page string
+	res, page = send(t, c, req{method: "GET", url: pc.URL + "/__syncem/manage", hdr: map[string]string{"Accept": "text/html"}})
+	_, data, found := strings.Cut(page, `<template id="manage-data">`)
+	data, _, closed := strings.Cut(data, "</template>")
+	if res.StatusCode != http.StatusOK || !found || !closed {
+		t.Fatalf("manage page: %d without its data template: %s", res.StatusCode, page)
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil || !strings.Contains(page, `<html lang="`+other+`"`) || !strings.Contains(string(raw), `"lang":"`+other+`"`) {
+		t.Errorf("manage page: err %v, data %s", err, raw)
+	}
+
+	apptest.WaitFor(t, "the language on the laptop", func() bool {
+		for _, u := range laptop.App.Member.Policy().Users {
+			if u.Name == apptest.Admin {
+				return u.Lang == other
+			}
+		}
+		return false
+	})
+
+	res, page = send(t, nil, req{method: "GET", url: laptop.URL + "/", bearer: token(t, pc.URL, apptest.Admin, apptest.Password),
+		hdr: map[string]string{"Accept": "text/html", "Cookie": "syncem_lang=" + languageText("vi", "en")}})
+	if !strings.Contains(page, `<html lang="`+other+`"`) || !slices.ContainsFunc(res.Cookies(), func(c *http.Cookie) bool { return c.Name == "syncem_lang" && c.Value == other }) {
+		t.Fatalf("laptop files page: %d, cookies %v", res.StatusCode, res.Cookies())
 	}
 }

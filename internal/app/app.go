@@ -119,6 +119,12 @@ func NewWithClock(ctx context.Context, cfg config.Server, log *slog.Logger, vers
 		}
 		return "", false
 	}
+	pages.UserLanguage = func(r *http.Request) (string, bool) {
+		if p := auth.PrincipalFrom(r.Context()); p != nil {
+			return p.User.Lang, true
+		}
+		return "", false
+	}
 	_, port, err := net.SplitHostPort(cfg.Addr)
 	if err != nil {
 		return nil, fmt.Errorf("SYNCEM_ADDR: %w", err)

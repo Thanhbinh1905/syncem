@@ -182,7 +182,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.btn`, `.btn.primary`, `.btn.danger`, `.btn.ghost`, `.btn.small` | buttons |
 | `.icon-btn` | round icon-only button |
 | `.chip` | small framed control: folder download, sort menu, machine picker |
-| `.lang-switch`, `.lang-switch button`, `.lang-switch button[aria-pressed="true"]` | the VI / EN switch; the current language is pressed |
+| `.lang-switch`, `.lang-switch button`, `.lang-switch button[aria-pressed="true"]` | the language switch on sign-in and public link pages, one button per language; the current one is pressed |
 | `.sheet`, `.sheet-backdrop`, `.sheet-head`, `.sheet-item`, `.sheet-item.danger`, `.sheet-buttons`, `.sheet h3`, `.sheet .desc`, `.sheet .field` | bottom sheet / dialog |
 | `.toast`, `.toast.error` | short message |
 | `.preview-bar`, `.preview-text`, `.preview-away`, `.preview-buttons` | bar shown while a theme is being tried |
@@ -348,7 +348,7 @@ Start syncem with `--theme-dir` as shown in [Quick start](#quick-start), or set 
 - every tab of the admin pages and a dialog such as **Change password**;
 - the sign-in page, including the error after a wrong password;
 - a phone width (390 px) and a desktop width;
-- both languages (the **EN** / **VI** button): Vietnamese text is longer and has accents.
+- every language (Account > Language, or the **EN** / **VI** switch on the sign-in page): Vietnamese text is longer and has accents.
 
 To preview the sign-in page, apply the theme, then sign out in the same browser. The browser remembers the theme.
 

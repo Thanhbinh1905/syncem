@@ -34,6 +34,6 @@ sh scripts/install_test.sh
 ## Web UI
 
 - `web/` embeds plain HTML, CSS, and JS with `go:embed`; there is no build step. Start with `web/ui/index.js` for files, `web/ui/manage.js` for account and admin pages, `web/ui/access.js` for Access status tiles and guided relay setup, and `web/ui/paths.js` for address probing and login handoff.
-- Put UI strings in `web/ui/catalog.json` with matching `vi` and `en` keys. Use `web.T(lang, key)` in Go and `i18n(key, params)` in JS. Escape interpolated values at the call site when writing HTML; `i18n` does not escape them. Language comes from the `syncem_lang` cookie, then `Accept-Language`.
+- Put UI strings in `web/ui/catalog.json` with the same keys in every language. Use `web.T(lang, key)` in Go and `i18n(key, params)` in JS. Escape interpolated values at the call site when writing HTML; `i18n` does not escape them. Files and Manage take the language from the user's Account choice, then the `syncem_lang` cookie, then `Accept-Language`; the other pages start from the cookie. See [Translations](docs/design.md#translations).
 - Keep core CSS in the `syncem` layer and use `web/ui/tokens.css`. Check UI changes in Notebook, Pixel Paper, and Arcade. See [themes/template/README.md](themes/template/README.md) for the theme format.
 - Load scripts and styles from same-origin files to comply with the page's Content Security Policy.
