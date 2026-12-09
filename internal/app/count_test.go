@@ -1,23 +1,18 @@
 package app_test
 
 import (
-	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/internal/testbrowser"
 )
 
 func TestFilesCountsOneItemInTheSingular(t *testing.T) {
-	if _, err := exec.LookPath("google-chrome"); err != nil && os.Getenv("CI") == "" {
-		t.Skip("no google-chrome")
-	}
 	n := apptest.Start(t, apptest.Options{})
 	for _, f := range []string{"Album/one.jpg", "Docs/a.txt", "Docs/b.txt"} {
 		path := filepath.Join(n.Root, f)
@@ -28,13 +23,7 @@ func TestFilesCountsOneItemInTheSingular(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox, chromedp.UserDataDir(t.TempDir()))...)
-	defer cancelAlloc()
-	ctx, cancel := chromedp.NewContext(alloc)
-	defer cancel()
-	ctx, timeout := context.WithTimeout(ctx, 30*time.Second)
-	defer timeout()
+	ctx := testbrowser.New(t)
 	if err := chromedp.Do(ctx, chromedp.Navigate(n.URL+"/login")); err != nil {
 		t.Fatal(err)
 	}
