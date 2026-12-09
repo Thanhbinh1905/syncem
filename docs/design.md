@@ -17,7 +17,8 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 ## Accounts
 
 - The control keeps users: name, role (`admin` or `member`), argon2id password hash, and a lock flag.
-- `syncem setup --role host` starts the service, sends the one-time setup code and chosen credentials to `/setup` over loopback, then signs the local CLI in as the first admin. For a manual `syncem serve` or Docker installation, enter the code printed at startup on the setup page. A v1 install with `SYNCEM_USER` and `SYNCEM_PASSWORD` imports that account as the first admin.
+- `syncem setup --role host` starts the service, sends the one-time setup code and chosen credentials to `/setup` over loopback, then signs the local CLI in as the first admin. For a manual `syncem serve` or Docker installation, enter the code printed at startup on the setup page.
+- The v1 installer wrote `SYNCEM_USER` and `SYNCEM_PASSWORD` to `~/.config/syncem/server.env` for a user service or `/etc/syncem/syncem.env` for a system service. Systemd passes those values to `syncem serve`, which uses them only to seed the first admin. Once the control has an account, `syncem serve` warns at startup if `SYNCEM_PASSWORD` is still set. The warning names the env file and the cleanup command.
 - An admin invites people with a link that expires after 7 days. The invitee picks a password. A password reset is an invite for an existing user.
 - Changing a password, locking a user or deleting a user ends their sessions. Connected nodes apply it within seconds; a node cut off from the control keeps its last policy until it reconnects.
 
@@ -167,7 +168,9 @@ On Linux, `install.sh` hands off to `syncem setup` after installing the binary. 
 
 Without a terminal, under `CI`, or with `--non-interactive`, setup asks no questions. Give `--role` and the flags for that role; `--yes` confirms the review but supplies neither a role nor a secret. `NO_COLOR` and `--plain` use line-by-line prompts.
 
-On rerun, the installer and `syncem setup` detect the existing node's systemd unit before the wizard. Setup reports its role, scope, and local address without asking for a role or scope. Rerun as the user who owns a user service, or with `sudo` for a system service. The rerun cannot change scope. Unless you pass `--root` or `--port`, setup leaves the unit and its settings intact and restarts the service only if it is running. After a restart, setup checks the version returned by `/healthz` on the main process's local Unix socket. It neither replaces an admin nor joins the node again.
+On rerun, the installer and `syncem setup` detect the existing node's systemd unit before the wizard. Setup reports its role, scope, and local address without asking for a role or scope. Rerun as the user who owns a user service, or with `sudo` for a system service. The rerun cannot change scope. Unless you pass `--root` or `--port`, setup leaves the unit and its settings intact apart from legacy login cleanup. It restarts the service only if it is running. After a restart, setup checks the version returned by `/healthz` on the main process's local Unix socket. It neither replaces an admin nor joins the node again.
+
+Once the control has an account, rerunning `install.sh` or `syncem setup` removes the legacy login lines and their installer comment. `syncem update` does the same, even if no newer release is available. `syncem update --check` and `syncem update --rollback` leave the file alone. Cleanup keeps the other lines and mode `0600`. If the control has no accounts, the login lines remain available to seed the first admin.
 
 ### Local updates
 

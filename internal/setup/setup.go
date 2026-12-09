@@ -78,7 +78,11 @@ func (r Runner) Run(ctx context.Context, args []string) error {
 	}
 	if scope != "" {
 		o.scope = scope
-		return r.configureExisting(ctx, f, o)
+		s, err := r.service(f, scope)
+		if err != nil {
+			return err
+		}
+		return r.configureExisting(ctx, f, o, s)
 	}
 	if o.role == "" {
 		if !f.interactive {

@@ -16,13 +16,18 @@ import (
 const nodeUnit = "syncem.service"
 const systemUnitDir = "/etc/systemd/system"
 
-func (r Runner) configureExisting(ctx context.Context, f form, o options) error {
-	s, err := r.service(f, o.scope)
-	if err != nil {
-		return err
-	}
+func (r Runner) configureExisting(ctx context.Context, f form, o options, s service) error {
 	if err := s.load(); err != nil {
 		return err
+	}
+	if err := s.privateConfigDir(); err != nil {
+		return err
+	}
+	if s.configured == "host" && s.env.hasLegacyLogin() {
+		if err := s.env.removeLegacyLogin(); err != nil {
+			return err
+		}
+		f.say("removedLegacyLogin", s.env.path)
 	}
 	role := "host"
 	if s.configured == "join" {
@@ -36,6 +41,25 @@ func (r Runner) configureExisting(ctx context.Context, f form, o options) error 
 	}
 	o.role = s.configured
 	return r.configureNode(ctx, f, o, s)
+}
+
+// RemoveLegacyLogin returns the path of the file it changed, or an empty path if no cleanup was needed.
+func RemoveLegacyLogin(scope, home, confDir string) (string, error) {
+	s := service{scope: scope, home: home, confDir: confDir}
+	s.setFilePaths()
+	if err := s.env.read(); err != nil {
+		return "", err
+	}
+	if !s.env.hasLegacyLogin() {
+		return "", nil
+	}
+	if err := s.loadRole(); err != nil || s.configured != "host" {
+		return "", err
+	}
+	if err := s.env.removeLegacyLogin(); err != nil {
+		return "", err
+	}
+	return s.env.path, nil
 }
 
 func (r Runner) existingScope(f form, requested string) (string, error) {
@@ -98,9 +122,6 @@ func (s service) privateConfigDir() error {
 }
 
 func (s service) restart(ctx context.Context, f form) error {
-	if err := s.privateConfigDir(); err != nil {
-		return err
-	}
 	out, err := systemd.Run(ctx, s.scope, "show", "-p", "ActiveState", "--", nodeUnit)
 	if err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -21,9 +22,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Thanhbinh1905/syncem/internal/app"
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
 	"github.com/Thanhbinh1905/syncem/internal/auth"
 	"github.com/Thanhbinh1905/syncem/internal/client"
+	"github.com/Thanhbinh1905/syncem/internal/config"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
 	"github.com/Thanhbinh1905/syncem/internal/relay"
@@ -818,6 +821,63 @@ func TestPingIsOpenToOtherOrigins(t *testing.T) {
 	res, body := send(t, nil, req{method: "GET", url: n.URL + "/__syncem/ping"})
 	if res.StatusCode != 200 || res.Header.Get("Access-Control-Allow-Origin") != "*" || !bytes.Contains([]byte(body), []byte(n.App.NodeID)) {
 		t.Errorf("ping: %d %q %s", res.StatusCode, res.Header.Get("Access-Control-Allow-Origin"), body)
+	}
+}
+
+func TestLegacyLoginStartup(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		seed  bool
+		scope string
+	}{
+		{"existing user install", true, "user"},
+		{"existing system install", true, "system"},
+		{"first start", false, "user"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, state := t.TempDir(), t.TempDir()
+			if tc.seed {
+				ctrl, err := control.Open(filepath.Join(state, "control.json"), "test", time.Now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if seeded, err := ctrl.Seed("admin", "current-password"); err != nil || !seeded {
+					t.Fatalf("seed first admin: %v", err)
+				}
+			}
+			env := map[string]string{
+				"HOME": home, "SYNCEM_STATE_DIR": state, "SYNCEM_ADDR": "127.0.0.1:0",
+				"SYNCEM_USER": "old-login", "SYNCEM_PASSWORD": "old-password",
+			}
+			wantPath := filepath.Join(home, ".config", "syncem", "server.env")
+			wantCommand := "syncem setup"
+			if tc.scope == "system" {
+				env["STATE_DIRECTORY"] = "/var/lib/syncem"
+				delete(env, "SYNCEM_USER")
+				wantPath, wantCommand = "/etc/syncem/syncem.env", "sudo syncem setup"
+			}
+			cfg, err := config.LoadServer(nil, func(key string) string { return env[key] }, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			a, err := app.New(t.Context(), cfg, slog.New(slog.NewTextHandler(&logs, nil)), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Close()
+			out := logs.String()
+			if strings.Contains(out, "old-password") || (tc.seed && strings.Contains(out, "old-login")) {
+				t.Fatal("startup logged legacy credentials")
+			}
+			if tc.seed {
+				if strings.Count(out, "level=WARN msg=\"SYNCEM_PASSWORD") != 1 || !strings.Contains(out, wantPath) || !strings.Contains(out, wantCommand) {
+					t.Fatalf("expected one legacy login warning with file and command: %s", out)
+				}
+			} else if a.Control.NeedsSetup() || strings.Contains(out, "level=WARN msg=\"SYNCEM_PASSWORD") {
+				t.Fatalf("first start did not import the admin cleanly: %s", out)
+			}
+		})
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Thanhbinh1905/syncem/internal/release"
+	"github.com/Thanhbinh1905/syncem/internal/setup"
 )
 
 func Run(ctx context.Context, opts Options) error {
@@ -26,6 +27,10 @@ func run(ctx context.Context, opts Options, running os.FileInfo, services servic
 	if err != nil {
 		return err
 	}
+	return runInstalled(ctx, opts, running, i, services)
+}
+
+func runInstalled(ctx context.Context, opts Options, running os.FileInfo, i install, services serviceManager) error {
 	if !os.SameFile(running, i.info) {
 		return errors.New("installed binary changed; run syncem update again")
 	}
@@ -59,6 +64,17 @@ func run(ctx context.Context, opts Options, running os.FileInfo, services servic
 		}
 		if i.Version != opts.Installed {
 			return errors.New("install record does not match the binary; run syncem update --rollback or rerun the installer")
+		}
+		f, err := lock(i)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if err := checkUnchanged(i); err != nil {
+			return err
+		}
+		if err := cleanLegacyLogin(opts, i); err != nil {
+			return err
 		}
 		fmt.Fprintln(opts.Output, "No newer release.")
 		return nil
@@ -122,10 +138,26 @@ func replace(ctx context.Context, opts Options, i install, services serviceManag
 		if err := opts.Confirm(); err != nil {
 			return err
 		}
-	} else if actual != version {
-		return fmt.Errorf("archive contains %s, expected %s", actual, version)
+	} else {
+		if actual != version {
+			return fmt.Errorf("archive contains %s, expected %s", actual, version)
+		}
+		if err := cleanLegacyLogin(opts, i); err != nil {
+			return err
+		}
 	}
 	return activate(ctx, opts, i, services, stage, actual)
+}
+
+func cleanLegacyLogin(opts Options, i install) error {
+	path, err := setup.RemoveLegacyLogin(i.Scope, opts.Home, filepath.Dir(i.path))
+	if err != nil {
+		return fmt.Errorf("remove old login lines: %w", err)
+	}
+	if path != "" {
+		fmt.Fprintf(opts.Output, "Removed old login lines from %s.\n", path)
+	}
+	return nil
 }
 
 func activate(ctx context.Context, opts Options, i install, services serviceManager, stage, version string) error {
