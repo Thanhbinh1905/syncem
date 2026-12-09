@@ -19,6 +19,7 @@ sh scripts/install_test.sh
 - To run a single test, use `go test -race ./internal/links -run '^TestFileLinkPage$' -count=1`. To exercise a cluster over HTTP, run `go test -race ./internal/app -run '^TestCluster$'`.
 - The browser tests in `web/theme_test.go` use chromedp. Outside CI they skip if `google-chrome` is missing.
 - Start a local node with `go run ./cmd/syncem serve`. List its flags with `go run ./cmd/syncem serve --help`. For plain HTTP restrictions and relay setup, see [Connections and encryption](docs/design.md#connections-and-encryption).
+- `go run ./tools/readme-assets` regenerates the README's demo GIF and screenshots in `docs/assets` from two real nodes. It needs `google-chrome`.
 - The [release workflow](.github/workflows/release.yml) builds releases and generates notes on `v*` tags. Leave release notes to the workflow.
 
 ## Architecture

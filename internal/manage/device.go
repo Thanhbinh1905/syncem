@@ -8,6 +8,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/auth"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/web"
 )
 
 func deviceError(w http.ResponseWriter, status int, code string) {
@@ -170,9 +171,10 @@ func deviceApprovalError(err error) error {
 	var throttle *auth.ThrottledError
 	switch {
 	case errors.Is(err, control.ErrDeviceRate):
-		return fail(http.StatusTooManyRequests, "errors.rateLimit", "60")
+		return fail(http.StatusTooManyRequests, "errors.rateLimit.other", "60")
 	case errors.As(err, &throttle):
-		return fail(http.StatusTooManyRequests, "errors.rateLimit", strconv.Itoa(int(throttle.Wait.Seconds())+1))
+		secs := int(throttle.Wait.Seconds()) + 1
+		return fail(http.StatusTooManyRequests, web.Plural("errors.rateLimit", secs), strconv.Itoa(secs))
 	}
 	return err
 }
