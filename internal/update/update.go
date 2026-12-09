@@ -7,7 +7,7 @@ import (
 )
 
 type Options struct {
-	Binary, Installed        string
+	Binary, Installed, Home  string
 	UserRecord, SystemRecord string
 	Source                   release.Source
 	Check, Rollback          bool

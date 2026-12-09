@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
 	"github.com/Thanhbinh1905/syncem/internal/client"
@@ -204,6 +205,86 @@ esac
 			info, err := os.Stat(conf)
 			if err != nil || info.Mode().Perm() != 0o700 {
 				t.Fatalf("config directory must be private: %v (%v)", info, err)
+			}
+		})
+	}
+}
+
+func TestSetupRerunLegacyLogin(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd requires Linux")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nprintf 'ActiveState=inactive\\n'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	for _, tc := range []struct {
+		scope  string
+		seeded bool
+	}{{"user", true}, {"user", false}, {"system", true}, {"system", false}} {
+		t.Run(fmt.Sprintf("%s/accounts=%v", tc.scope, tc.seeded), func(t *testing.T) {
+			home := t.TempDir()
+			state := filepath.Join(home, "custom-state")
+			ctrl, err := control.Open(filepath.Join(state, "control.json"), "test", time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.seeded {
+				if ok, err := ctrl.Seed("admin", "current-password"); err != nil || !ok {
+					t.Fatalf("seed first admin: %v", err)
+				}
+			}
+			const legacy = "# Login for the web page and for `syncem login`. A new password signs out every device.\r\n" +
+				"SYNCEM_USER=old-login\r\nSYNCEM_PASSWORD=old-password\r\n"
+			before := "# Keep this comment\r\n\r\n"
+			after := "\r\nSYNCEM_STATE_DIR=" + state + "\r\nSYNCEM_PASSWORD_FILE=/keep/this/path\r\nSYNCEM_ADDR=:8460"
+			confDir := filepath.Join(home, ".config", "syncem")
+			path := filepath.Join(confDir, "server.env")
+			if tc.scope == "system" {
+				confDir = filepath.Join(home, "etc", "syncem")
+				path = filepath.Join(confDir, "syncem.env")
+			}
+			if err := control.WriteFileAtomic(path, []byte(before+legacy+after)); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			r := Runner{Home: home, Output: &output}
+			if tc.scope == "user" {
+				if err := control.WriteFileAtomic(filepath.Join(userUnitDir(home), nodeUnit), []byte("[Service]\n")); err != nil {
+					t.Fatal(err)
+				}
+				if err := r.Run(t.Context(), []string{"--non-interactive"}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				s := service{scope: tc.scope, confDir: confDir}
+				s.setFilePaths()
+				if err := r.configureExisting(t.Context(), form{out: &output}, options{scope: tc.scope}, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := before + legacy + after
+			if tc.seeded {
+				want = before + after
+			}
+			if string(got) != want {
+				t.Fatal("env file did not preserve exactly the expected lines")
+			}
+			info, err := os.Stat(path)
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatalf("env file must be private: %v (%v)", info, err)
+			}
+			if strings.Contains(output.String(), "old-login") || strings.Contains(output.String(), "old-password") {
+				t.Fatal("setup printed legacy credentials")
+			}
+			if got := strings.Count(output.String(), "Removed old login lines"); (tc.seeded && got != 1) || (!tc.seeded && got != 0) {
+				t.Fatalf("unexpected removal notice: %s", &output)
 			}
 		})
 	}

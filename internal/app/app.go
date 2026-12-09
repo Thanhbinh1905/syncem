@@ -165,7 +165,13 @@ func NewWithClock(ctx context.Context, cfg config.Server, log *slog.Logger, vers
 				log.Error("cannot update this node", "err", err)
 			}
 		})
-		if cfg.User != "" && cfg.Password != "" {
+		if cfg.LegacyPasswordEnvFile != "" && !ctrl.NeedsSetup() {
+			command := "syncem setup"
+			if cfg.LegacyPasswordEnvFile == config.SystemServerEnvFile {
+				command = "sudo syncem setup"
+			}
+			log.Warn("SYNCEM_PASSWORD is ignored because the control already has an account; for an installer-managed service, run setup to remove the old login lines", "env_file", cfg.LegacyPasswordEnvFile, "command", command)
+		} else if cfg.User != "" && cfg.Password != "" {
 			// v1 accepted any user name and password; ones that break today's rules
 			// leave the setup page to create the admin instead of stopping the server.
 			if seeded, err := ctrl.Seed(cfg.User, cfg.Password); err != nil {
