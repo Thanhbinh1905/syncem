@@ -24,6 +24,9 @@ func TestLanguageFromRequest(t *testing.T) {
 		{name: "uppercase Q refuses a language", accept: "vi;Q=0,en;q=0.8", want: "en"},
 		{name: "malformed weight is ignored", accept: "vi;q=abc,en;q=0.5", want: "en"},
 		{name: "weight above one is ignored", accept: "vi;q=2,en;q=0.5", want: "en"},
+		{name: "exponent weight is ignored", accept: "vi;q=1e0,en;q=0.8", want: "en"},
+		{name: "four decimals are ignored", accept: "vi;q=0.9999,en;q=0.8", want: "en"},
+		{name: "unknown parameter is ignored", accept: "vi;foo=bar,en;q=0.8", want: "en"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

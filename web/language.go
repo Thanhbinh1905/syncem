@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -39,18 +40,23 @@ func LanguageFromRequest(r *http.Request) string {
 	return best
 }
 
-// weight reads the q parameter of an Accept-Language entry: 1 when absent,
-// and not ok when malformed or outside 0 to 1.
+// qvalue is the HTTP weight grammar: 0 to 1 with at most three decimals.
+var qvalue = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
+
+// weight reads the parameters of an Accept-Language entry: 1 when there are
+// none, and not ok for anything but a single valid q.
 func weight(params string) (float64, bool) {
-	name, value, found := strings.Cut(strings.TrimSpace(params), "=")
-	if !found {
-		return 1, strings.TrimSpace(params) == ""
-	}
-	if !strings.EqualFold(strings.TrimSpace(name), "q") {
+	params = strings.TrimSpace(params)
+	if params == "" {
 		return 1, true
 	}
-	q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-	return q, err == nil && q >= 0 && q <= 1
+	name, value, _ := strings.Cut(params, "=")
+	value = strings.TrimSpace(value)
+	if !strings.EqualFold(strings.TrimSpace(name), "q") || !qvalue.MatchString(value) {
+		return 0, false
+	}
+	q, err := strconv.ParseFloat(value, 64)
+	return q, err == nil
 }
 
 // catalogLanguage finds the key in langs for a language tag, ignoring case,

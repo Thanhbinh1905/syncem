@@ -155,9 +155,14 @@ func TestUserLanguageFollowsAcrossNodes(t *testing.T) {
 	if _, page := send(t, c, req{method: "GET", url: pc.URL + "/device", hdr: map[string]string{"Accept": "text/html"}}); !strings.Contains(page, `<html lang="`+languageText("vi", "en")+`"`) {
 		t.Errorf("device page ignored the cookie switch")
 	}
-	_, page := send(t, c, req{method: "GET", url: pc.URL + "/__syncem/manage", hdr: map[string]string{"Accept": "text/html"}})
-	data := page[strings.Index(page, `<template id="manage-data">`)+len(`<template id="manage-data">`):]
-	raw, err := base64.StdEncoding.DecodeString(data[:strings.Index(data, "</template>")])
+	var page string
+	res, page = send(t, c, req{method: "GET", url: pc.URL + "/__syncem/manage", hdr: map[string]string{"Accept": "text/html"}})
+	_, data, found := strings.Cut(page, `<template id="manage-data">`)
+	data, _, closed := strings.Cut(data, "</template>")
+	if res.StatusCode != http.StatusOK || !found || !closed {
+		t.Fatalf("manage page: %d without its data template: %s", res.StatusCode, page)
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
 	if err != nil || !strings.Contains(page, `<html lang="`+other+`"`) || !strings.Contains(string(raw), `"lang":"`+other+`"`) {
 		t.Errorf("manage page: err %v, data %s", err, raw)
 	}
@@ -171,8 +176,6 @@ func TestUserLanguageFollowsAcrossNodes(t *testing.T) {
 		return false
 	})
 
-	// The laptop serves the chosen language over an older cookie for the
-	// other one, and sets a cookie to match.
 	res, page = send(t, nil, req{method: "GET", url: laptop.URL + "/", bearer: token(t, pc.URL, apptest.Admin, apptest.Password),
 		hdr: map[string]string{"Accept": "text/html", "Cookie": "syncem_lang=" + languageText("vi", "en")}})
 	if !strings.Contains(page, `<html lang="`+other+`"`) || !slices.ContainsFunc(res.Cookies(), func(c *http.Cookie) bool { return c.Name == "syncem_lang" && c.Value == other }) {
