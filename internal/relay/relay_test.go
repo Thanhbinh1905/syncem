@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hashicorp/yamux"
 )
 
 func selfSigned(t *testing.T, name string) (tls.Certificate, *x509.CertPool) {
@@ -121,5 +124,94 @@ func TestPairingCode(t *testing.T) {
 	}
 	if _, err := ParsePairing("sj1.nope"); err == nil {
 		t.Fatal("accepted a join code as a pairing code")
+	}
+}
+
+func TestRelayTunnelHandshakeWithWaitingClients(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(t.TempDir(), l.Addr().String(), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx, l) }()
+
+	dialName := func() {
+		raw, err := net.DialTimeout("tcp", l.Addr().String(), time.Second)
+		if err != nil {
+			return
+		}
+		defer raw.Close()
+		_ = raw.SetDeadline(time.Now().Add(time.Second))
+		_ = tls.Client(raw, &tls.Config{ServerName: "files.test", InsecureSkipVerify: true}).Handshake()
+	}
+	for range 4 {
+		go func() {
+			for ctx.Err() == nil {
+				dialName()
+			}
+		}()
+	}
+
+	for i := range 100 {
+		conn, err := tls.Dial("tcp", l.Addr().String(), &tls.Config{ServerName: tunnelServerName, NextProtos: []string{ALPN}, InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if err := writeFrame(conn, hello{Secret: srv.Pairing().Secret, Owner: strings.Repeat("o", 40), Names: []string{"files.test"}}); err != nil {
+			t.Fatal(err)
+		}
+		var rep reply
+		if err := readFrame(conn, &rep); err != nil || !rep.OK {
+			t.Fatalf("attempt %d: reply %+v, %v", i, rep, err)
+		}
+		_ = conn.SetDeadline(time.Time{})
+		sess, err := yamux.Server(conn, yamuxConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dropped := make(chan error, 1)
+		go func() {
+			_ = raw.SetDeadline(time.Now().Add(10 * time.Second))
+			dropped <- tls.Client(raw, &tls.Config{ServerName: "files.test", InsecureSkipVerify: true}).Handshake()
+		}()
+		reached := make(chan error, 1)
+		go func() {
+			for {
+				stream, err := sess.Accept()
+				if err != nil {
+					reached <- err
+					return
+				}
+				line, _ := bufio.NewReader(stream).ReadString('\n')
+				if strings.TrimSpace(line) == raw.LocalAddr().String() {
+					reached <- nil
+					return
+				}
+				stream.Close()
+			}
+		}()
+		select {
+		case err := <-reached:
+			if err != nil {
+				t.Fatalf("attempt %d: accept: %v", i, err)
+			}
+		case err := <-dropped:
+			t.Fatalf("attempt %d: the relay dropped a client after the node was told OK: %v", i, err)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("attempt %d: the client never reached the node", i)
+		}
+		raw.Close()
+		sess.Close()
 	}
 }

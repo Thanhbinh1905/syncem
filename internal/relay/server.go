@@ -41,7 +41,39 @@ type Server struct {
 
 	mu       sync.Mutex
 	claims   map[string]string // name -> owner hash
-	sessions map[string]*yamux.Session
+	sessions map[string]*tunnelRoute
+}
+
+// tunnelRoute points names at a tunnel. The relay registers it before telling
+// the node OK; ready closes once the tunnel's session is set or the handshake
+// failed, so a client that arrives in between waits instead of being dropped.
+type tunnelRoute struct {
+	ready   chan struct{}
+	mu      sync.Mutex
+	settled bool
+	session *yamux.Session
+}
+
+func newTunnelRoute() *tunnelRoute {
+	return &tunnelRoute{ready: make(chan struct{})}
+}
+
+func (r *tunnelRoute) settle(session *yamux.Session) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.settled {
+		return false
+	}
+	r.settled = true
+	r.session = session
+	close(r.ready)
+	return true
+}
+
+func (r *tunnelRoute) active() *yamux.Session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.session
 }
 
 // NewServer loads or creates the relay's certificate, secret and claims.
@@ -65,7 +97,7 @@ func NewServer(stateDir, publicAddr string, log *slog.Logger) (*Server, error) {
 			return nil, err
 		}
 	}
-	s := &Server{log: log, stateDir: stateDir, cert: cert, secret: secret, claims: map[string]string{}, sessions: map[string]*yamux.Session{}}
+	s := &Server{log: log, stateDir: stateDir, cert: cert, secret: secret, claims: map[string]string{}, sessions: map[string]*tunnelRoute{}}
 	if b, err := os.ReadFile(s.claimsPath()); err == nil {
 		if err := json.Unmarshal(b, &s.claims); err != nil {
 			return nil, fmt.Errorf("parse claims: %w", err)
@@ -126,10 +158,16 @@ func (s *Server) handle(conn net.Conn) {
 // forward pipes a client connection to the node that claimed its server name.
 func (s *Server) forward(conn net.Conn, name string) {
 	s.mu.Lock()
-	sess := s.sessions[name]
+	route := s.sessions[name]
 	s.mu.Unlock()
-	if sess == nil {
+	if route == nil {
 		s.log.Debug("no node for name", "name", name, "ip", conn.RemoteAddr())
+		conn.Close()
+		return
+	}
+	<-route.ready
+	sess := route.active()
+	if sess == nil {
 		conn.Close()
 		return
 	}
@@ -212,42 +250,53 @@ func (s *Server) tunnel(raw net.Conn) {
 			return
 		}
 	}
+	route := newTunnelRoute()
+	var oldRoutes []*tunnelRoute
+	for _, n := range h.Names {
+		if old := s.sessions[n]; old != nil {
+			oldRoutes = append(oldRoutes, old)
+		}
+		s.sessions[n] = route
+	}
 	s.mu.Unlock()
-	_ = tc.SetDeadline(time.Time{})
-	sess, err := yamux.Client(tc, yamuxConfig())
-	if err != nil {
+	for _, old := range oldRoutes {
+		old.settle(nil)
+		if oldSession := old.active(); oldSession != nil {
+			oldSession.Close()
+		}
+	}
+	if err := writeFrame(tc, reply{OK: true}); err != nil {
+		s.removeRoute(h.Names, route)
+		route.settle(nil)
 		tc.Close()
 		return
 	}
-	s.mu.Lock()
-	for _, n := range h.Names {
-		if old := s.sessions[n]; old != nil && old != sess {
-			old.Close()
-		}
-		s.sessions[n] = sess
+	_ = tc.SetDeadline(time.Time{})
+	sess, err := yamux.Client(tc, yamuxConfig())
+	if err != nil {
+		s.removeRoute(h.Names, route)
+		route.settle(nil)
+		tc.Close()
+		return
 	}
-	s.mu.Unlock()
-	if err := writeFrame(tc, reply{OK: true}); err != nil {
-		s.mu.Lock()
-		for _, n := range h.Names {
-			if s.sessions[n] == sess {
-				delete(s.sessions, n)
-			}
-		}
-		s.mu.Unlock()
+	if !route.settle(sess) {
 		sess.Close()
 		return
 	}
 	s.log.Info("node connected", "names", strings.Join(h.Names, ","), "ip", raw.RemoteAddr())
 	<-sess.CloseChan()
+	s.removeRoute(h.Names, route)
+	s.log.Info("node disconnected", "names", strings.Join(h.Names, ","))
+}
+
+func (s *Server) removeRoute(names []string, route *tunnelRoute) {
 	s.mu.Lock()
-	for _, n := range h.Names {
-		if s.sessions[n] == sess {
+	defer s.mu.Unlock()
+	for _, n := range names {
+		if s.sessions[n] == route {
 			delete(s.sessions, n)
 		}
 	}
-	s.mu.Unlock()
-	s.log.Info("node disconnected", "names", strings.Join(h.Names, ","))
 }
 
 func hashOwner(o string) string {
