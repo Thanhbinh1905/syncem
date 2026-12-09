@@ -28,24 +28,36 @@ func LanguageFromRequest(r *http.Request) string {
 	best, bestQ := defaultLanguage, 0.0
 	for _, part := range strings.Split(strings.Join(r.Header.Values("Accept-Language"), ","), ",") {
 		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		q := 1.0
-		if v, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
-			if f, err := strconv.ParseFloat(v, 64); err == nil {
-				q = f
-			}
+		q, ok := weight(params)
+		if !ok {
+			continue
 		}
-		if lang, ok := catalogLanguage(strings.TrimSpace(tag)); ok && q > bestQ {
+		if lang, ok := catalogLanguage(catalogs, strings.TrimSpace(tag)); ok && q > bestQ {
 			best, bestQ = lang, q
 		}
 	}
 	return best
 }
 
-// catalogLanguage finds the catalog key for a language tag, ignoring case,
+// weight reads the q parameter of an Accept-Language entry: 1 when absent,
+// and not ok when malformed or outside 0 to 1.
+func weight(params string) (float64, bool) {
+	name, value, found := strings.Cut(strings.TrimSpace(params), "=")
+	if !found {
+		return 1, strings.TrimSpace(params) == ""
+	}
+	if !strings.EqualFold(strings.TrimSpace(name), "q") {
+		return 1, true
+	}
+	q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	return q, err == nil && q >= 0 && q <= 1
+}
+
+// catalogLanguage finds the key in langs for a language tag, ignoring case,
 // trying the whole tag before shorter prefixes.
-func catalogLanguage(tag string) (string, bool) {
+func catalogLanguage(langs map[string]map[string]string, tag string) (string, bool) {
 	for tag != "" {
-		for lang := range catalogs {
+		for lang := range langs {
 			if strings.EqualFold(lang, tag) {
 				return lang, true
 			}

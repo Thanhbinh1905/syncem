@@ -150,8 +150,6 @@ func TestUserLanguageFollowsAcrossNodes(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Set-Cookie"), "syncem_lang="+other) {
 		t.Fatalf("choose: %d %s %q", res.StatusCode, body, res.Header.Get("Set-Cookie"))
 	}
-	// The device page keeps a cookie-only switch, so it honours the cookie.
-	// Manage follows the account, resets the cookie and reports the saved choice.
 	pcURL, _ := url.Parse(pc.URL)
 	c.Jar.SetCookies(pcURL, []*http.Cookie{{Name: "syncem_lang", Value: languageText("vi", "en"), Path: "/"}})
 	if _, page := send(t, c, req{method: "GET", url: pc.URL + "/device", hdr: map[string]string{"Accept": "text/html"}}); !strings.Contains(page, `<html lang="`+languageText("vi", "en")+`"`) {

@@ -15,12 +15,15 @@ func TestLanguageFromRequest(t *testing.T) {
 	}{
 		{name: "cookie overrides Vietnamese browser", cookie: "en", accept: "vi-VN,vi;q=0.9", want: "en"},
 		{name: "Vietnamese browser", accept: "vi-VN,vi;q=0.9,en;q=0.8", want: "vi"},
-		{name: "default English", accept: "fr-FR,fr;q=0.9", want: "en"},
-		{name: "invalid cookie falls back", cookie: "fr", accept: "vi", want: "vi"},
-		{name: "first supported language wins", accept: "fr-FR,vi;q=0.8,en;q=0.5", want: "vi"},
+		{name: "default English", accept: "zz-ZZ,zz;q=0.9", want: "en"},
+		{name: "invalid cookie falls back", cookie: "zz", accept: "vi", want: "vi"},
+		{name: "first supported language wins", accept: "zz-ZZ,vi;q=0.8,en;q=0.5", want: "vi"},
 		{name: "higher weight wins over order", accept: "vi;q=0.4,en-GB;q=0.9", want: "en"},
 		{name: "refused language is skipped", accept: "vi;q=0", want: "en"},
 		{name: "region tag falls back to its language", accept: "VI-vn", want: "vi"},
+		{name: "uppercase Q refuses a language", accept: "vi;Q=0,en;q=0.8", want: "en"},
+		{name: "malformed weight is ignored", accept: "vi;q=abc,en;q=0.5", want: "en"},
+		{name: "weight above one is ignored", accept: "vi;q=2,en;q=0.5", want: "en"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,10 +49,9 @@ func TestLanguageFromRequestReadsEveryHeaderLine(t *testing.T) {
 }
 
 func TestCatalogLanguagePrefersTheWholeTag(t *testing.T) {
-	catalogs["pt-BR"], catalogs["pt"] = catalogs["en"], catalogs["en"]
-	t.Cleanup(func() { delete(catalogs, "pt-BR"); delete(catalogs, "pt") })
-	for tag, want := range map[string]string{"pt-br": "pt-BR", "pt-PT": "pt", "pt": "pt", "fr-CA": ""} {
-		if got, _ := catalogLanguage(tag); got != want {
+	langs := map[string]map[string]string{"pt-BR": {}, "pt": {}}
+	for tag, want := range map[string]string{"pt-br": "pt-BR", "pt-PT": "pt", "pt": "pt", "zz-ZZ": ""} {
+		if got, _ := catalogLanguage(langs, tag); got != want {
 			t.Errorf("catalogLanguage(%q) = %q, want %q", tag, got, want)
 		}
 	}
