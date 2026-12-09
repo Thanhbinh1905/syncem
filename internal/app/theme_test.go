@@ -3,7 +3,6 @@ package app_test
 import (
 	"archive/tar"
 	"compress/gzip"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,13 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 
@@ -26,6 +22,7 @@ import (
 	"github.com/Thanhbinh1905/syncem/internal/client"
 	"github.com/Thanhbinh1905/syncem/internal/config"
 	"github.com/Thanhbinh1905/syncem/internal/control"
+	"github.com/Thanhbinh1905/syncem/internal/testbrowser"
 )
 
 var stylesheetLink = regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)" id="theme-css">`)
@@ -77,17 +74,8 @@ func TestPagesConfineThemesToThisOrigin(t *testing.T) {
 }
 
 func TestThemeGuideLinks(t *testing.T) {
-	if _, err := exec.LookPath("google-chrome"); err != nil && os.Getenv("CI") == "" {
-		t.Skip("no google-chrome")
-	}
 	n := apptest.Start(t, apptest.Options{})
-	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox, chromedp.UserDataDir(t.TempDir()))...)
-	defer cancelAlloc()
-	ctx, cancel := chromedp.NewContext(alloc)
-	defer cancel()
-	ctx, timeout := context.WithTimeout(ctx, 30*time.Second)
-	defer timeout()
+	ctx := testbrowser.New(t)
 
 	account := n.URL + "/__syncem/manage"
 	if err := chromedp.Do(ctx, chromedp.Navigate(n.URL+"/login?next=/__syncem/manage"),

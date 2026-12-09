@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/Thanhbinh1905/syncem/internal/testbrowser"
 )
 
 const previewPage = `<!DOCTYPE html>
@@ -57,9 +56,6 @@ func (s *slowStyles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func previewBrowser(t *testing.T) (context.Context, *slowStyles) {
 	t.Helper()
-	if _, err := exec.LookPath("google-chrome"); err != nil && os.Getenv("CI") == "" {
-		t.Skip("no google-chrome")
-	}
 	script, err := embedded.ReadFile("ui/theme.js")
 	if err != nil {
 		t.Fatal(err)
@@ -75,11 +71,7 @@ func previewBrowser(t *testing.T) (context.Context, *slowStyles) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox, chromedp.UserDataDir(t.TempDir()))...)
-	ctx, cancelCtx := chromedp.NewContext(alloc)
-	ctx, cancelTimeout := context.WithTimeout(ctx, 30*time.Second)
-	t.Cleanup(func() { cancelTimeout(); cancelCtx(); cancelAlloc() })
+	ctx := testbrowser.New(t)
 	if _, err := chromedp.Run(ctx, chromedp.Navigate(srv.URL)); err != nil {
 		t.Fatal(err)
 	}

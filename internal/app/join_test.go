@@ -1,32 +1,20 @@
 package app_test
 
 import (
-	"context"
 	"fmt"
 	"net/url"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
+	"github.com/Thanhbinh1905/syncem/internal/testbrowser"
 )
 
 func TestDevicesJoinLinkInBrowser(t *testing.T) {
-	if _, err := exec.LookPath("google-chrome"); err != nil && os.Getenv("CI") == "" {
-		t.Skip("no google-chrome")
-	}
 	n := apptest.Start(t, apptest.Options{})
-	alloc, cancelAlloc := chromedp.NewExecAllocator(t.Context(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.NoSandbox, chromedp.UserDataDir(t.TempDir()))...)
-	defer cancelAlloc()
-	ctx, cancel := chromedp.NewContext(alloc)
-	defer cancel()
-	ctx, timeout := context.WithTimeout(ctx, 30*time.Second)
-	defer timeout()
+	ctx := testbrowser.New(t)
 
 	if err := chromedp.Do(ctx, chromedp.Navigate(n.URL+"/login?next="+url.QueryEscape("/__syncem/manage#machines")),
 		chromedp.SetValue(chromedp.CSS(`input[name=user]`), apptest.Admin),
@@ -53,7 +41,9 @@ func TestDevicesJoinLinkInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := chromedp.Do(ctx, chromedp.Navigate(n.URL+"/logout")); err != nil {
+	// Leave the manage page first: once the session ends, its access poll gets
+	// a 401 and sends the page to /login, which aborts the navigation to /logout.
+	if err := chromedp.Do(ctx, chromedp.Navigate("about:blank"), chromedp.Navigate(n.URL+"/logout")); err != nil {
 		t.Fatal(err)
 	}
 	for _, theme := range []struct{ id, lang string }{{"notebook", "en"}, {"pixel-paper", "vi"}, {"arcade", "en"}} {

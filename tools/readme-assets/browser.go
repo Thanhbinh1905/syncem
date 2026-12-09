@@ -16,6 +16,8 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+
+	"github.com/Thanhbinh1905/syncem/internal/testbrowser"
 )
 
 // tapMarks draws a fading circle wherever the pointer goes down, so the GIF
@@ -29,7 +31,10 @@ const tapMarks = `addEventListener("pointerdown", (e) => {
   d.animate([{transform: "scale(.6)", opacity: 1}, {transform: "scale(1.15)", opacity: 0}], {duration: 650, easing: "ease-out"}).onfinish = () => d.remove();
 }, true);`
 
-func newBrowser(proxyAddr, profile string) (context.Context, context.CancelFunc) {
+func newBrowser(proxyAddr, profile string) (context.Context, context.CancelFunc, error) {
+	if err := testbrowser.Profile(profile); err != nil {
+		return nil, nil, err
+	}
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.NoSandbox,
 		chromedp.UserDataDir(profile),
@@ -43,7 +48,7 @@ func newBrowser(proxyAddr, profile string) (context.Context, context.CancelFunc)
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	ctx, cancelCtx := chromedp.NewContext(alloc)
 	ctx, cancelTimeout := context.WithTimeout(ctx, 3*time.Minute)
-	return ctx, func() { cancelTimeout(); cancelCtx(); cancelAlloc() }
+	return ctx, func() { cancelTimeout(); cancelCtx(); cancelAlloc() }, nil
 }
 
 func signIn(ctx context.Context, base string) error {
