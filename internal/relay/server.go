@@ -253,7 +253,7 @@ func (s *Server) tunnel(raw net.Conn) {
 	route := newTunnelRoute()
 	var oldRoutes []*tunnelRoute
 	for _, n := range h.Names {
-		if old := s.sessions[n]; old != nil {
+		if old := s.sessions[n]; old != nil && old != route {
 			oldRoutes = append(oldRoutes, old)
 		}
 		s.sessions[n] = route
@@ -280,6 +280,7 @@ func (s *Server) tunnel(raw net.Conn) {
 		return
 	}
 	if !route.settle(sess) {
+		s.removeRoute(h.Names, route)
 		sess.Close()
 		return
 	}
