@@ -229,8 +229,6 @@
     "errors.requestFailed": "Yêu cầu thất bại: {0}",
     "errors.accessSettings": "Cài đặt truy cập không hợp lệ: {0}",
     "ui.nameExists": "“{0}” đã tồn tại",
-    "lang.switchToEnglish": "Chuyển sang tiếng Anh",
-    "lang.switchToVietnamese": "Chuyển sang tiếng Việt",
     "lang.switch": "Đổi ngôn ngữ",
     "errors.themeInvalid": "Theme không hợp lệ: {0}",
     "errors.themeRepo": "Nhập kho GitHub dạng chủ/tên, ví dụ octo/syncem-theme",
@@ -775,8 +773,12 @@
     "paths.noReachableHint": "Cho nó một địa chỉ: relay hoặc Tailscale ở trang Truy cập của nó.",
     "paths.offline": "tắt",
     "paths.copyAddress": "Sao chép {url}",
-    "lang.vietnamese": "Tiếng Việt",
-    "lang.english": "Tiếng Anh"
+    "lang.name": "Tiếng Việt",
+    "lang.title": "Ngôn ngữ",
+    "lang.hint": "Ngôn ngữ của syncem cho tài khoản của bạn, trên mọi thiết bị.",
+    "lang.current": "đang dùng",
+    "lang.use": "Dùng",
+    "errors.languageUnknown": "Ngôn ngữ này chưa được hỗ trợ"
   },
   "en": {
     "terminalSetup.purpose": "What is this machine for?",
@@ -1008,8 +1010,6 @@
     "errors.requestFailed": "Request failed: {0}",
     "errors.accessSettings": "Invalid access settings: {0}",
     "ui.nameExists": "“{0}” already exists",
-    "lang.switchToEnglish": "Switch to English",
-    "lang.switchToVietnamese": "Switch to Vietnamese",
     "lang.switch": "Switch language",
     "errors.themeInvalid": "This theme is not valid: {0}",
     "errors.themeRepo": "Enter a GitHub repository as owner/repo, for example octo/syncem-theme",
@@ -1554,7 +1554,11 @@
     "paths.noReachableHint": "Give it an address: a relay or Tailscale on its Access page.",
     "paths.offline": "offline",
     "paths.copyAddress": "Copy {url}",
-    "lang.vietnamese": "Vietnamese",
-    "lang.english": "English"
+    "lang.name": "English",
+    "lang.title": "Language",
+    "lang.hint": "The language of syncem for your account, on every device.",
+    "lang.current": "in use",
+    "lang.use": "Use",
+    "errors.languageUnknown": "This language is not supported"
   }
 }

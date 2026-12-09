@@ -43,6 +43,8 @@ type Pages struct {
 	// UserTheme returns the theme of the signed-in user of a request, and
 	// whether someone is signed in. Pages for nobody use the theme cookie.
 	UserTheme func(*http.Request) (string, bool)
+	// UserLanguage is the same for the user's language; "" follows the browser.
+	UserLanguage func(*http.Request) (string, bool)
 }
 
 // NewPages prepares the embedded templates. The asset URLs carry a content hash,
@@ -121,9 +123,9 @@ func (p *Pages) Device(w http.ResponseWriter, r *http.Request, data any) error {
 
 // Handoff writes the page that receives a login from another node.
 func (p *Pages) Handoff(w http.ResponseWriter, r *http.Request) error {
-	out := withTheme(p.handoff, p.Theme(w, r))
+	out := withLanguage(withTheme(p.handoff, p.Theme(w, r)), p.Language(w, r))
 	writeHTML(w, http.StatusOK)
-	_, err := w.Write(withLanguage(out, LanguageFromRequest(r)))
+	_, err := w.Write(out)
 	return err
 }
 
@@ -131,8 +133,9 @@ func (p *Pages) Join(w http.ResponseWriter, r *http.Request, installCommand stri
 	page := bytes.Replace(p.join, []byte("__JOIN_INSTALL__"), []byte(html.EscapeString(installCommand)), 1)
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	page = withLanguage(withTheme(page, p.Theme(w, r)), p.Language(w, r))
 	writeHTML(w, http.StatusOK)
-	_, err := w.Write(withLanguage(withTheme(page, p.Theme(w, r)), LanguageFromRequest(r)))
+	_, err := w.Write(page)
 	return err
 }
 
@@ -143,7 +146,7 @@ func (p *Pages) writeData(w http.ResponseWriter, r *http.Request, status int, pa
 	}
 	out := bytes.Replace(page, []byte(marker), []byte(base64.StdEncoding.EncodeToString(raw)), 1)
 	out = withTheme(out, p.Theme(w, r))
-	out = withLanguage(out, LanguageFromRequest(r))
+	out = withLanguage(out, p.Language(w, r))
 	writeHTML(w, status)
 	_, err = w.Write(out)
 	return err
@@ -228,7 +231,7 @@ func (v AuthView) PageTitle() string {
 
 // Auth writes one of the sign-in pages.
 func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthView) error {
-	v.Lang = LanguageFromRequest(r)
+	v.Lang = p.Language(w, r)
 	if v.Error != "" {
 		v.Error = T(v.Lang, v.Error, v.ErrorParams...)
 	}
@@ -276,7 +279,7 @@ func (v ShareView) T(key string, params ...any) string { return T(v.Lang, key, p
 // Share writes a public link page. It is never indexed and sends no referrer,
 // so the link's secret does not leak to sites the page links to.
 func (p *Pages) Share(w http.ResponseWriter, r *http.Request, status int, v ShareView) error {
-	v.Lang = LanguageFromRequest(r)
+	v.Lang = p.Language(w, r)
 	var buf bytes.Buffer
 	if err := p.share.Execute(&buf, v); err != nil {
 		return err
@@ -326,7 +329,7 @@ func withLanguage(page []byte, lang string) []byte {
 }
 
 func localizeHTML(page []byte, lang string) []byte {
-	for key := range catalogs["vi"] {
+	for key := range catalogs[defaultLanguage] {
 		marker := []byte("__MSG_" + key + "__")
 		page = bytes.ReplaceAll(page, marker, []byte(template.HTMLEscapeString(T(lang, key))))
 	}

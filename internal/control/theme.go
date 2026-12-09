@@ -69,3 +69,16 @@ func (s *Service) SetUserTheme(userID, id string) error {
 	u.Theme = id
 	return s.publishLocked()
 }
+
+// SetUserLanguage records a user's UI language; "" follows the browser. The
+// caller checks that the language exists.
+func (s *Service) SetUserLanguage(userID, lang string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.userLocked(userID)
+	if u == nil {
+		return ErrNotFound
+	}
+	u.Lang = lang
+	return s.publishLocked()
+}

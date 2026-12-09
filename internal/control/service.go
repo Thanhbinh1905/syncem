@@ -160,7 +160,7 @@ func (s *Service) publishLocked() error {
 		Grants:      slices.Clone(s.st.Grants),
 	}
 	for _, u := range s.st.Users {
-		p.Users = append(p.Users, policy.User{ID: u.ID, Name: u.Name, Role: u.Role, Locked: u.Locked, Theme: u.Theme})
+		p.Users = append(p.Users, policy.User{ID: u.ID, Name: u.Name, Role: u.Role, Locked: u.Locked, Theme: u.Theme, Lang: u.Lang})
 	}
 	for _, r := range s.st.Themes {
 		p.Themes = append(p.Themes, policy.Theme{ID: r.ID, Hash: r.Hash})

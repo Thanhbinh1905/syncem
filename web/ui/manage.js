@@ -357,6 +357,12 @@ async function pageAccount(view) {
 
     ${fold({ id: "acc-theme", icon: "palette", tint: "yellow", title: i18n("theme.title"), open: true,
       body: `<p class="hint">${i18n("theme.hint")}</p><div class="themes" data-themes><p class="lead"><span class="spin"></span>${i18n("ui.loading")}</p></div>` })}
+    ${fold({ id: "acc-language", icon: "globe", title: i18n("lang.title"), meta: `<span class="badge">${esc(i18n("lang.name"))}</span>`,
+      body: `<p class="hint">${i18n("lang.hint")}</p><ul class="items">${SyncemLanguage.list.map(({ code, name }) => `
+        <li class="item">
+          <div class="item-main"><div class="item-title"><span lang="${esc(code)}">${esc(name)}</span>${code === SyncemLanguage.current ? `<span class="badge ok">${i18n("lang.current")}</span>` : ""}</div></div>
+          ${code === SyncemLanguage.current ? "" : `<button type="button" class="link-btn" data-lang-use="${esc(code)}">${i18n("lang.use")}</button>`}
+        </li>`).join("")}</ul>` })}
     ${fold({ id: "acc-tokens", icon: "term", tint: "green", title: i18n("ui.active-tokens"), meta: count(tokens.length),
       body: tokens.length ? `<ul class="items">${tokens.map(sessionItem).join("")}</ul>` : `<p class="empty-line">${i18n("ui.no-tokens-yet")}</p>` })}
     ${fold({ id: "acc-devices", icon: "phone", title: i18n("ui.signed-in-devices"), meta: count(browsers.length), open: true,
@@ -381,6 +387,10 @@ async function pageAccount(view) {
   }));
   $("#new-mount").onclick = () => tokenSheet("mount", nodes.nodes);
   $("#new-agent").onclick = () => tokenSheet("agent", nodes.nodes);
+  $$("[data-lang-use]", view).forEach((b) => (b.onclick = () => busy(b, async () => {
+    await call("PUT", "/api/me/language", { lang: b.dataset.langUse });
+    location.reload();
+  })));
   themesSection($("[data-themes]", view)).catch((err) => {
     $("[data-themes]", view).innerHTML = `<p class="lead">${esc(err.message)}</p>`;
   });

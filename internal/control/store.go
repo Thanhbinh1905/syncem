@@ -38,6 +38,7 @@ type userRec struct {
 	Locked  bool        `json:"locked,omitempty"`
 	Created int64       `json:"created"`
 	Theme   string      `json:"theme,omitempty"`
+	Lang    string      `json:"lang,omitempty"`
 }
 
 type sessionRec struct {
