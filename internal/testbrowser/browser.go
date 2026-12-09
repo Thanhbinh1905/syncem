@@ -1,4 +1,5 @@
-// Package testbrowser starts headless Chrome for browser tests.
+// Package testbrowser starts headless Chrome for browser tests and prepares
+// Chrome profiles for other tools that drive the UI.
 package testbrowser
 
 import (
@@ -12,9 +13,6 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// preferences turn off the password manager. The tests sign in with a password
-// that is in breach lists, so Chrome would open a dialog to change it, and the
-// tab ignores all input while that dialog is open.
 const preferences = `{"credentials_enable_service": false, "profile": {"password_manager_enabled": false, "password_manager_leak_detection": false}}`
 
 const stepBudget = 30 * time.Second
@@ -31,10 +29,7 @@ func New(t *testing.T) context.Context {
 		t.Skip("no google-chrome")
 	}
 	profile := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(profile, "Default"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), []byte(preferences), 0o600); err != nil {
+	if err := Profile(profile); err != nil {
 		t.Fatal(err)
 	}
 	alloc, cancelAlloc := chromedp.NewExecAllocator(t.Context(),
@@ -48,4 +43,14 @@ func New(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(browser, stepBudget)
 	t.Cleanup(cancel)
 	return ctx
+}
+
+// Profile prepares dir as a Chrome user data directory with the password
+// manager off. After a sign-in with a password from a breach list, Chrome opens
+// a dialog to change it, and the tab ignores all input while that dialog is open.
+func Profile(dir string) error {
+	if err := os.MkdirAll(filepath.Join(dir, "Default"), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "Default", "Preferences"), []byte(preferences), 0o600)
 }
