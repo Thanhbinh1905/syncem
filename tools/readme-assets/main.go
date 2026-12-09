@@ -56,7 +56,10 @@ func run(out string) error {
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
 
-	bctx, closeBrowser := newBrowser(ln.Addr().String(), filepath.Join(dir, "chrome"))
+	bctx, closeBrowser, err := newBrowser(ln.Addr().String(), filepath.Join(dir, "chrome"))
+	if err != nil {
+		return err
+	}
 	defer closeBrowser()
 	if err := signIn(bctx, "https://"+pc.domain); err != nil {
 		return fmt.Errorf("signing in: %w", err)
