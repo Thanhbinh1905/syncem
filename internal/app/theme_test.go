@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -208,6 +209,56 @@ func TestCLITheme(t *testing.T) {
 	run("theme", "remove", "octo/paper")
 	if got := run("theme", "list"); strings.Contains(got, "octo/paper") || !strings.Contains(got, `"current":"notebook"`) {
 		t.Fatalf("remove: %s", got)
+	}
+}
+
+func TestCLIThemeBeforePolicyCatchUp(t *testing.T) {
+	gh := fakeGitHub(t, map[string]map[string]string{"octo/paper": sampleTheme("body{}")})
+	var offline atomic.Bool
+	pc := apptest.Start(t, apptest.Options{GitHub: gh, Wrap: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/cluster/policy" {
+				switch r.URL.Query().Get("v") {
+				case "0":
+				case "":
+					if offline.Load() {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+				default:
+					<-r.Context().Done()
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}})
+	member := apptest.Start(t, apptest.Options{Join: pc.JoinCode(t)})
+	var out strings.Builder
+	a := cli.App{
+		ConfigPath: t.TempDir() + "/config.json",
+		Stdin:      strings.NewReader(apptest.Password + "\n"), Stdout: &out, Stderr: io.Discard,
+	}
+	if code := a.Run(t.Context(), []string{"login", member.URL, "--user", apptest.Admin, "--password-stdin", "--json"}); code != 0 {
+		t.Fatalf("syncem login: exit %d: %s", code, out.String())
+	}
+	a.Config.ServerOverride = member.URL
+	out.Reset()
+	if code := a.Run(t.Context(), []string{"theme", "install", "octo/paper", "--json"}); code != 0 || !strings.Contains(out.String(), `"id":"octo/paper"`) {
+		t.Fatalf("syncem theme install octo/paper: exit %d: %s", code, out.String())
+	}
+
+	request := req{method: "GET", url: member.URL + "/api/nodes", bearer: a.Config.Token}
+	offline.Store(true)
+	if res, _ := send(t, nil, request); res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("fresh token without current policy: got %d, want 503", res.StatusCode)
+	}
+	offline.Store(false)
+	if res, _ := send(t, nil, req{method: "DELETE", url: pc.URL + "/api/token", bearer: a.Config.Token, hdr: api}); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke token: got %d, want 204", res.StatusCode)
+	}
+	if res, _ := send(t, nil, request); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked token with delayed policy: got %d, want 401", res.StatusCode)
 	}
 }
 

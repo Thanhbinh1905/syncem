@@ -257,7 +257,21 @@ func NewWithClock(ctx context.Context, cfg config.Server, log *slog.Logger, vers
 	syncThemes := func() error { return reg.Sync(themeRefs(src.Policy()), fetchTheme) }
 	go followThemes(ctx, src, syncThemes, log)
 
-	authn := auth.NewAuthenticator(src, ctrl, now)
+	var policyForVersion func(context.Context, int64) (*policy.Policy, error)
+	if member != nil {
+		policyForVersion = func(ctx context.Context, version int64) (*policy.Policy, error) {
+			p, err := member.PolicyForVersion(ctx, version)
+			switch {
+			case errors.Is(err, cluster.ErrRemoved):
+				return nil, auth.ErrUnauthorized
+			case err != nil:
+				return nil, auth.ErrPolicyUnavailable
+			default:
+				return p, nil
+			}
+		}
+	}
+	authn := auth.NewAuthenticator(src, ctrl, now, policyForVersion)
 	login := auth.NewHandler(authn, pages, log, now, auth.HandlerConfig{ControlURLs: controlURLs, Join: join, Removed: removed, EndSession: endSession})
 	fsvc := files.NewService(root)
 	go createGrantedFolders(ctx, src, fsvc, log)

@@ -11,11 +11,12 @@ import (
 
 // Claims is what a token says. The control signs it; every node verifies it.
 type Claims struct {
-	Cluster string `json:"c"`
-	Session string `json:"s"`
-	User    string `json:"u"`
-	Kind    string `json:"k"`
-	Expires int64  `json:"e,omitempty"` // Unix seconds, 0 for never
+	Cluster       string `json:"c"`
+	Session       string `json:"s"`
+	User          string `json:"u"`
+	Kind          string `json:"k"`
+	Expires       int64  `json:"e,omitempty"` // Unix seconds, 0 for never
+	PolicyVersion int64  `json:"v,omitempty"`
 }
 
 const tokenPrefix = "v2."

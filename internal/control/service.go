@@ -388,7 +388,8 @@ func (s *Service) SignFolderLookup(userID, nodeID, path string) string {
 }
 
 func (s *Service) signLocked(sess policy.Session) string {
-	return token.Sign(s.key, token.Claims{Cluster: s.st.ClusterID, Session: sess.ID, User: sess.UserID, Kind: sess.Kind, Expires: sess.Expires})
+	return token.Sign(s.key, token.Claims{Cluster: s.st.ClusterID, Session: sess.ID, User: sess.UserID, Kind: sess.Kind,
+		Expires: sess.Expires, PolicyVersion: s.Policy().Version})
 }
 
 // Touch records that a session was used.
