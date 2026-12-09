@@ -13,6 +13,8 @@ import (
 	"strings"
 )
 
+const SystemServerEnvFile = "/etc/syncem/syncem.env"
+
 // Server configures `syncem serve`.
 type Server struct {
 	Addr           string
@@ -31,6 +33,8 @@ type Server struct {
 	Join           string
 	Advertise      []string
 	Debug          bool
+
+	LegacyPasswordEnvFile string
 }
 
 // LoadServer reads flags first, then SYNCEM_* environment variables, then defaults.
@@ -77,6 +81,12 @@ func LoadServer(args []string, getenv func(string) string, stderr io.Writer) (Se
 
 	c.User = getenv("SYNCEM_USER")
 	c.Password = getenv("SYNCEM_PASSWORD")
+	if c.Password != "" {
+		c.LegacyPasswordEnvFile = filepath.Join(home, ".config", "syncem", "server.env")
+		if stateDefault == "/var/lib/syncem" {
+			c.LegacyPasswordEnvFile = SystemServerEnvFile
+		}
+	}
 	if *passFile != "" {
 		b, err := os.ReadFile(*passFile)
 		if err != nil {

@@ -42,7 +42,7 @@ func runUpdate(ctx context.Context, args []string, in io.Reader, out io.Writer, 
 	}
 	home, _ := os.UserHomeDir()
 	return update.Run(ctx, update.Options{
-		Binary: binary, Installed: buildVersion(),
+		Binary: binary, Installed: buildVersion(), Home: home,
 		UserRecord:   filepath.Join(home, ".config", "syncem", "install.json"),
 		SystemRecord: "/etc/syncem/install.json",
 		Source:       release.Official(&http.Client{Timeout: 2 * time.Minute}),

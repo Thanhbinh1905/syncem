@@ -20,6 +20,7 @@ import (
 
 	"github.com/Thanhbinh1905/syncem/deployments/systemd"
 	"github.com/Thanhbinh1905/syncem/internal/cluster"
+	"github.com/Thanhbinh1905/syncem/internal/config"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 )
 
@@ -44,8 +45,6 @@ func (r Runner) service(f form, scope string) (service, error) {
 		s.owner = u.Username
 		s.confDir = filepath.Join(r.Home, ".config", "syncem")
 		s.unitDir = userUnitDir(r.Home)
-		s.stateDir = filepath.Join(r.Home, ".local", "state", "syncem")
-		s.env.path = filepath.Join(s.confDir, "server.env")
 	case "system":
 		if os.Geteuid() != 0 {
 			return service{}, f.err("needRoot")
@@ -59,22 +58,32 @@ func (r Runner) service(f form, scope string) (service, error) {
 			return service{}, err
 		}
 		s.owner, s.home = u.Username, u.HomeDir
-		s.confDir, s.unitDir, s.stateDir = "/etc/syncem", systemUnitDir, "/var/lib/syncem"
-		s.env.path = filepath.Join(s.confDir, "syncem.env")
+		s.confDir, s.unitDir = filepath.Dir(config.SystemServerEnvFile), systemUnitDir
 	default:
 		return service{}, f.err("badScope")
 	}
+	s.setFilePaths()
 	return s, nil
 }
 
+func (s *service) setFilePaths() {
+	if s.scope == "system" {
+		s.stateDir = "/var/lib/syncem"
+		s.env.path = filepath.Join(s.confDir, filepath.Base(config.SystemServerEnvFile))
+	} else {
+		s.stateDir = filepath.Join(s.home, ".local", "state", "syncem")
+		s.env.path = filepath.Join(s.confDir, "server.env")
+	}
+}
+
 func (s *service) load() error {
-	b, err := os.ReadFile(s.env.path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := s.env.read(); err != nil {
 		return err
 	}
-	if len(b) > 0 {
-		s.env.lines = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
-	}
+	return s.loadRole()
+}
+
+func (s *service) loadRole() error {
 	if dir := s.env.get("SYNCEM_STATE_DIR"); dir != "" {
 		s.stateDir = dir
 	}
@@ -255,8 +264,55 @@ func unitArg(s string, exec bool) string {
 }
 
 type envFile struct {
-	path  string
-	lines []string
+	path       string
+	lines      []string
+	endsWithLF bool
+}
+
+func (e *envFile) read() error {
+	b, err := os.ReadFile(e.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(b) > 0 {
+		contents, end := strings.CutSuffix(string(b), "\n")
+		e.lines, e.endsWithLF = strings.Split(contents, "\n"), end
+	}
+	return nil
+}
+
+func (e envFile) hasLegacyLogin() bool {
+	return slices.ContainsFunc(e.lines, legacyLoginLine)
+}
+
+func (e *envFile) removeLegacyLogin() error {
+	lines := make([]string, 0, len(e.lines))
+	var contents strings.Builder
+	for i, line := range e.lines {
+		if legacyLoginLine(line) || (strings.HasPrefix(strings.TrimSpace(line), "# Login for the web page and for `syncem login`") &&
+			i+1 < len(e.lines) && legacyLoginLine(e.lines[i+1])) {
+			continue
+		}
+		lines = append(lines, line)
+		contents.WriteString(line)
+		if i+1 < len(e.lines) || e.endsWithLF {
+			contents.WriteByte('\n')
+		}
+	}
+	if err := control.WriteFileAtomic(e.path, []byte(contents.String())); err != nil {
+		return err
+	}
+	e.lines = lines
+	return nil
+}
+
+func legacyLoginLine(line string) bool {
+	key, _, ok := strings.Cut(line, "=")
+	key = strings.TrimSpace(key)
+	return ok && (key == "SYNCEM_USER" || key == "SYNCEM_PASSWORD")
 }
 
 func (e envFile) get(key string) string {

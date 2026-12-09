@@ -16,9 +16,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"aead.dev/minisign"
 
+	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/release"
 )
 
@@ -74,6 +76,103 @@ func TestSignedUpgrade(t *testing.T) {
 	assertFile(t, opts.Binary+".previous", old)
 	if !strings.Contains(out.String(), "Installed v1.10.0") {
 		t.Fatal(out.String())
+	}
+}
+
+func TestUpdateLegacyLogin(t *testing.T) {
+	for _, tc := range []struct {
+		scope  string
+		seeded bool
+	}{{"user", true}, {"user", false}, {"system", true}, {"system", false}} {
+		t.Run(fmt.Sprintf("%s/accounts=%v", tc.scope, tc.seeded), func(t *testing.T) {
+			opts, out := fixture(t)
+			dir := filepath.Dir(opts.UserRecord)
+			state := filepath.Join(dir, "state")
+			ctrl, err := control.Open(filepath.Join(state, "control.json"), "test", time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.seeded {
+				if ok, err := ctrl.Seed("admin", "current-password"); err != nil || !ok {
+					t.Fatalf("seed first admin: %v", err)
+				}
+			}
+			name := "server.env"
+			if tc.scope == "system" {
+				name = "syncem.env"
+			}
+			path := filepath.Join(dir, name)
+			keep := "# Keep this comment\nSYNCEM_STATE_DIR=" + state + "\nSYNCEM_ROOT=/somewhere\n\n"
+			legacy := "# Login for the web page and for `syncem login`. A new password signs out every device.\nSYNCEM_USER=old-login\nSYNCEM_PASSWORD=old-password"
+			write(t, path, []byte(keep+legacy), 0o600)
+			opts.Source = fakeRelease(t, makeArchive(t, []byte("#!/bin/sh\necho syncem v1.10.0\n")), false)
+			if tc.scope == "user" {
+				if err := runFixture(t, opts); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				info, err := os.Stat(opts.Binary)
+				if err != nil {
+					t.Fatal(err)
+				}
+				i := install{Binary: opts.Binary, Scope: "system", Version: opts.Installed, Units: []string{}, path: opts.UserRecord, info: info}
+				if err := runInstalled(t.Context(), opts, info, i, systemd{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := keep + legacy
+			if tc.seeded {
+				want = keep
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != want {
+				t.Fatal("env file did not preserve exactly the expected lines")
+			}
+			info, err := os.Stat(path)
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatalf("env file must be private: %v (%v)", info, err)
+			}
+			if strings.Contains(out.String(), "old-login") || strings.Contains(out.String(), "old-password") {
+				t.Fatal("update printed legacy credentials")
+			}
+			if got := strings.Count(out.String(), "Removed old login lines"); (tc.seeded && got != 1) || (!tc.seeded && got != 0) {
+				t.Fatalf("unexpected removal notice: %s", out)
+			}
+		})
+	}
+}
+
+func TestUpdateLegacyLoginWithoutNewRelease(t *testing.T) {
+	opts, out := fixture(t)
+	opts.Installed = "v1.10.0"
+	write(t, opts.UserRecord, fmt.Appendf(nil, `{"binary_path":%q,"scope":"user","units":[],"version":%q}`, opts.Binary, opts.Installed), 0o600)
+	opts.Home = t.TempDir()
+	ctrl, err := control.Open(filepath.Join(opts.Home, ".local", "state", "syncem", "control.json"), "test", time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ctrl.Seed("admin", "current-password"); err != nil || !ok {
+		t.Fatalf("seed first admin: %v", err)
+	}
+	path := filepath.Join(filepath.Dir(opts.UserRecord), "server.env")
+	legacy := []byte("SYNCEM_PASSWORD=old-password\nSYNCEM_ADDR=:7460\n")
+	write(t, path, legacy, 0o600)
+	opts.Source = fakeRelease(t, nil, false)
+	opts.Check = true
+	if err := runFixture(t, opts); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, path, legacy)
+	opts.Check = false
+	if err := runFixture(t, opts); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, path, []byte("SYNCEM_ADDR=:7460\n"))
+	if !strings.Contains(out.String(), "No newer release.") || strings.Count(out.String(), "Removed old login lines") != 1 {
+		t.Fatalf("unexpected update output: %s", out)
 	}
 }
 
