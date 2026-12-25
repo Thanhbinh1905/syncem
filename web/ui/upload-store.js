@@ -63,10 +63,20 @@ window.SyncemUploadStore = (() => {
     };
   });
 
-  // remove does not wait for files still being written: an item that is gone is never sent.
+  // IndexedDB may not get to a delete before the page closes. A dropped
+  // upload must not come back, so its id is noted at once until the delete is done.
+  const DROPPED = "syncem.uploads.dropped";
+  const dropped = () => JSON.parse(localStorage.getItem(DROPPED) || "[]");
+  function setDropped(ids) {
+    if (ids.length) localStorage.setItem(DROPPED, JSON.stringify(ids));
+    else localStorage.removeItem(DROPPED);
+  }
+
   const remove = async (ids) => {
+    setDropped([...new Set([...dropped(), ...ids])]);
     await run(["items"], "readwrite", (items) => ids.forEach((id) => items.delete(id)));
     await run(["files"], "readwrite", (files) => ids.forEach((id) => files.delete(id)));
+    setDropped(dropped().filter((id) => !ids.includes(id)));
   };
 
   // claim makes owner responsible for the given items and resolves with them.
@@ -90,10 +100,11 @@ window.SyncemUploadStore = (() => {
         files.getAllKeys().onsuccess = (e) => done([result, new Set(e.target.result)]);
       };
     });
-    const mine = all.filter((it) => it.user === user && it.node === node && Date.now() - it.at < KEEP_MS);
+    const gone = new Set(dropped());
+    const mine = all.filter((it) => !gone.has(it.id) && it.user === user && it.node === node && Date.now() - it.at < KEEP_MS);
     if (prune) {
       const keep = new Set(mine.map((it) => it.id));
-      const stale = [...new Set([...all.map((it) => it.id), ...keys])].filter((id) => !keep.has(id));
+      const stale = [...new Set([...all.map((it) => it.id), ...keys, ...gone])].filter((id) => !keep.has(id));
       if (stale.length) await remove(stale);
     }
     return mine.map((it) => ({ ...it, saved: keys.has(it.id) })).sort((a, b) => a.at - b.at || a.seq - b.seq);

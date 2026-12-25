@@ -872,8 +872,6 @@ async function keep(added) {
     console.warn("uploads not saved for resume:", err);
     return;
   }
-  const stopped = added.filter((u) => !queue.includes(u));
-  if (stopped.length) STORE.remove(stopped.map((u) => u.id)).catch(() => {});
   for (const u of added) {
     u.stored = true;
     // An upload may have moved on before its record existed.
@@ -899,7 +897,7 @@ async function record(u, changes) {
   if (!u.stored) return;
   try {
     if (await STORE.update(u.id, TAB, changes) === "taken") {
-      u.stored = false;
+      u.taken = true;
       forget([u]);
       drawUploads();
     } else if (changes.state === "done") await STORE.dropFile(u.id);
@@ -914,7 +912,7 @@ function forget(uploads) {
     u.abort?.abort();
     if (u.target) claimed.delete(targetURL(u, u.target));
   }
-  const ids = uploads.filter((u) => u.stored).map((u) => u.id);
+  const ids = uploads.filter((u) => !u.taken).map((u) => u.id);
   if (ids.length) STORE.remove(ids).catch(() => {});
 }
 
