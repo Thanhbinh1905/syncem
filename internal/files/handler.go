@@ -274,7 +274,20 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rel string) error 
 		data.Editable = v.CanChange(rel) && h.svc.IsText(r.Context(), rel, editMaxSize)
 		return h.pages.Index(w, r, http.StatusOK, data)
 	}
+	if IsHTML(rel) && q.Has("frame") {
+		return h.frame(w, r, rel)
+	}
 	return h.file(w, r, rel)
+}
+
+// frame sends an HTML file to the frame of the file viewer.
+func (h *Handler) frame(w http.ResponseWriter, r *http.Request, rel string) error {
+	f, _, err := h.svc.Open(r.Context(), rel)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return ServeHTML(w, r, f, h.pages.AssetURL("share-frame.js"))
 }
 
 // visible keeps the entries the user may see. A folder they can only pass

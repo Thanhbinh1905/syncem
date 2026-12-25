@@ -55,6 +55,13 @@
     <p class="notice-text" id="remote-status" data-next="{{.Next}}" data-controls="{{json .ControlURLs}}"><span class="spinner" aria-hidden="true"></span>{{.T "auth.remote.searching"}}</p>
     <ul class="routes" id="remote-routes" hidden></ul>
 
+{{else if eq .Mode "logout"}}
+    <p class="sub">{{.T "ui.sign-out-of-this-browser"}}</p>
+    <form id="sign-out">
+      <div class="error" role="alert" hidden></div>
+      {{template "go" (.T "ui.sign-out")}}
+    </form>
+
 {{else if eq .Mode "setup"}}
     <p class="sub">{{.T "auth.setup.subtitle"}}</p>
     {{if .CanJoin}}

@@ -182,7 +182,7 @@ func TestBrowserLogin(t *testing.T) {
 	_, body := send(t, c, req{method: "GET", url: n.URL + "/api/me/sessions"})
 	_ = json.Unmarshal([]byte(body), &sessions)
 	before := len(sessions.Sessions)
-	send(t, c, req{method: "GET", url: n.URL + "/logout"})
+	send(t, c, req{method: "DELETE", url: n.URL + "/api/session", hdr: api})
 	if got := len(n.App.Control.Sessions("")); got != before-1 {
 		t.Errorf("sessions after logout = %d, want %d", got, before-1)
 	}
@@ -621,7 +621,7 @@ func TestCluster(t *testing.T) {
 		t.Errorf("forged handoff: %d", res.StatusCode)
 	}
 	// Logging out on the laptop ends that very session on the control.
-	if res, _ := send(t, c, req{method: "GET", url: laptop.URL + "/logout"}); res.StatusCode != 303 {
+	if res, _ := send(t, c, req{method: "DELETE", url: laptop.URL + "/api/session", hdr: api}); res.StatusCode != 204 {
 		t.Errorf("logout on the laptop: %d", res.StatusCode)
 	}
 	if res, _ := send(t, nil, req{method: "GET", url: pc.URL + "/api/me", hdr: api, bearer: frag.Get("t")}); res.StatusCode != 401 {

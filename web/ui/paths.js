@@ -115,6 +115,14 @@ window.SyncemPaths = (() => {
     location.href = to + "/__syncem/handoff#" + frag.toString();
   }
 
+  // signOut ends the session, on every node if the control can be told.
+  async function signOut() {
+    // keepalive: a poll that finds the session gone may leave the page first.
+    const r = await fetch("/api/session", { method: "DELETE", headers: { "X-Syncem": "1" }, keepalive: true });
+    if (!r.ok && r.status !== 502) throw new Error(`${r.status} ${r.statusText}`);
+    location.href = r.ok ? "/login" : "/login?logout-partial";
+  }
+
   const label = (kind) => KIND[kind] || i18n("ui.direct");
 
   const isPublic = (kind) => kind === "relay" || kind === "domain" || kind === "funnel";
@@ -135,5 +143,5 @@ window.SyncemPaths = (() => {
       || preferred.find((n) => connectionAddrs(n, currentOrigin).length) || preferred[0];
   }
 
-  return { probe, watch, fastest, says, measure, reach, handoff, origin, label, isPublic, connectionAddrs, connectionNode };
+  return { probe, watch, fastest, says, measure, reach, handoff, signOut, origin, label, isPublic, connectionAddrs, connectionNode };
 })();

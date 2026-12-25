@@ -39,6 +39,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	}
 	assets := d.Pages.Assets()
 	login := d.Login
+	form := func(fn func(http.ResponseWriter, *http.Request) error) http.Handler { return h(sameOriginForm(fn)) }
 
 	mux := http.NewServeMux()
 	mux.Handle(web.AssetsPrefix, assets)
@@ -46,11 +47,12 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("GET /apple-touch-icon.png", assets)
 	mux.Handle("GET /healthz", d.Health)
 	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })
-	mux.Handle("/login", h(login.Login))
-	mux.Handle("/logout", h(login.Logout))
-	mux.Handle("/setup", h(login.Setup))
-	mux.Handle("/invite/{token}", h(login.Invite))
+	mux.Handle("/login", form(login.Login))
+	mux.Handle("GET /logout", h(login.LogoutPage))
+	mux.Handle("/setup", form(login.Setup))
+	mux.Handle("/invite/{token}", form(login.Invite))
 	mux.Handle("POST /api/session", h(login.Session))
+	mux.Handle("DELETE /api/session", h(login.Logout))
 	mux.Handle("POST /api/token", h(login.Token))
 	mux.Handle("DELETE /api/token", h(login.RevokeToken))
 	mux.Handle("GET /api/handoff", login.Guard(h(login.Handoff)))
@@ -59,7 +61,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("/dav/", login.BasicGuard(d.DAV))
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	mux.Handle("/", login.Guard(h(d.Files.Serve)))
-	return logRequests(log, transport.PlainGuard(allowHTTP, csrf(secure(mux))))
+	return logRequests(log, transport.PlainGuard(allowHTTP, csrf(sameSite(secure(mux)))))
 }
 
 // csrf asks state-changing API calls for a custom header, which a page on
@@ -79,6 +81,56 @@ func csrf(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// sameOriginForm refuses a form sent from another origin. The pages that start
+// a session use it.
+func sameOriginForm(next func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	protection := http.NewCrossOriginProtection()
+	return func(w http.ResponseWriter, r *http.Request) error {
+		seen := *r
+		// Behind a proxy, Host may not be the host the browser asked for.
+		_, seen.Host, _ = strings.Cut(auth.Origin(r), "://")
+		if protection.Check(&seen) != nil {
+			return auth.ErrForbidden
+		}
+		return next(w, r)
+	}
+}
+
+// sameSite keeps cookies out of cross-site requests in both directions, except
+// when they open a page in a tab. Browsers do this themselves for SameSite=Lax
+// cookies, but WebKit does not for requests from a sandboxed frame, where
+// files.ServeHTML puts uploaded pages.
+func sameSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Dest") != "document" {
+			r.Header.Del("Cookie")
+			w = &cookielessWriter{ResponseWriter: w}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type cookielessWriter struct {
+	http.ResponseWriter
+	headed bool
+}
+
+func (c *cookielessWriter) WriteHeader(code int) {
+	c.headed = true
+	c.Header().Del("Set-Cookie")
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *cookielessWriter) Write(b []byte) (int, error) {
+	if !c.headed {
+		c.WriteHeader(http.StatusOK)
+	}
+	return c.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (c *cookielessWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func handle(log *slog.Logger, fn func(http.ResponseWriter, *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

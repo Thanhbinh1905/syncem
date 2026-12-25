@@ -193,12 +193,12 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 		h.folder(w, r, l, base, sub, real)
 	case download:
 		h.file(w, r, l, real, full)
-	case isHTML(full) && r.URL.Query().Has("view"):
+	case files.IsHTML(full) && r.URL.Query().Has("view"):
 		h.view(w, r, l, real, full, seen)
 	default:
 		v := web.ShareView{Mode: "file", Name: path.Base(l.Path), Kind: kindOf(l.Path, false),
 			Size: fmtSize(e.Size), Download: base + "?download"}
-		if isHTML(full) {
+		if files.IsHTML(full) {
 			v.Mode, v.View = "view", base+"?view"
 		}
 		if seen && owed {

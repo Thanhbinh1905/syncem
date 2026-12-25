@@ -1649,7 +1649,7 @@ const PAGES = { account: pageAccount, links: pageLinks, users: pageUsers, machin
 /* ---------- start ---------- */
 
 $("#logout").title = `${i18n("ui.sign-out")} (${D.user})`;
-$("#logout").onclick = () => (location.href = "/logout");
+$("#logout").onclick = () => SyncemPaths.signOut().catch((err) => toast(i18n("ui.could-not-sign-out") + err.message, true));
 $("#foot").textContent = `${D.node_name}${D.control ? ` · ${i18n("ui.device.control")}` : ""} · syncem ${D.version}`;
 window.addEventListener("hashchange", render);
 render();

@@ -80,6 +80,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 		} else if err == nil && p.Cookie {
 			return h.finish(w, r, p.Token, p.Session, to, next)
 		}
+		if q.Has("logout-partial") {
+			return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "notice",
+				Title: "errors.logoutPartial", Message: "errors.logoutPartialMessage"})
+		}
 		if h.ctrl() == nil {
 			return h.remoteLogin(w, r, next)
 		}
@@ -191,8 +195,9 @@ func originOf(raw string) string {
 	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
 
-// Logout ends the session and clears the cookie. A member node asks the
-// control to end it, which ends it on every node.
+// Logout ends the session and clears the cookie (DELETE /api/session). A member
+// node asks the control to end it, which ends it on every node. It is not a
+// page, because any link could then sign the user out.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	var err error
 	if p, aerr := h.a.Authenticate(r); aerr == nil && p.Cookie {
@@ -206,11 +211,21 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: IsHTTPS(r)})
 	if err != nil && !errors.Is(err, control.ErrNotFound) {
 		h.log.Warn("logout: session not ended on the control", "err", err)
-		return h.pages.Auth(w, r, http.StatusBadGateway, web.AuthView{Mode: "notice",
-			Title: "errors.logoutPartial", Message: "errors.logoutPartialMessage"})
+		w.WriteHeader(http.StatusBadGateway)
+		return nil
 	}
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// LogoutPage asks before signing out. Pages from before DELETE /api/session go
+// here when the user signs out.
+func (h *Handler) LogoutPage(w http.ResponseWriter, r *http.Request) error {
+	if p, err := h.a.Authenticate(r); err != nil || !p.Cookie {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return nil
+	}
+	return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "logout"})
 }
 
 // Setup creates the first admin, or joins this fresh node to another cluster.
@@ -337,10 +352,13 @@ func joinError(err error) (string, []any) {
 
 type sessionRequest struct {
 	Token string `json:"token"`
+	// Replace names the signed-in account the person agreed to leave.
+	Replace string `json:"replace"`
 }
 
 // Session turns a token handed over from another node into this origin's
-// session cookie (POST /api/session).
+// session cookie (POST /api/session). It answers 409 with both account names
+// when that would replace a different account the request does not name.
 func (h *Handler) Session(w http.ResponseWriter, r *http.Request) error {
 	var req sessionRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
@@ -352,6 +370,17 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) error {
 	}
 	if p.Session.Kind != policy.KindBrowser {
 		return ErrUnauthorized
+	}
+	if ck, err := r.Cookie(CookieName); err == nil {
+		current, err := h.a.FromToken(r.Context(), ck.Value)
+		if err != nil && !errors.Is(err, ErrUnauthorized) {
+			return err
+		}
+		if err == nil && current.User.ID != p.User.ID && current.User.Name != req.Replace {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			return writeJSON(w, map[string]string{"current": current.User.Name, "new": p.User.Name})
+		}
 	}
 	h.setCookie(w, r, req.Token, p.Session)
 	w.WriteHeader(http.StatusNoContent)

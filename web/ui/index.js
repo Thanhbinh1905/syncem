@@ -41,6 +41,7 @@ const ICON = {
   close: '<path d="M6.2 6.1c4 3.8 7.8 7.8 11.7 11.8M17.9 6.2C13.9 10 10 14 6.1 17.9"/>',
   copy: '<path d="M8.2 8.3c3.7-.3 7.4-.3 11.1 0 .3 3.7.3 7.4 0 11.1-3.7.3-7.4.3-11.1 0-.3-3.7-.3-7.4 0-11.1z"/><path d="M15.6 5.2c0-.5 0-1 .1-1.4-3.7-.3-7.4-.3-11.1 0-.3 3.7-.3 7.4 0 11.1l1.4.1"/>',
   monitor: '<path d="M3.6 5.2c5.6-.4 11.2-.4 16.8 0 .3 3.4.3 6.8 0 10.2-5.6.4-11.2.4-16.8 0-.3-3.4-.3-6.8 0-10.2zM8.2 19.3c2.6-.2 5.1-.2 7.7 0M12 15.6v3.6"/>',
+  term: '<path d="M3.8 5.3c5.5-.3 11-.3 16.5 0 .3 4.5.3 9 0 13.4-5.5.3-11 .3-16.5 0-.3-4.4-.3-8.9 0-13.4zM7.4 9.6l3 2.5-3 2.6M12.6 15c1.4-.1 2.8-.1 4.2 0"/>',
   link: '<path d="M10.3 13.7c1.4 1.5 3.4 1.6 4.9.2l3-3c1.4-1.5 1.4-3.5 0-4.9s-3.5-1.4-4.9 0l-1.2 1.2M13.7 10.3c-1.4-1.5-3.4-1.6-4.9-.2l-3 3c-1.4 1.5-1.4 3.5 0 4.9s3.5 1.4 4.9 0l1.2-1.2"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" data-icon="${name}" aria-hidden="true">${ICON[name]}</svg>`;
@@ -63,6 +64,8 @@ const isPreviewable = (p) => {
   const k = kindOf(p);
   return k === "img" || (k === "vid" && /\.(mp4|mov|m4v|webm)$/i.test(p.name));
 };
+const isHTML = (p) => !isDir(p) && /\.html?$/i.test(p.name);
+const opensInViewer = (p) => isPreviewable(p) || isHTML(p);
 
 /* ---------- formatting ---------- */
 function fmtSize(n) {
@@ -97,7 +100,7 @@ function toast(msg, error = false) {
 
 async function ok(res) {
   if (res.status === 401) {
-    location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
+    signInAgain();
     throw new Error(i18n("ui.session.expired"));
   }
   if (res.status >= 400) {
@@ -139,12 +142,21 @@ function setupHeader() {
     const btn = $("#logout");
     btn.hidden = false;
     btn.title = `${i18n("ui.sign-out")} (${DATA.user})`;
-    btn.onclick = () => (location.href = abs("/logout"));
+    btn.onclick = async () => {
+      signedOut = true;
+      try {
+        await SyncemPaths.signOut();
+      } catch (err) {
+        signedOut = false;
+        pump();
+        toast(i18n("ui.could-not-sign-out") + err.message, true);
+      }
+    };
   }
 }
 
 let NODES = [];
-const busyNow = () => queue.some((u) => u.state !== "done") || !$(".editor").hidden;
+const busyNow = () => queue.some((u) => u.state !== "done") || !$(".editor").hidden || !!pageOpen;
 
 async function setupNodes() {
   let data;
@@ -363,7 +375,7 @@ let VIEW = [];
 function newRow(p) {
   const url = urlOf(p);
   const dir = isDir(p);
-  const attrs = dir ? "" : isPreviewable(p) ? 'data-preview' : "download";
+  const attrs = dir ? "" : opensInViewer(p) ? 'data-preview' : "download";
   const row = document.createElement("li");
   row.className = "row";
   row.innerHTML = `
@@ -523,8 +535,9 @@ function openActions(p) {
   } else {
     items.push(`<a class="sheet-item" href="${url}" download>${svg("download")}<span class="hl">${i18n("ui.download")}</span></a>`);
     if (CAN_SHARE) items.push(`<button class="sheet-item" data-act="share">${svg("share")}<span class="hl">${i18n("ui.share-save-to-photos-or-files")}</span></button>`);
-    if (isPreviewable(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></button>`);
-    else items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></a>`);
+    if (opensInViewer(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></button>`);
+    if (isHTML(p)) items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("term")}<span class="hl">${i18n("ui.view-source")}</span></a>`);
+    else if (!isPreviewable(p)) items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></a>`);
   }
   if (p.link) items.push(`<button class="sheet-item" data-act="link">${svg("link")}<span class="hl">${i18n("links.create.action")}</span></button>`);
   if (canMove) items.push(`<button class="sheet-item" data-act="rename">${svg("rename")}<span class="hl">${i18n("ui.rename-move")}</span></button>`);
@@ -712,6 +725,7 @@ async function newFolder() {
 /* ---------- media viewer ---------- */
 let viewerIndex = -1;
 function openViewer(p) {
+  if (isHTML(p)) return openPage(p);
   const media = VIEW.filter(isPreviewable);
   viewerIndex = media.indexOf(p);
   showViewer(media);
@@ -741,13 +755,14 @@ function showViewer(media) {
   v._media = media;
 }
 function closeViewer() {
+  if (pageOpen) return closePage();
   const v = $(".viewer");
   v.hidden = true;
   v.innerHTML = "";
 }
 function stepViewer(d) {
   const v = $(".viewer");
-  if (v.hidden || !v._media) return;
+  if (v.hidden || pageOpen || !v._media) return;
   const n = v._media.length;
   if (n < 2) return;
   viewerIndex = (viewerIndex + d + n) % n;
@@ -764,6 +779,113 @@ function stepViewer(d) {
     x0 = null;
   });
 })();
+
+/* ---------- HTML page viewer ---------- */
+let pageOpen = null;
+function openPage(p) {
+  history.pushState({ page: p.name, opened: Date.now() }, "");
+  showPage(p);
+}
+
+function showPage(p) {
+  const url = urlOf(p);
+  const v = $(".viewer");
+  const note = (name, html) => `<p class="page-note" data-note="${name}" role="status" hidden>${html}</p>`;
+  v.innerHTML = `
+    <div class="viewer-bar">
+      <button class="icon-btn" data-close title="${i18n("ui.close")}" aria-label="${i18n("ui.close")}">${svg("close")}</button>
+      <div class="title" title="${esc(p.name)}">${esc(p.name)}</div>
+      ${CAN_SHARE ? `<button class="icon-btn" data-share title="${i18n("ui.share")}" aria-label="${i18n("ui.share")}">${svg("share")}</button>` : ""}
+      <a class="icon-btn" href="${url}" download title="${i18n("ui.download")}" aria-label="${i18n("ui.download")}">${svg("download")}</a>
+      <p class="viewer-warning">${i18n("share.view.warning")}</p>
+      ${note("no-scripts", i18n("share.view.noScripts"))}
+      ${note("missing", i18n("share.view.missing"))}
+      ${note("other-file", i18n("share.view.otherFile"))}
+      ${note("link", `${i18n("share.view.link")} <a target="_blank" rel="noopener noreferrer">${i18n("share.open")} <b></b></a>`)}
+    </div>
+    <div class="viewer-body"></div>`;
+  v.className = "viewer page-viewer";
+  v.role = "dialog";
+  v.ariaModal = "true";
+  v.ariaLabel = p.name;
+  v.hidden = false;
+  pageOpen = p;
+  setBehindInert(true);
+  $("[data-close]", v).onclick = closePage;
+  $("[data-close]", v).focus();
+  const share = $("[data-share]", v);
+  if (share) share.onclick = () => shareFile(p);
+  loadPage(p);
+}
+
+async function loadPage(p) {
+  const url = urlOf(p);
+  const body = $(".viewer-body");
+  body.innerHTML = `<p class="page-status" data-note="loading" role="status">${i18n("ui.loading")}</p>`;
+  let status = 0;
+  try {
+    // A frame does not tell this page why it failed to load, so ask first.
+    const res = await api(url, { method: "HEAD", cache: "no-store" });
+    status = res.status;
+    await ok(res);
+  } catch {
+    if (pageOpen !== p) return;
+    if (status === 401) return mustStay() ? closePage() : undefined;
+    body.innerHTML = `
+      <div class="page-status" role="alert">
+        <p>${i18n(status === 404 ? "ui.page.gone" : "ui.page.failed")}</p>
+        <button type="button" class="btn">${i18n(status === 404 ? "ui.close" : "ui.page.retry")}</button>
+      </div>`;
+    $("button", body).onclick = status === 404 ? closePage : () => loadPage(p);
+    if (status === 404) refresh();
+    return;
+  }
+  if (pageOpen !== p) return;
+  const frame = document.createElement("iframe");
+  frame.className = "share-frame";
+  frame.sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+  frame.title = p.name;
+  frame.src = url + "?frame";
+  body.append(frame);
+}
+
+function setBehindInert(on) {
+  for (const el of document.body.children) if (!el.matches(".viewer, .toast")) el.inert = on;
+}
+
+function closePage() {
+  hidePage();
+  // Without scripts, a link within the page adds an entry that names it too, so
+  // going back once can end on another one. Closed pages must not open again.
+  sessionStorage.setItem("syncem.pageClosed", Date.now());
+  if (history.state?.page) history.back();
+}
+
+function hidePage() {
+  const v = $(".viewer");
+  const { name } = pageOpen;
+  pageOpen = null;
+  v.hidden = true;
+  v.innerHTML = "";
+  v.className = "viewer";
+  v.role = v.ariaModal = v.ariaLabel = null;
+  setBehindInert(false);
+  $(`.row[data-i="${VIEW.findIndex((p) => p.name === name)}"] .row-main`)?.focus({ preventScroll: true });
+}
+
+// Back, Forward and a reload show what their history entry names.
+function restorePage() {
+  if (pageOpen) hidePage();
+  const { page: name, opened } = history.state ?? {};
+  if (!name || opened <= Number(sessionStorage.getItem("syncem.pageClosed"))) return;
+  const p = VIEW.find((p) => p.name === name);
+  if (p) showPage(p);
+  else history.replaceState(null, "");
+}
+addEventListener("popstate", restorePage);
+addEventListener("message", (event) => {
+  if (pageOpen && event.data?.close && event.source === $(".share-frame")?.contentWindow) closePage();
+});
 
 /* ---------- uploads ---------- */
 const STORE = SyncemUploadStore;
@@ -1123,7 +1245,7 @@ function pump() {
       active--;
       if (!unfinished().length) {
         finishUploads();
-        if (!otherUser) refreshWhenStill();
+        if (!otherUser && !signedOut) refreshWhenStill();
       }
       pump();
     });
@@ -1227,18 +1349,20 @@ async function reconnect(u) {
   pump();
 }
 
+// Leaving would lose files that only this page has.
+const mustStay = () => otherUser || queue.some((u) => u.state !== "done" && u.file && !u.saved);
+
 function signInAgain() {
-  if (signedOut) return;
   signedOut = true;
-  // Leaving would lose files that only this page has.
-  if (otherUser || queue.some((u) => u.state !== "done" && u.file && !u.saved)) {
-    for (const u of unfinished()) {
-      u.state = "fail";
-      u.cause = "session";
-    }
-    return finishUploads();
+  if (!mustStay()) {
+    location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
+    return;
   }
-  location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
+  for (const u of unfinished()) {
+    u.state = "fail";
+    u.cause = "session";
+  }
+  finishUploads();
 }
 
 // stopForOtherUser leaves the records alone: the uploads resume when their user is back.
@@ -1413,6 +1537,7 @@ restoredWithin(300).then(() => {
 setupNodes();
 if (DATA.kind === "Index") {
   setupList();
+  restorePage();
   setupUpload();
 } else {
   setupEditor();
