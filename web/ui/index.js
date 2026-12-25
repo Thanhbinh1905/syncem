@@ -1013,12 +1013,15 @@ function enqueue(items) {
   keepFiles(added);
 }
 
-// note writes the record of an upload. What it says is enough to look the file up on the node later.
-function note(u) {
+// The record of an upload is enough to look the file up on the node later.
+function recordOf(u) {
   const { id, user, node, owner, at, seq, since, dir, rel, target, size, cause } = u;
-  const state = u.state === "run" ? "wait" : u.state;
+  return { id, user, node, owner, at, seq, since, dir, rel, target, size, state: u.state === "run" ? "wait" : u.state, cause };
+}
+
+function note(u) {
   try {
-    STORE.put({ id, user, node, owner, at, seq, since, dir, rel, target, size, state, cause });
+    STORE.put(recordOf(u));
   } catch (err) {
     u.unsaveable = true;
     console.warn("upload not saved for resume:", err);
@@ -1028,6 +1031,7 @@ function note(u) {
 const isTaken = (u) => (STORE.get(u.id)?.owner ?? TAB) !== TAB;
 
 async function keepFiles(added) {
+  STORE.copyRecords(added.map(recordOf)).catch(() => {}); // saving the files reports the same error
   // Uploads start at the front, so saving from the back copies fewer files.
   for (const u of [...added].reverse()) {
     if (u.state === "done" || !queue.includes(u)) continue;
@@ -1529,8 +1533,8 @@ document.addEventListener("keydown", (e) => {
 renderCrumbs();
 setupHeader();
 // Safari can leave IndexedDB hanging: never hold the page back for it.
-const firstRestore = restore();
-STORE.prune(DATA.user, DATA.node.id).catch(() => {});
+const firstRestore = restore().then(STORE.recover).then((lost) => lost && restore())
+  .then(() => STORE.prune(DATA.user, DATA.node.id)).catch(() => {});
 const restoredWithin = (ms) => Promise.race([firstRestore, new Promise((r) => setTimeout(r, ms))]);
 const restored = restoredWithin(3000);
 restoredWithin(300).then(() => {

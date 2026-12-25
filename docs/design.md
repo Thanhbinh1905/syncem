@@ -110,12 +110,12 @@ On a node that is not the control, Account, Users and Machines open on the contr
 
 One rule covers the upload queue: nothing the user picked is dropped without a message, and nothing is stored twice.
 
-- The Files page keeps a record of each upload in localStorage and its file in IndexedDB (`web/ui/upload-store.js`). Both also work on plain HTTP. A record is written when the file is picked, and again with the chosen name before the file is sent. IndexedDB is slower and may take seconds to open, so uploads never wait for it.
+- The Files page keeps a record of each upload in localStorage and its file in IndexedDB (`web/ui/upload-store.js`). Both also work on plain HTTP. A record is written when the file is picked, and again with the chosen name before the file is sent. IndexedDB is slower and may take seconds to open, so uploads never wait for it. Browsers write localStorage to disk late, so IndexedDB also has a copy of the records for when the whole browser is killed.
 - Any Files page on the same address resumes the queue after a reload, a closed browser or a new sign-in. Each unfinished file starts again from its first byte.
 - An upload that was tried before is looked up on the node before it is sent. This covers resumed, retried and picked-again files, and a lost connection. A match has the noted name and the same size. Without a noted name it has the same size and is newer than the pick.
 - A record without a file is listed to be picked again, unless the file turns out to be on the node. Picking a listed file again replaces its entry.
 - Files are deleted when they are sent, when the user stops or hides them, when another user opens Files on the same browser, or after 7 days. In the last two cases the record stays, so its owner is told on the next visit.
-- A browser may refuse to save files, as private tabs do: uploads continue and the page asks to stay open. A browser that crashes in the first seconds may lose the records.
+- A browser may refuse to save files, as private tabs do: uploads continue and the page asks to stay open. A browser that is killed as a whole before either copy is on disk loses the records.
 - A lost connection pauses the queue until the node answers a ping. Uploads carry `If-None-Match: *`, so they never replace a file.
 - Uploads name the page's user in `X-Syncem-User`. The login cookie is shared by all tabs, so after someone else signs in the node answers 412 to the older tab instead of storing its files as theirs. The tab then lists what it did not send.
 - When the session ends, the page opens the sign-in page, unless it holds files that the browser has not saved. Then it stays and lists them.
