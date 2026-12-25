@@ -25,6 +25,7 @@ var (
 	ErrIsDir       = errors.New("is a directory")
 	ErrMethod      = errors.New("method not allowed")
 	ErrForbidden   = errors.New("you do not have permission for this")
+	ErrOtherUser   = errors.New("another user is signed in")
 )
 
 // tempPrefix marks in-progress uploads; listings hide them.

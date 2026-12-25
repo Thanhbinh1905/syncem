@@ -195,7 +195,6 @@ select.chip:hover { background-color: var(--hover); }
 .up + .up { border-top: 3px solid var(--tint); }
 .bar { height: 16px; padding: 3px; background: #000; border: 0; border-radius: 0; box-shadow: 0 0 0 2px #008751; }
 .bar > i { background: repeating-linear-gradient(90deg, #00e436 0 9px, transparent 9px 12px); }
-.up.fail .bar > i { background: repeating-linear-gradient(90deg, var(--accent) 0 9px, transparent 9px 12px); }
 .up.fail .up-stat { color: var(--danger); }
 
 /* File list: an inventory */

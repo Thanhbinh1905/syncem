@@ -109,6 +109,8 @@ func statusOf(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, files.ErrForbidden), errors.Is(err, auth.ErrForbidden):
 		return http.StatusForbidden
+	case errors.Is(err, files.ErrOtherUser):
+		return http.StatusPreconditionFailed
 	case errors.Is(err, files.ErrQuota):
 		return http.StatusInsufficientStorage
 	case errors.Is(err, auth.ErrNotControl):
@@ -147,6 +149,8 @@ func message(err error, status int) (string, []any) {
 		return "errors.isDirectory", nil
 	case errors.Is(err, files.ErrMethod), errors.Is(err, auth.ErrMethodNotAllowed):
 		return "errors.methodNotAllowed", nil
+	case errors.Is(err, files.ErrOtherUser):
+		return "errors.otherUser", nil
 	case errors.Is(err, files.ErrQuota):
 		return "errors.quota", nil
 	case errors.Is(err, files.ErrForbidden), errors.Is(err, auth.ErrForbidden):

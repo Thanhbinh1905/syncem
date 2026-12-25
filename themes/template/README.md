@@ -163,7 +163,6 @@ Some core rules keep fixed light colors from Notebook. On a dark theme, restyle 
 | `.ico.green` | light green background |
 | `.mbox.host`, `.mbox.off` | light yellow and light grey backgrounds |
 | `.toast.error`, `[data-page=auth] .error` | light red / dark red |
-| `.up.fail .bar > i` | light red stripes |
 | `.polaroid` | off-white photo frame |
 | `.f input::placeholder` | grey placeholder |
 | `.trail` | grey dashes |

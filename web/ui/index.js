@@ -18,6 +18,7 @@ const api = (u, opts) => fetch(abs(u), opts);
 const enc = (segs) => segs.map(encodeURIComponent).join("/");
 const DIR_SEGS = DATA.kind === "Index" ? SEGS : SEGS.slice(0, -1);
 const DIR_URL = ROOT + (DIR_SEGS.length ? enc(DIR_SEGS) + "/" : "");
+const HOME = i18n(document.documentElement.lang === "en" ? "ui.home" : "ui.home.page");
 const urlOf = (p) => DIR_URL + enc(p.name.split("/")) + (isDir(p) ? "/" : "");
 const isDir = (p) => p.path_type.endsWith("Dir");
 
@@ -109,8 +110,7 @@ async function ok(res) {
 /* ---------- header / breadcrumbs ---------- */
 function renderCrumbs() {
   const nav = $(".crumbs");
-  const home = document.documentElement.lang === "en" ? i18n("ui.home") : i18n("ui.home.page");
-  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">${home}</a>` : `<span class="tab current" aria-current="page">${home}</span>`];
+  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">${HOME}</a>` : `<span class="tab current" aria-current="page">${HOME}</span>`];
   // Deep folders keep the pinned path short: Home, "…", the parent and the folder.
   const from = SEGS.length > 3 ? SEGS.length - 2 : 0;
   if (from) {
@@ -123,7 +123,7 @@ function renderCrumbs() {
     else parts.push(`<a class="tab" href="${ROOT + enc(SEGS.slice(0, i + 1))}/">${esc(seg)}</a>`);
   });
   nav.innerHTML = parts.join("");
-  document.title = (SEGS.at(-1) || home) + " · syncem";
+  document.title = (SEGS.at(-1) || HOME) + " · syncem";
 }
 
 function setupHeader() {
@@ -195,8 +195,10 @@ async function measureRoute(self) {
     const cur = live.find((a) => a.url === location.origin);
     const route = $("#route");
     if (cur) {
-      route.innerHTML = `${i18n("ui.via")}<b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
-      route.hidden = false;
+      holdView(() => {
+        route.innerHTML = `${i18n("ui.via")}<b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
+        route.hidden = false;
+      });
     }
     const fast = live[0];
     const secureOK = location.protocol !== "https:" || fast?.url.startsWith("https:");
@@ -288,7 +290,7 @@ async function makeThumb(file, url) {
     const side = Math.min(bitmap.width, bitmap.height);
     canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
     localThumbs.set(url, canvas.toDataURL("image/jpeg", 0.8));
-    arrived = true;
+    loadThumbs();
   } catch {
     // The list loads the file itself once the uploads are done.
   } finally {
@@ -300,8 +302,7 @@ async function makeThumb(file, url) {
 function thumbHtml(p, url, now = false) {
   const k = kindOf(p);
   if (k === "img" && p.size <= PREVIEW_IMG_MAX) {
-    const local = localThumbs.get(url);
-    return `<span class="thumb img"><img loading="lazy" decoding="async" ${local || now ? `src="${local || url}"` : `data-src="${url}"`} alt=""></span>`;
+    return `<span class="thumb img"><img loading="lazy" decoding="async" ${now ? "src" : "data-src"}="${url}" alt=""></span>`;
   }
   return `<span class="thumb ${k}">${svg(k)}</span>`;
 }
@@ -309,11 +310,36 @@ function thumbHtml(p, url, now = false) {
 // Thumbnails are whole photos. They would take the connections that uploads need, so they wait.
 let queueKnown = false;
 function loadThumbs() {
-  if (!queueKnown || unfinished().length) return;
+  const wait = !queueKnown || unfinished().length > 0;
   document.querySelectorAll(".files img[data-src]").forEach((img) => {
-    img.src = img.dataset.src;
+    const local = localThumbs.get(img.dataset.src);
+    if (wait && !local) return;
+    img.src = local || img.dataset.src;
     img.removeAttribute("data-src");
   });
+}
+
+// The list must not move while a finger is on it or it is still scrolling.
+let touching = false;
+let scrolledAt = 0;
+addEventListener("touchstart", () => (touching = true), { passive: true });
+["touchend", "touchcancel"].forEach((type) => addEventListener(type, (e) => (touching = e.touches.length > 0)));
+addEventListener("scroll", () => (scrolledAt = performance.now()), { passive: true });
+const handsOff = () => !touching && performance.now() - scrolledAt > 200;
+
+// holdView keeps the row in use, or the first visible one of a scrolled list, where it is while change runs.
+function holdView(change) {
+  const onScreen = (row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+    return bottom > $(".topbar").offsetHeight && top < innerHeight;
+  };
+  const inUse = document.activeElement.closest(".files .row") || (matchMedia("(hover: hover)").matches && $(".files .row:hover"));
+  const row = inUse && onScreen(inUse) ? inUse : scrollY > 0 ? [...$(".files").children].find(onScreen) : null;
+  const before = row?.getBoundingClientRect().top;
+  change();
+  if (!row?.isConnected) return;
+  const moved = row.getBoundingClientRect().top - before;
+  if (moved) scrollBy({ top: moved, behavior: "instant" });
 }
 
 let arrived = false;
@@ -334,31 +360,47 @@ function drawEmpty() {
 }
 
 let VIEW = [];
-function renderList() {
-  const list = $(".files");
-  const shown = new Map([...list.querySelectorAll(".row")].map((row) => [VIEW[row.dataset.i].name, $(".thumb", row)]));
-  VIEW = sorted(DATA.paths || []);
-  list.innerHTML = VIEW.map((p, i) => {
-    const url = urlOf(p);
-    const dir = isDir(p);
-    const attrs = dir ? "" : isPreviewable(p) ? 'data-preview' : "download";
-    return `<li class="row" data-i="${i}">
+function newRow(p) {
+  const url = urlOf(p);
+  const dir = isDir(p);
+  const attrs = dir ? "" : isPreviewable(p) ? 'data-preview' : "download";
+  const row = document.createElement("li");
+  row.className = "row";
+  row.innerHTML = `
       <a class="row-main" href="${url}" ${attrs}>
         ${thumbHtml(p, url)}
-        <span class="info"><div class="name"><span class="hl">${esc(p.name)}</span></div><div class="meta">${metaOf(p)}</div></span>
+        <span class="info"><div class="name"><span class="hl">${esc(p.name)}</span></div><div class="meta"></div></span>
       </a>
       <span class="row-actions">
         ${dir ? "" : `<a class="icon-btn dl" href="${url}" download title="${i18n("ui.download")}">${svg("download")}</a>`}
         <button class="icon-btn more" title="${i18n("ui.more")}">${svg("more")}</button>
-      </span>
-    </li>`;
-  }).join("");
+      </span>`;
+  return row;
+}
 
-  list.classList.toggle("still", shown.size > 0);
-  VIEW.forEach((p, i) => {
-    const old = shown.get(p.name);
-    if ($("img[src]", old || document.createElement("i"))) $(".thumb", list.children[i]).replaceWith(old);
+// renderList reuses the rows of files that are still there, so they keep focus and picture.
+function renderList() {
+  const list = $(".files");
+  const old = new Map([...list.children].map((row) => [VIEW[row.dataset.i].name, { row, p: VIEW[row.dataset.i] }]));
+  const focused = document.activeElement;
+  VIEW = sorted(DATA.paths || []);
+  list.classList.toggle("still", old.size > 0);
+  const rows = VIEW.map((p, i) => {
+    const was = old.get(p.name);
+    const same = was && was.p.path_type === p.path_type && (isDir(p) || was.p.size === p.size);
+    const row = same ? was.row : newRow(p);
+    row.dataset.i = i;
+    $(".meta", row).textContent = metaOf(p);
+    return row;
   });
+  const kept = new Set(rows);
+  old.forEach(({ row }) => kept.has(row) || row.remove());
+  let next = list.firstElementChild;
+  for (const row of rows) {
+    if (row === next) next = next.nextElementSibling;
+    else list.insertBefore(row, next);
+  }
+  if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll: true });
   loadThumbs();
 
   const files = VIEW.filter((p) => !isDir(p));
@@ -388,7 +430,7 @@ async function refresh() {
     const data = await res.json();
     DATA.paths = data.paths;
     DATA.dir_exists = data.dir_exists;
-    renderList();
+    holdView(renderList);
   } catch (err) {
     toast(i18n("ui.could-not-load-file-list") + err.message, true);
   }
@@ -736,6 +778,7 @@ let active = 0;
 let resumed = false; // the queue came from an earlier visit and nothing was sent yet
 let reconnecting = false;
 let signedOut = false;
+let otherUser = false; // someone else signed in on this browser
 
 // crypto.randomUUID is missing on plain HTTP.
 function randomID() {
@@ -747,15 +790,24 @@ const targetURL = (u, rel) => u.dir + enc(rel.split("/"));
 
 class ConnectionLost extends Error {}
 class SignedOut extends Error {}
+class OtherUser extends Error {}
+class Failed extends Error {
+  constructor(cause) {
+    super(cause);
+    this.cause = cause;
+  }
+}
+const CAUSE_OF_STATUS = { 400: "name", 403: "forbidden", 507: "quota" };
 
 async function head(u, rel) {
   let res;
   try {
-    res = await api(targetURL(u, rel), { method: "HEAD", cache: "no-store", signal: u.abort.signal });
+    res = await api(targetURL(u, rel), { method: "HEAD", cache: "no-store", headers: { "X-Syncem-User": u.user }, signal: u.abort.signal });
   } catch {
     throw new ConnectionLost();
   }
   if (res.status === 401) throw new SignedOut();
+  if (res.status === 412) throw new OtherUser();
   if ([502, 503, 504].includes(res.status)) throw new ConnectionLost();
   return res;
 }
@@ -782,12 +834,26 @@ async function freeName(u) {
     }
     if (res.status === 404) return candidate;
   }
-  throw new Error(i18n("ui.could-not-find-an-available-name"));
+  throw new Failed("name");
 }
 
 function enqueue(items) {
   if (!items.length) return;
-  if (!unfinished().length) forget(queue.filter((u) => u.state === "done"));
+  const failed = queue.filter((u) => u.state === "fail");
+  const done = queue.filter((u) => u.state === "done");
+  if (failed.length) {
+    // Picking a failed file again replaces it. A phone makes the user pick the whole batch
+    // again, so files of that batch that did arrive are not sent twice.
+    const take = (list, same) => list.splice(list.findIndex(same) >>> 0, 1)[0];
+    const replaced = [];
+    items = items.filter(({ file, rel }) => {
+      const same = (u) => u.dir === DIR_URL && u.rel === rel;
+      const old = take(failed, same);
+      if (old) replaced.push(old);
+      return old || !take(done, (u) => same(u) && u.size === file.size);
+    });
+    forget(replaced);
+  } else if (!unfinished().length) forget(done);
   const at = Date.now();
   const added = items.map(({ file, rel }, seq) => ({
     id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq,
@@ -801,21 +867,25 @@ function enqueue(items) {
 async function keep(added) {
   try {
     await STORE.add(added.map(({ id, user, node, owner, at, seq, dir, rel, size }) => ({ id, user, node, owner, at, seq, dir, rel, size, state: "wait" })));
-    for (const u of added) u.stored = true;
-    const stopped = added.filter((u) => !queue.includes(u));
-    if (stopped.length) await STORE.remove(stopped.map((u) => u.id));
-    // An upload may have moved on before its record existed.
-    await Promise.all(added.map((u) => record(u, { state: u.state === "run" ? "wait" : u.state, target: u.target, error: u.error })));
   } catch (err) {
     added.forEach((u) => (u.unsaveable = true));
     console.warn("uploads not saved for resume:", err);
     return;
   }
+  const stopped = added.filter((u) => !queue.includes(u));
+  if (stopped.length) STORE.remove(stopped.map((u) => u.id)).catch(() => {});
   for (const u of added) {
+    u.stored = true;
+    // An upload may have moved on before its record existed.
+    record(u, { state: u.state === "run" ? "wait" : u.state, target: u.target, cause: u.cause });
+  }
+  // Uploads start at the front, so saving from the back copies fewer files.
+  for (const u of [...added].reverse()) {
     if (u.state === "done" || !queue.includes(u)) continue;
     try {
       await STORE.saveFile(u.id, u.file);
       u.saved = true;
+      if (u.state === "done" || !queue.includes(u)) await STORE.dropFile(u.id);
     } catch (err) {
       u.unsaveable = true;
       console.warn("upload not saved for resume:", err);
@@ -824,13 +894,17 @@ async function keep(added) {
   if (!unfinished().length) finishUploads();
 }
 
-// record resolves with false if the upload now belongs to another tab.
+// record does not hold up the upload: without it, restore finds the file on the node.
 async function record(u, changes) {
-  if (!u.stored) return true;
+  if (!u.stored) return;
   try {
-    return await STORE.update(u.id, TAB, changes);
+    if (await STORE.update(u.id, TAB, changes) === "taken") {
+      u.stored = false;
+      forget([u]);
+      drawUploads();
+    } else if (changes.state === "done") await STORE.dropFile(u.id);
   } catch {
-    return true;
+    // The upload itself goes on.
   }
 }
 
@@ -838,7 +912,6 @@ function forget(uploads) {
   queue = queue.filter((u) => !uploads.includes(u));
   for (const u of uploads) {
     u.abort?.abort();
-    u.el?.remove();
     if (u.target) claimed.delete(targetURL(u, u.target));
   }
   const ids = uploads.filter((u) => u.stored).map((u) => u.id);
@@ -848,29 +921,30 @@ function forget(uploads) {
 const tabs = window.BroadcastChannel && new BroadcastChannel("syncem.uploads");
 const answers = new Set();
 tabs?.addEventListener("message", ({ data }) => {
-  if (data.ask) tabs.postMessage({ busy: queue.map((u) => u.id) });
+  if (data.ask) tabs.postMessage({ busy: queue.filter((u) => u.cause !== "account").map((u) => u.id) });
   else data.busy.forEach((id) => answers.add(id));
 });
 
 let restoring = false;
-async function restore() {
+async function restore(prune) {
   if (restoring) return;
   restoring = true;
   try {
-    const items = (await STORE.list(DATA.user, DATA.node.id)).filter((it) => !queue.some((u) => u.id === it.id));
+    const items = (await STORE.list(DATA.user, DATA.node.id, prune)).filter((it) => !queue.some((u) => u.id === it.id));
     if (!items.length) return;
     if (tabs) {
       answers.clear();
       tabs.postMessage({ ask: true });
       await new Promise((r) => setTimeout(r, 300));
     }
+    const saved = new Set(items.filter((it) => it.saved).map((it) => it.id));
     const mine = await STORE.claim(items.map((it) => it.id).filter((id) => !answers.has(id)), TAB);
     if (!mine.length) return;
     for (const it of mine) {
-      const lost = it.state !== "done" && !it.saved;
       if (it.target) claimed.add(targetURL(it, it.target));
-      queue.push({ ...it, stored: true, lost, loaded: 0, attempts: 0,
-        ...(lost && { state: "fail", error: i18n("upload.pickAgain") }) });
+      const u = { ...it, saved: saved.has(it.id), stored: true, restored: true, loaded: 0, attempts: 0 };
+      if (u.state === "fail" && !u.saved) u.state = "wait"; // it may have arrived after all
+      queue.push(u);
     }
     resumed = unfinished().length > 0;
     startUploads();
@@ -885,13 +959,12 @@ function drawPanel() {
   const panel = $(".uploads");
   if (!$(".uploads-head", panel)) {
     panel.innerHTML = `
-      <div class="uploads-head"><span class="up-title"></span><span class="up-buttons">
+      <div class="uploads-head"><span class="up-title"></span><div class="up-total"><div class="bar"><i></i></div></div><span class="up-buttons">
         <button type="button" data-retry hidden>${i18n("upload.retry")}</button>
         <button type="button" data-stop hidden>${i18n("upload.stop")}</button>
         <button type="button" data-hide hidden>${i18n("ui.hide")}</button>
       </span></div>
-      <div class="up-total"><div class="bar"><i></i></div></div>
-      <p class="up-note" hidden></p>
+      <p class="up-note" hidden>${i18n("upload.unsaveable")}</p>
       <div class="up-list"></div>`;
     $("[data-retry]", panel).onclick = retryFailed;
     $("[data-stop]", panel).onclick = stopUploads;
@@ -900,25 +973,26 @@ function drawPanel() {
   return panel;
 }
 
-function drawRow(u) {
-  const shown = u.state === "run" || u.state === "fail";
-  if (!shown) {
-    u.el?.remove();
-    u.el = null;
-    return;
+function drawFailures(list) {
+  const causes = new Map();
+  for (const u of queue) {
+    if (u.state !== "fail") continue;
+    const folder = u.dir === DIR_URL ? "" : decodeURIComponent(u.dir.slice(ROOT.length));
+    causes.set(u.cause, [...(causes.get(u.cause) || []), folder + u.rel]);
   }
-  if (!u.el) {
-    u.el = document.createElement("div");
-    u.el.innerHTML = `<div class="up-name"></div><div class="up-stat"></div><div class="bar"><i></i></div>`;
-    $(".up-list").append(u.el);
+  [...list.children].forEach((el) => causes.has(el.dataset.cause) || el.remove());
+  for (const [cause, names] of causes) {
+    let el = [...list.children].find((x) => x.dataset.cause === cause);
+    if (!el) {
+      el = document.createElement("details");
+      el.className = "up fail";
+      el.dataset.cause = cause;
+      el.innerHTML = `<summary class="up-stat"></summary><div class="up-name"></div>`;
+      list.append(el);
+    }
+    $(".up-stat", el).textContent = i18nCount("upload.notSent", names.length, { reason: i18n("upload.cause." + cause) });
+    $(".up-name", el).textContent = names.join("\n");
   }
-  u.el.className = u.state === "fail" ? "up fail" : "up";
-  const folder = u.dir === DIR_URL ? "" : decodeURIComponent(u.dir.slice(ROOT.length));
-  const name = $(".up-name", u.el);
-  name.textContent = name.title = folder + (u.target || u.rel);
-  const pct = u.size ? (u.loaded / u.size) * 100 : 0;
-  $(".bar > i", u.el).style.width = pct + "%";
-  $(".up-stat", u.el).textContent = u.state === "fail" ? i18n("ui.error.prefix") + u.error : Math.min(99, Math.floor(pct)) + "%";
 }
 
 function fmtLeft(seconds) {
@@ -928,40 +1002,46 @@ function fmtLeft(seconds) {
   return i18n("upload.left.hours", { hours: Math.floor(min / 60), minutes: min % 60 });
 }
 
-function titleText() {
+// titleParts returns phrases that must not break across lines.
+function titleParts() {
   const done = queue.filter((u) => u.state === "done").length;
   const failed = queue.filter((u) => u.state === "fail").length;
   const total = queue.length;
-  const errors = failed ? ` · ${i18nCount("ui.errorCount", failed)}` : "";
+  const errors = failed ? [i18nCount("ui.errorCount", failed)] : [];
   const pending = unfinished();
-  if (!pending.length) return `${i18n("ui.uploaded")}${done}/${total}${errors}`;
-  const progress = i18n("upload.progress", { done, total }) + errors;
-  if (reconnecting) return `${progress} - ${i18n("upload.reconnecting")}`;
-  if (resumed) return i18n("upload.resuming", { done, total }) + errors;
-  if (speed === null || !sentBytes) return progress;
+  if (!pending.length) {
+    const dirs = [...new Set(queue.map((u) => u.dir))];
+    const folder = dirs.length === 1 && dirs[0] !== DIR_URL
+      ? [i18n("upload.toFolder", { folder: decodeURIComponent(dirs[0].slice(ROOT.length, -1)) || HOME })] : [];
+    return [`${i18n("ui.uploaded")}${done}/${total}`, ...folder, ...errors];
+  }
+  if (reconnecting) return [i18n("upload.reconnecting"), i18n("upload.done", { done, total }), ...errors];
+  if (resumed) return [i18n("upload.resuming"), i18n("upload.done", { done, total }), ...errors];
+  const parts = [i18n("upload.progress", { done, total }), ...errors];
+  if (!speed) return parts;
   const left = pending.reduce((sum, u) => sum + u.size - u.loaded, 0);
-  return `${progress} - ${fmtSize(speed)}/s${speed > 0 ? ` - ${fmtLeft(left / speed)}` : ""}`;
+  return [...parts, `${fmtSize(speed)}/s`, fmtLeft(left / speed)];
 }
 
 function drawUploads() {
-  const panel = drawPanel();
-  panel.hidden = !queue.length;
-  if (!queue.length) return;
-  const pending = unfinished();
-  const total = queue.reduce((sum, u) => sum + u.size, 0);
-  const sent = queue.reduce((sum, u) => sum + (u.state === "done" ? u.size : u.loaded), 0);
-  drawEmpty();
-  $(".up-title", panel).textContent = titleText();
-  $(".up-total", panel).hidden = !pending.length;
-  $(".up-total .bar > i", panel).style.width = (total ? (sent / total) * 100 : 0) + "%";
-  $("[data-retry]", panel).hidden = !queue.some((u) => u.state === "fail" && !u.lost);
-  $("[data-stop]", panel).hidden = !pending.length;
-  $("[data-hide]", panel).hidden = pending.length > 0;
-  const unsaved = pending.filter((u) => !u.saved && Date.now() - u.at > 1000);
-  const note = $(".up-note", panel);
-  note.hidden = !unsaved.length;
-  if (unsaved.length) note.textContent = i18n(unsaved.some((u) => u.unsaveable) ? "upload.unsaveable" : "upload.saving");
-  queue.forEach(drawRow);
+  holdView(() => {
+    const panel = drawPanel();
+    const pending = unfinished();
+    $(".pick-hint").hidden = !IS_IOS || $("#upload").hidden || pending.length > 0;
+    panel.hidden = !queue.length;
+    if (!queue.length) return;
+    const total = queue.reduce((sum, u) => sum + u.size, 0);
+    const sent = queue.reduce((sum, u) => sum + (u.state === "done" ? u.size : u.loaded), 0);
+    drawEmpty();
+    $(".up-title", panel).innerHTML = titleParts().map((part) => `<span>${esc(part)}</span>`).join(" - ");
+    $(".up-total", panel).hidden = !pending.length;
+    $(".up-total .bar > i", panel).style.width = (total ? (sent / total) * 100 : 0) + "%";
+    $("[data-retry]", panel).hidden = !queue.some((u) => u.state === "fail" && u.cause !== "lost");
+    $("[data-stop]", panel).hidden = !pending.length;
+    $("[data-hide]", panel).hidden = pending.length > 0;
+    $(".up-note", panel).hidden = !pending.some((u) => u.unsaveable);
+    drawFailures($(".up-list", panel));
+  });
 }
 
 let ticker = 0;
@@ -996,9 +1076,9 @@ function tick() {
     quietTicks = 0;
     queue.forEach((u) => u.state === "run" && u.abort.abort());
   }
-  if (arrived) {
+  if (arrived && handsOff()) {
     arrived = false;
-    renderList();
+    holdView(renderList);
   }
   drawUploads();
 }
@@ -1014,7 +1094,7 @@ function finishUploads() {
 }
 
 function pump() {
-  while (active < CONCURRENCY && !reconnecting && !signedOut) {
+  while (active < CONCURRENCY && !reconnecting && !signedOut && !otherUser) {
     const u = queue.find((x) => x.state === "wait");
     if (!u) break;
     u.state = "run";
@@ -1023,11 +1103,16 @@ function pump() {
       active--;
       if (!unfinished().length) {
         finishUploads();
-        refresh();
+        if (!otherUser) refreshWhenStill();
       }
       pump();
     });
   }
+}
+
+async function refreshWhenStill() {
+  while (!handsOff()) await new Promise((r) => setTimeout(r, 100));
+  refresh();
 }
 
 async function upload(u) {
@@ -1040,20 +1125,23 @@ async function upload(u) {
     u.state = "done";
     u.attempts = 0;
     u.file = null;
-    await record(u, { state: "done" });
+    record(u, { state: "done" });
   } catch (err) {
     u.loaded = 0;
     if (!queue.includes(u)) return;
     if (err instanceof SignedOut) {
       u.state = "wait";
       signInAgain();
+    } else if (err instanceof OtherUser) {
+      stopForOtherUser(u);
     } else if (err instanceof ConnectionLost && u.attempts < MAX_ATTEMPTS) {
       u.state = "wait";
       reconnect(u);
     } else {
       u.state = "fail";
-      u.error = err.message || i18n("ui.connection-lost");
-      await record(u, { state: "fail", error: u.error });
+      u.cause = err instanceof ConnectionLost ? "connection" : err instanceof Failed ? err.cause : "node";
+      if (u.cause === "lost" && u.target) claimed.delete(targetURL(u, u.target));
+      record(u, { state: "fail", cause: u.cause });
     }
   }
 }
@@ -1061,27 +1149,28 @@ async function upload(u) {
 async function send(u) {
   // The connection can drop after the file arrived but before the answer did,
   // and browsers may resend a request on their own: look before sending again.
-  const arrived = async () => {
-    const res = await head(u, u.target);
-    return res.ok && +res.headers.get("Content-Length") === u.size;
+  const arrived = async (rel) => {
+    const res = await head(u, rel);
+    if (!res.ok || +res.headers.get("Content-Length") !== u.size) return false;
+    if (rel === u.target) return true;
+    // The page closed before it noted a name: only a file newer than the pick can be this one.
+    const age = Date.parse(res.headers.get("Date")) - Date.parse(res.headers.get("Last-Modified"));
+    return age <= Date.now() - u.at + 2000;
   };
-  if (u.target && await arrived()) return;
+  if (u.target && await arrived(u.target)) return;
+  if (!u.target && u.restored && !claimed.has(targetURL(u, u.rel)) && await arrived(u.rel)) {
+    u.target = u.rel;
+    return;
+  }
+  if (!u.file && !u.saved) throw new Failed("lost");
   for (;;) {
     u.target ||= await freeName(u);
-    if (!await record(u, { target: u.target, state: "wait" })) {
-      forgetTaken(u);
-      return;
-    }
+    record(u, { target: u.target, state: "wait" });
     u.file ||= await STORE.file(u.id);
-    if (!u.file) throw new Error(i18n("upload.pickAgain"));
-    if (await put(u) !== 409 || await arrived()) return;
+    if (!u.file) throw new Failed("lost");
+    if (await put(u) !== 409 || await arrived(u.target)) return;
     u.target = null;
   }
-}
-
-function forgetTaken(u) {
-  u.stored = false;
-  forget([u]);
 }
 
 function put(u) {
@@ -1089,6 +1178,7 @@ function put(u) {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", abs(targetURL(u, u.target)));
     xhr.setRequestHeader("If-None-Match", "*");
+    xhr.setRequestHeader("X-Syncem-User", u.user);
     xhr.upload.onprogress = (e) => {
       sentBytes += Math.max(0, e.loaded - u.loaded);
       u.loaded = e.loaded;
@@ -1096,8 +1186,9 @@ function put(u) {
     xhr.onload = () => {
       if (xhr.status < 300 || xhr.status === 409) resolve(xhr.status);
       else if (xhr.status === 401) reject(new SignedOut());
+      else if (xhr.status === 412) reject(new OtherUser());
       else if ([502, 503, 504].includes(xhr.status)) reject(new ConnectionLost());
-      else reject(new Error(`${xhr.status} ${xhr.responseText || xhr.statusText}`));
+      else reject(new Failed(CAUSE_OF_STATUS[xhr.status] || "node"));
     };
     xhr.onerror = xhr.onabort = () => reject(new ConnectionLost());
     u.abort.signal.addEventListener("abort", () => xhr.abort());
@@ -1129,22 +1220,34 @@ async function reconnect(u) {
 function signInAgain() {
   if (signedOut) return;
   signedOut = true;
-  const unsaved = unfinished().filter((u) => !u.saved);
+  const unsaved = unfinished().filter((u) => u.file && !u.saved);
   for (const u of unsaved) {
     u.state = "fail";
-    u.error = i18n("ui.session.expired");
+    u.cause = "session";
   }
   if (unsaved.length) return finishUploads();
   location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
 }
 
+// stopForOtherUser leaves the records alone: the uploads resume when their user is back.
+function stopForOtherUser(u) {
+  otherUser = true;
+  for (const x of queue) {
+    if (x !== u && x.state !== "wait") continue;
+    x.state = "fail";
+    x.cause = "account";
+  }
+}
+
 function retryFailed() {
   signedOut = false;
+  otherUser = false;
   for (const u of queue) {
-    if (u.state !== "fail" || u.lost) continue;
+    if (u.state !== "fail" || u.cause === "lost") continue;
     u.state = "wait";
+    u.cause = null;
     u.attempts = 0;
-    record(u, { state: "wait", error: "" });
+    record(u, { state: "wait", cause: null });
   }
   startUploads();
 }
@@ -1269,7 +1372,7 @@ document.addEventListener("error", (e) => {
 const resumeNow = () => {
   if (document.visibilityState !== "visible") return;
   wake?.();
-  restore();
+  restore(false); // this page may be older than the current sign-in
 };
 addEventListener("online", resumeNow);
 document.addEventListener("visibilitychange", resumeNow);
@@ -1285,7 +1388,7 @@ document.addEventListener("keydown", (e) => {
 renderCrumbs();
 setupHeader();
 // Safari can leave IndexedDB hanging: never hold the page back for it.
-const firstRestore = restore();
+const firstRestore = restore(true);
 const restoredWithin = (ms) => Promise.race([firstRestore, new Promise((r) => setTimeout(r, ms))]);
 const restored = restoredWithin(3000);
 restoredWithin(300).then(() => {

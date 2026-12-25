@@ -24,57 +24,53 @@ window.SyncemUploadStore = (() => {
 
   // run resolves with what body passes to its callback once the transaction
   // is on disk. iOS drops the database of a suspended page: the second try reopens it.
-  async function run(mode, body, again = true) {
+  // Files are slow to write, so changes to items must not share a transaction with them.
+  async function run(stores, mode, body, again = true) {
     try {
       const db = await open();
       return await new Promise((resolve, reject) => {
-        const tx = db.transaction(["items", "files"], mode, { durability: "relaxed" });
+        const tx = db.transaction(stores, mode, { durability: "relaxed" });
         let result;
         tx.oncomplete = () => resolve(result);
         tx.onerror = tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction failed"));
-        body(tx.objectStore("items"), tx.objectStore("files"), (r) => (result = r));
+        body(...stores.map((name) => tx.objectStore(name)), (r) => (result = r));
       });
     } catch (err) {
       if (!again || err?.name === "QuotaExceededError") throw err;
       opening = null;
-      return run(mode, body, false);
+      return run(stores, mode, body, false);
     }
   }
 
-  const add = (list) => run("readwrite", (items) => list.forEach((it) => items.put(it)));
+  const add = (list) => run(["items"], "readwrite", (items) => list.forEach((it) => items.put(it)));
 
-  // saveFile stores the file of an item that is still waiting to be sent.
-  const saveFile = (id, file) => run("readwrite", (items, files) => {
-    items.get(id).onsuccess = (e) => {
-      const it = e.target.result;
-      if (!it || it.state === "done") return;
-      files.put(file, id);
-      items.put({ ...it, saved: true });
-    };
-  });
+  // saveFile comes after add: list deletes files that have no item.
+  const saveFile = (id, file) => run(["files"], "readwrite", (files) => files.put(file, id));
 
-  const file = (id) => run("readonly", (_, files, done) => {
+  const file = (id) => run(["files"], "readonly", (files, done) => {
     files.get(id).onsuccess = (e) => done(e.target.result);
   });
 
-  // update resolves with false if another tab has taken over or finished the item.
-  const update = (id, owner, changes) => run("readwrite", (items, files, done) => {
+  const dropFile = (id) => run(["files"], "readwrite", (files) => files.delete(id));
+
+  // update resolves with "taken" if another tab now owns the item.
+  const update = (id, owner, changes) => run(["items"], "readwrite", (items, done) => {
     items.get(id).onsuccess = (e) => {
       const it = e.target.result;
-      if (it?.owner !== owner) return done(false);
+      if (!it) return;
+      if (it.owner !== owner) return done("taken");
       items.put({ ...it, ...changes });
-      if (changes.state === "done") files.delete(id);
-      done(true);
     };
   });
 
-  const remove = (ids) => run("readwrite", (items, files) => ids.forEach((id) => {
-    items.delete(id);
-    files.delete(id);
-  }));
+  // remove does not wait for files still being written: an item that is gone is never sent.
+  const remove = async (ids) => {
+    await run(["items"], "readwrite", (items) => ids.forEach((id) => items.delete(id)));
+    await run(["files"], "readwrite", (files) => ids.forEach((id) => files.delete(id)));
+  };
 
   // claim makes owner responsible for the given items and resolves with them.
-  const claim = (ids, owner) => run("readwrite", (items, _, done) => {
+  const claim = (ids, owner) => run(["items"], "readwrite", (items, done) => {
     const mine = [];
     done(mine);
     ids.forEach((id) => (items.get(id).onsuccess = (e) => {
@@ -85,17 +81,23 @@ window.SyncemUploadStore = (() => {
     }));
   });
 
-  // list resolves with the items of one user on one node and deletes the rest:
-  // someone else signed in here, or the items are too old.
-  async function list(user, node) {
-    const all = await run("readonly", (items, _, done) => {
-      items.getAll().onsuccess = (e) => done(e.target.result);
+  // list resolves with the items of one user on one node; saved tells whether
+  // the file is there too. prune deletes the rest: someone else signed in
+  // here, or the items are too old.
+  async function list(user, node, prune) {
+    const [all, keys] = await run(["items", "files"], "readonly", (items, files, done) => {
+      items.getAll().onsuccess = ({ target: { result } }) => {
+        files.getAllKeys().onsuccess = (e) => done([result, new Set(e.target.result)]);
+      };
     });
-    const keep = (it) => it.user === user && it.node === node && Date.now() - it.at < KEEP_MS;
-    const stale = all.filter((it) => !keep(it));
-    if (stale.length) await remove(stale.map((it) => it.id));
-    return all.filter(keep).sort((a, b) => a.at - b.at || a.seq - b.seq);
+    const mine = all.filter((it) => it.user === user && it.node === node && Date.now() - it.at < KEEP_MS);
+    if (prune) {
+      const keep = new Set(mine.map((it) => it.id));
+      const stale = [...new Set([...all.map((it) => it.id), ...keys])].filter((id) => !keep.has(id));
+      if (stale.length) await remove(stale);
+    }
+    return mine.map((it) => ({ ...it, saved: keys.has(it.id) })).sort((a, b) => a.at - b.at || a.seq - b.seq);
   }
 
-  return { add, saveFile, file, update, remove, claim, list };
+  return { add, saveFile, file, dropFile, update, remove, claim, list };
 })();
