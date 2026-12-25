@@ -25,6 +25,18 @@ const keepFragment = (next) => next.includes("#") ? next : next + location.hash;
 const loginNext = document.querySelector('form[action="/login"] input[name="next"]');
 if (loginNext) loginNext.value = keepFragment(loginNext.value);
 
+const signOut = document.getElementById("sign-out");
+if (signOut) {
+  signOut.addEventListener("submit", (event) => {
+    event.preventDefault();
+    SyncemPaths.signOut().catch((err) => {
+      const error = signOut.querySelector(".error");
+      error.textContent = i18n("ui.could-not-sign-out") + err.message;
+      error.hidden = false;
+    });
+  });
+}
+
 // A member node: find the control and log in there.
 const status = document.getElementById("remote-status");
 if (status) {

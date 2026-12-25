@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="{{asset "auth.css"}}">
   <link rel="stylesheet" href="{{asset "share.css"}}">
   <link rel="stylesheet" href="__THEME_CSS__" id="theme-css">
+  {{if eq .Mode "view"}}<script src="{{asset "share-view.js"}}"></script>{{end}}
   <title>{{if .Name}}{{.Name}}{{else}}{{.T "share.page"}}{{end}} · syncem</title>
 </head>
 <body data-page="share" data-share="{{.Mode}}">
@@ -23,10 +24,13 @@
       <div class="share-info"><div class="share-name" title="{{.Name}}">{{.Name}}</div><div class="share-meta">{{.Size}}{{if .Note}} · {{.Note}}{{end}}</div></div>
       {{if .Download}}<a class="go" href="{{.Download}}" download>{{.T "share.download"}}{{template "download"}}</a>{{end}}
       <p class="share-warning">{{.T "share.view.warning"}}</p>
+      <p class="page-note" data-note="no-scripts" hidden>{{.T "share.view.noScripts"}}</p>
+      <p class="page-note" data-note="missing" role="status" hidden>{{.T "share.view.missing"}}</p>
+      <p class="page-note" data-note="other-file" role="status" hidden>{{.T "share.view.otherFile"}}</p>
+      <p class="page-note" data-note="link" role="status" hidden>{{.T "share.view.link"}} <a target="_blank" rel="noopener noreferrer">{{.T "share.open"}} <b></b></a></p>
     </header>
-    <iframe class="share-frame" src="{{.View}}" sandbox="allow-scripts" title="{{.Name}}"></iframe>
+    <iframe class="share-frame" src="{{.View}}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="{{.Name}}"></iframe>
   </main>
-  <script src="{{asset "share-view.js"}}"></script>
 {{else}}
   <svg class="doodle plane" data-icon="plane" viewBox="0 0 64 48" aria-hidden="true"><path d="M3 22 60 4 44 44 30 30zM30 30l30-26M30 30l-2 14 8-8"/></svg>
   <svg class="doodle trail" data-icon="trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>

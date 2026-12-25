@@ -41,9 +41,7 @@ func TestDevicesJoinLinkInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Leave the manage page first: once the session ends, its access poll gets
-	// a 401 and sends the page to /login, which aborts the navigation to /logout.
-	if err := chromedp.Do(ctx, chromedp.Navigate("about:blank"), chromedp.Navigate(n.URL+"/logout")); err != nil {
+	if err := chromedp.Do(ctx, chromedp.Navigate(n.URL+"/"), chromedp.Click(chromedp.CSS("#logout")), chromedp.WaitVisible(chromedp.CSS("input[name=user]"))); err != nil {
 		t.Fatal(err)
 	}
 	for _, theme := range []struct{ id, lang string }{{"notebook", "en"}, {"pixel-paper", "vi"}, {"arcade", "en"}} {

@@ -18,6 +18,12 @@
   <main class="card">
     <p class="notice-text" id="msg"><span class="spinner" aria-hidden="true"></span>__MSG_ui.transferring-to-this-device__</p>
   </main>
+  <template id="ask">
+    <form aria-labelledby="msg">
+      <button class="go" type="submit">__MSG_handoff.keep__</button>
+      <button class="link-btn" type="button">__MSG_handoff.switch__</button>
+    </form>
+  </template>
   <script type="application/json" id="language-catalog">__LANG_CATALOG__</script>
   <script src="__ASSETS_PREFIX__language.js"></script>
   <script src="__ASSETS_PREFIX__handoff.js"></script>

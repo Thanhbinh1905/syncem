@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -148,6 +149,9 @@ const hostilePage = `<!DOCTYPE html><title>hostile</title><script>
 })();
 </script>`
 
+// hostileReport waits for the report of hostilePage, past the messages of share-frame.js.
+const hostileReport = `new Promise((done) => addEventListener("message", (e) => typeof e.data === "string" && done(e.origin + " " + e.data)))`
+
 func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	start := time.Now()
 	var later atomic.Int64
@@ -181,7 +185,7 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 			t.Fatalf("%s shows no page with a download button: %v", u, err)
 		}
 		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
-			`new Promise((done) => addEventListener("message", (e) => done(e.origin + " " + e.data), { once: true }))`, chromedp.EvalAwaitPromise))
+			hostileReport, chromedp.EvalAwaitPromise))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -218,6 +222,71 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	later.Store(int64(10 * time.Minute))
 	if res, _ := send(t, c, req{method: "GET", url: once}); res.StatusCode != 410 {
 		t.Errorf("page 10 minutes after the only view: %d", res.StatusCode)
+	}
+}
+
+func TestFolderHTMLIsShownIsolated(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	signsOut := `<script>setTimeout(() => {
+  fetch("/api/session", { method: "DELETE", credentials: "include", headers: { "X-Syncem": "1" } }).catch(() => {});
+  fetch("/login", { method: "POST", credentials: "include", mode: "no-cors", body: new URLSearchParams({ user: "u", password: "password1" }) }).catch(() => {});
+  setTimeout(() => location.href = "/logout", 200);
+}, 1000)</script>`
+	if err := os.WriteFile(filepath.Join(pc.Root, "page.html"), []byte(hostilePage+signsOut), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := testbrowser.New(t)
+	if err := chromedp.Do(ctx, chromedp.Navigate(pc.URL+"/login"),
+		chromedp.SetValue(chromedp.CSS(`input[name=user]`), apptest.Admin),
+		chromedp.SetValue(chromedp.CSS(`input[name=password]`), apptest.Password),
+		chromedp.Click(chromedp.CSS(`form button[type=submit]`)),
+		chromedp.Click(chromedp.CSS(`.files .row-main`)),
+		chromedp.WaitVisible(chromedp.CSS(`.viewer a[download]`))); err != nil {
+		t.Fatalf("a click on the file shows no page with a download button: %v", err)
+	}
+	got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+		hostileReport, chromedp.EvalAwaitPromise))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "null got:" {
+		t.Errorf("the page reported %q, want an opaque origin that reached nothing", got)
+	}
+	after, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+		`new Promise((done) => setTimeout(async () => done(location.pathname + " " + (await fetch("/api/nodes")).status), 2500))`, chromedp.EvalAwaitPromise))
+	if err != nil || after != "/ 200" {
+		t.Errorf("after the page tried to sign the viewer out: %q %v, want the folder and a live session", after, err)
+	}
+	// WebKit sends the session with a sandboxed page's requests and takes cookies from the answers.
+	c := browser(t)
+	send(t, c, req{method: "POST", url: pc.URL + "/login", body: "user=u&password=" + apptest.Password, hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}})
+	cross := map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "image"}
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/page.html", hdr: cross}); res.StatusCode != 401 {
+		t.Errorf("a cross-site request with the session reads a file: %d", res.StatusCode)
+	}
+	if res, _ := send(t, c, req{method: "POST", url: pc.URL + "/login", body: "user=u&password=" + apptest.Password, hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "empty"}}); len(res.Cookies()) != 0 {
+		t.Errorf("a cross-site login sets %v", res.Cookies())
+	}
+	// A link can open /logout, so the page only offers to sign out.
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/logout"}); res.StatusCode != 200 {
+		t.Errorf("the logout page: %d", res.StatusCode)
+	}
+	if res, _ := send(t, c, req{method: "DELETE", url: pc.URL + "/api/session"}); res.StatusCode != 403 {
+		t.Errorf("a logout without X-Syncem: %d", res.StatusCode)
+	}
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/api/nodes"}); res.StatusCode != 200 {
+		t.Errorf("the session after these requests: %d", res.StatusCode)
+	}
+	// Without Sec-Fetch headers the server cannot tell the page's requests apart, so it may make none.
+	res, _ := send(t, c, req{method: "GET", url: pc.URL + "/page.html?frame"})
+	if csp := res.Header.Get("Content-Security-Policy"); !slices.Equal(cspDirective(csp, "default-src"), []string{"data:", "blob:", "'unsafe-inline'"}) || slices.Contains(cspDirective(csp, "sandbox"), "allow-scripts") {
+		t.Errorf("policy without Sec-Fetch headers: %q", csp)
+	}
+	if err := chromedp.Do(ctx, chromedp.Navigate(pc.URL+"/page.html?frame")); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := chromedp.Run(ctx, chromedp.Evaluate[string](`location.pathname + location.search`)); err != nil || at != "/page.html" {
+		t.Errorf("the page opened outside the viewer ended up at %q %v", at, err)
 	}
 }
 

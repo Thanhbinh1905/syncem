@@ -203,6 +203,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.actionbar`, `#new-folder`, `#upload`, `#save` | bottom buttons |
 | `.dropzone`, `.dropzone-inner` | drag and drop overlay |
 | `.viewer`, `.viewer-bar`, `.polaroid`, `.viewer-hint` | photo and video viewer |
+| `.page-viewer`, `.viewer-warning`, `.page-note`, `.page-status`, `.share-frame` | the viewer while it shows an HTML file: the line that warns about passwords, notes about the page, the loading and error message, and the frame that shows the file |
 | `.editor textarea` | text editor |
 
 `.thumb` sets two custom properties of its own, `--c` (the icon's color, used as `color`) and `--bg` (its background; this `--bg` applies inside `.thumb` only). Override them on `.thumb` for generic files and on `.thumb.dir` and the other types. Photos and videos with a preview show an `<img>` that covers the thumb. `.row-main:focus-visible` is the row with keyboard focus.
@@ -239,13 +240,14 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.error` | wrong password and other errors |
 | `.tabs`, `.tabs button[aria-selected=true]`, `.code-box`, `.hint` | setup: create or join |
 | `.notice-text`, `.routes`, `.spinner` | notices and the hand-off page |
+| `.link-btn` | second choice when a hand-off would change the account |
 | `.foot` | line under the card |
 | `.doodle`, `.plane`, `.trail` | paper plane doodle |
 | `body[data-share]` | public link page: `file`, `view` (a shared HTML file), `folder`, `password` or `gone` |
 | `.share-item`, `.share-name`, `.share-meta`, `.thumb` | the shared file, its size and its type icon (`.thumb.dir`, `.img`, `.vid`, `.doc`, `.zip`, `.aud`) |
 | `.share-crumbs`, `.share-list`, `.share-row`, `.share-main`, `.icon-btn` | folder listing: path, rows, the link that opens a row, its download button |
 | `.share-note` | expiry and downloads left |
-| `.share-bar`, `.share-warning`, `.share-frame` | shared HTML file: the bar with name, size and download button, the line that warns about passwords, and the frame that shows the file |
+| `.share-bar`, `.share-warning`, `.page-note`, `.share-frame` | shared HTML file: the bar with name, size and download button, the line that warns about passwords, notes about the page, and the frame that shows the file |
 
 ## Icons
 
@@ -281,7 +283,7 @@ Icons you leave alone keep syncem's line drawings, which also follow the text co
 | `node`, `caret` | machine picker |
 | `copy`, `plus`, `out`, `link`, `pin`, `folder`, `chev` | admin pages: copy buttons, add buttons, outside links, addresses, folders, fold arrows |
 | `user`, `users`, `network`, `globe` | admin page tabs |
-| `key`, `drive`, `term`, `palette` | account tiles and sections |
+| `key`, `drive`, `term`, `palette` | account tiles and sections; `term` also marks "View source" in the file menu |
 | `phone`, `mail`, `clock`, `tune`, `pulse` | admin sections |
 | `monitor`, `server`, `tailscale`, `funnel` | machine map and ways to reach a machine |
 | `check` | "remember me" box on sign-in (style both states with `.check input:checked + svg`) |

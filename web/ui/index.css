@@ -399,6 +399,22 @@ select.chip:hover { background-color: var(--hover); }
 }
 .polaroid img, .polaroid video { display: block; max-width: 100%; max-height: calc(100vh - 220px); max-height: calc(100dvh - 220px); object-fit: contain; }
 .polaroid figcaption { position: absolute; left: 12px; right: 12px; bottom: 7px; text-align: center; color: var(--text-2); font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Above a theme's full-page overlay, which would cover the page too. */
+.page-viewer { z-index: 100; }
+.page-viewer ~ .toast { z-index: 101; }
+.page-viewer .viewer-bar { flex-wrap: wrap; background: rgb(var(--shade)); }
+.page-viewer .icon-btn { width: 44px; height: 44px; }
+.viewer-warning, .page-note { flex-basis: 100%; margin: 0; padding: 0 6px; font-size: 15px; line-height: 1.3; color: rgba(255, 255, 255, .85); overflow-wrap: anywhere; }
+.page-note { color: #fff; }
+.page-note a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-height: 480px) {
+  .viewer-warning { flex: 0 1 auto; order: -1; }
+  .page-viewer [data-close], .page-viewer .title { order: -2; }
+}
+.page-viewer .viewer-body { position: relative; place-items: stretch; padding: 0; background: #fff; color-scheme: light; }
+.share-frame { width: 100%; height: 100%; border: 0; }
+.page-status { position: absolute; inset: 0; margin: 0; padding: 24px; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; font-size: 19px; color: #2b2f3a; }
+.page-status p { margin: 0; }
 .viewer-hint { text-align: center; padding: 2px 16px calc(14px + var(--safe-b)); color: rgba(255, 255, 255, .85); font-size: 17px; }
 
 /* Text editor */
