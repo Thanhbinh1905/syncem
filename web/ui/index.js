@@ -7,6 +7,8 @@ const ROOT = DATA.uri_prefix;
 const SEGS = DATA.href.split("/").filter(Boolean);
 const Q = new URLSearchParams(location.search).get("q") || "";
 const IS_TOUCH = matchMedia("(hover: none)").matches;
+// iPadOS calls itself a Mac.
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const CAN_SHARE = window.isSecureContext && !!navigator.canShare;
 
 // Resolve against the origin so a page opened as http://user:pass@host still works:
@@ -16,6 +18,7 @@ const api = (u, opts) => fetch(abs(u), opts);
 const enc = (segs) => segs.map(encodeURIComponent).join("/");
 const DIR_SEGS = DATA.kind === "Index" ? SEGS : SEGS.slice(0, -1);
 const DIR_URL = ROOT + (DIR_SEGS.length ? enc(DIR_SEGS) + "/" : "");
+const HOME = i18n(document.documentElement.lang === "en" ? "ui.home" : "ui.home.page");
 const urlOf = (p) => DIR_URL + enc(p.name.split("/")) + (isDir(p) ? "/" : "");
 const isDir = (p) => p.path_type.endsWith("Dir");
 
@@ -97,7 +100,7 @@ function toast(msg, error = false) {
 
 async function ok(res) {
   if (res.status === 401) {
-    location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
+    signInAgain();
     throw new Error(i18n("ui.session.expired"));
   }
   if (res.status >= 400) {
@@ -110,8 +113,7 @@ async function ok(res) {
 /* ---------- header / breadcrumbs ---------- */
 function renderCrumbs() {
   const nav = $(".crumbs");
-  const home = document.documentElement.lang === "en" ? i18n("ui.home") : i18n("ui.home.page");
-  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">${home}</a>` : `<span class="tab current" aria-current="page">${home}</span>`];
+  const parts = [SEGS.length ? `<a class="tab" href="${ROOT}">${HOME}</a>` : `<span class="tab current" aria-current="page">${HOME}</span>`];
   // Deep folders keep the pinned path short: Home, "…", the parent and the folder.
   const from = SEGS.length > 3 ? SEGS.length - 2 : 0;
   if (from) {
@@ -124,7 +126,7 @@ function renderCrumbs() {
     else parts.push(`<a class="tab" href="${ROOT + enc(SEGS.slice(0, i + 1))}/">${esc(seg)}</a>`);
   });
   nav.innerHTML = parts.join("");
-  document.title = (SEGS.at(-1) || home) + " · syncem";
+  document.title = (SEGS.at(-1) || HOME) + " · syncem";
 }
 
 function setupHeader() {
@@ -140,12 +142,21 @@ function setupHeader() {
     const btn = $("#logout");
     btn.hidden = false;
     btn.title = `${i18n("ui.sign-out")} (${DATA.user})`;
-    btn.onclick = () => SyncemPaths.signOut().catch((err) => toast(i18n("ui.could-not-sign-out") + err.message, true));
+    btn.onclick = async () => {
+      signedOut = true;
+      try {
+        await SyncemPaths.signOut();
+      } catch (err) {
+        signedOut = false;
+        pump();
+        toast(i18n("ui.could-not-sign-out") + err.message, true);
+      }
+    };
   }
 }
 
 let NODES = [];
-const busyNow = () => active > 0 || !$(".editor").hidden || !!pageOpen;
+const busyNow = () => queue.some((u) => u.state !== "done") || !$(".editor").hidden || !!pageOpen;
 
 async function setupNodes() {
   let data;
@@ -169,6 +180,7 @@ async function setupNodes() {
     chip.hidden = false;
     chip.onclick = openNodes;
   }
+  await restored; // moving to another address would leave saved uploads behind
   measureRoute(self);
   // Addresses change (Tailscale Serve turned on, a new domain): reload them before measuring again.
   const again = async () => {
@@ -195,8 +207,10 @@ async function measureRoute(self) {
     const cur = live.find((a) => a.url === location.origin);
     const route = $("#route");
     if (cur) {
-      route.innerHTML = `${i18n("ui.via")}<b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
-      route.hidden = false;
+      holdView(() => {
+        route.innerHTML = `${i18n("ui.via")}<b>${esc(here.kind === "current" ? location.host : SyncemPaths.label(here.kind))}</b> · ${cur.ms || "<1"} ms`;
+        route.hidden = false;
+      });
     }
     const fast = live[0];
     const secureOK = location.protocol !== "https:" || fast?.url.startsWith("https:");
@@ -276,33 +290,130 @@ function sorted(paths) {
   });
 }
 
-function thumbHtml(p, url) {
+const localThumbs = new Map();
+
+async function makeThumb(file, url) {
+  localThumbs.delete(url);
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const side = Math.min(bitmap.width, bitmap.height);
+    canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
+    localThumbs.set(url, canvas.toDataURL("image/jpeg", 0.8));
+    loadThumbs();
+  } catch {
+    // The list loads the file itself once the uploads are done.
+  } finally {
+    bitmap?.close();
+  }
+}
+
+// thumbHtml leaves the picture to loadThumbs unless now is set.
+function thumbHtml(p, url, now = false) {
   const k = kindOf(p);
   if (k === "img" && p.size <= PREVIEW_IMG_MAX) {
-    return `<span class="thumb img"><img loading="lazy" decoding="async" src="${url}" alt=""></span>`;
+    return `<span class="thumb img"><img loading="lazy" decoding="async" ${now ? "src" : "data-src"}="${url}" alt=""></span>`;
   }
   return `<span class="thumb ${k}">${svg(k)}</span>`;
 }
 
+// Thumbnails are whole photos. They would take the connections that uploads need, so they wait.
+let queueKnown = false;
+function loadThumbs() {
+  const wait = !queueKnown || unfinished().length > 0;
+  document.querySelectorAll(".files img[data-src]").forEach((img) => {
+    const local = localThumbs.get(img.dataset.src);
+    if (wait && !local) return;
+    img.src = local || img.dataset.src;
+    img.removeAttribute("data-src");
+  });
+}
+
+// The list must not move while a finger is on it or it is still scrolling.
+let touching = false;
+let scrolledAt = 0;
+addEventListener("touchstart", () => (touching = true), { passive: true });
+["touchend", "touchcancel"].forEach((type) => addEventListener(type, (e) => (touching = e.touches.length > 0)));
+addEventListener("scroll", () => (scrolledAt = performance.now()), { passive: true });
+const handsOff = () => !touching && performance.now() - scrolledAt > 200;
+
+// holdView keeps the row in use, or the first visible one of a scrolled list, where it is while change runs.
+function holdView(change) {
+  const onScreen = (row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+    return bottom > $(".topbar").offsetHeight && top < innerHeight;
+  };
+  const inUse = document.activeElement.closest(".files .row") || (matchMedia("(hover: hover)").matches && $(".files .row:hover"));
+  const row = inUse && onScreen(inUse) ? inUse : scrollY > 0 ? [...$(".files").children].find(onScreen) : null;
+  const before = row?.getBoundingClientRect().top;
+  change();
+  if (!row?.isConnected) return;
+  const moved = row.getBoundingClientRect().top - before;
+  if (moved) scrollBy({ top: moved, behavior: "instant" });
+}
+
+let arrived = false;
+let thumbsMade = Promise.resolve();
+function showArrived(u) {
+  if (u.dir !== DIR_URL || u.target.includes("/") || Q || DATA.kind !== "Index") return;
+  DATA.paths = (DATA.paths || []).filter((p) => p.name !== u.target);
+  DATA.paths.push({ path_type: "File", name: u.target, size: u.size, mtime: Date.now() });
+  DATA.dir_exists = true;
+  arrived = true;
+  const { file } = u;
+  // One at a time: a phone holds each photo unpacked in memory.
+  if (file && kindOf(DATA.paths.at(-1)) === "img") thumbsMade = thumbsMade.then(() => makeThumb(file, targetURL(u, u.target)));
+}
+
+function drawEmpty() {
+  $(".empty").hidden = VIEW.length > 0 || unfinished().some((u) => u.dir === DIR_URL);
+}
+
 let VIEW = [];
-function renderList() {
-  const list = $(".files");
-  VIEW = sorted(DATA.paths || []);
-  list.innerHTML = VIEW.map((p, i) => {
-    const url = urlOf(p);
-    const dir = isDir(p);
-    const attrs = dir ? "" : opensInViewer(p) ? 'data-preview' : "download";
-    return `<li class="row" data-i="${i}">
+function newRow(p) {
+  const url = urlOf(p);
+  const dir = isDir(p);
+  const attrs = dir ? "" : opensInViewer(p) ? 'data-preview' : "download";
+  const row = document.createElement("li");
+  row.className = "row";
+  row.innerHTML = `
       <a class="row-main" href="${url}" ${attrs}>
         ${thumbHtml(p, url)}
-        <span class="info"><div class="name"><span class="hl">${esc(p.name)}</span></div><div class="meta">${metaOf(p)}</div></span>
+        <span class="info"><div class="name"><span class="hl">${esc(p.name)}</span></div><div class="meta"></div></span>
       </a>
       <span class="row-actions">
         ${dir ? "" : `<a class="icon-btn dl" href="${url}" download title="${i18n("ui.download")}">${svg("download")}</a>`}
         <button class="icon-btn more" title="${i18n("ui.more")}">${svg("more")}</button>
-      </span>
-    </li>`;
-  }).join("");
+      </span>`;
+  return row;
+}
+
+// renderList reuses the rows of files that are still there, so they keep focus and picture.
+function renderList() {
+  const list = $(".files");
+  const old = new Map([...list.children].map((row) => [VIEW[row.dataset.i].name, { row, p: VIEW[row.dataset.i] }]));
+  const focused = document.activeElement;
+  VIEW = sorted(DATA.paths || []);
+  list.classList.toggle("still", old.size > 0);
+  const rows = VIEW.map((p, i) => {
+    const was = old.get(p.name);
+    const same = was && was.p.path_type === p.path_type && (isDir(p) || was.p.size === p.size);
+    const row = same ? was.row : newRow(p);
+    row.dataset.i = i;
+    $(".meta", row).textContent = metaOf(p);
+    return row;
+  });
+  const kept = new Set(rows);
+  old.forEach(({ row }) => kept.has(row) || row.remove());
+  let next = list.firstElementChild;
+  for (const row of rows) {
+    if (row === next) next = next.nextElementSibling;
+    else list.insertBefore(row, next);
+  }
+  if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll: true });
+  loadThumbs();
 
   const files = VIEW.filter((p) => !isDir(p));
   const total = files.reduce((s, p) => s + p.size, 0);
@@ -310,8 +421,7 @@ function renderList() {
   if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.results-for")}<span class="query">“${esc(Q)}”</span>`;
   else summary.innerHTML = VIEW.length ? `${i18nCount("ui.itemCount", VIEW.length, { count: `<b>${VIEW.length}</b>` })}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
 
-  const empty = $(".empty");
-  empty.hidden = VIEW.length > 0;
+  drawEmpty();
   if (!VIEW.length) {
     if (Q) {
       $(".empty-title").textContent = i18n("ui.not-found");
@@ -332,7 +442,7 @@ async function refresh() {
     const data = await res.json();
     DATA.paths = data.paths;
     DATA.dir_exists = data.dir_exists;
-    renderList();
+    holdView(renderList);
   } catch (err) {
     toast(i18n("ui.could-not-load-file-list") + err.message, true);
   }
@@ -434,7 +544,7 @@ function openActions(p) {
   if (DATA.allow_delete) items.push(`<button class="sheet-item danger" data-act="delete">${svg("trash")}<span class="hl">${i18n("ui.delete.action")}</span></button>`);
 
   const sheet = openSheet(`
-    <div class="sheet-head">${thumbHtml(p, url)}<div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${metaOf(p)}</div></div></div>
+    <div class="sheet-head">${thumbHtml(p, url, true)}<div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${metaOf(p)}</div></div></div>
     ${items.join("")}`);
   sheet.addEventListener("click", async (e) => {
     const a = e.target.closest(".sheet-item");
@@ -719,7 +829,8 @@ async function loadPage(p) {
     status = res.status;
     await ok(res);
   } catch {
-    if (status === 401 || pageOpen !== p) return;
+    if (pageOpen !== p) return;
+    if (status === 401) return mustStay() ? closePage() : undefined;
     body.innerHTML = `
       <div class="page-status" role="alert">
         <p>${i18n(status === 404 ? "ui.page.gone" : "ui.page.failed")}</p>
@@ -777,109 +888,522 @@ addEventListener("message", (event) => {
 });
 
 /* ---------- uploads ---------- */
-const queue = [];
-let active = 0;
+const STORE = SyncemUploadStore;
 const CONCURRENCY = 3;
+const TICK_MS = 500;
+const SPEED_WINDOW_MS = 20000;
+const STALL_TICKS = 90;
+const MAX_ATTEMPTS = 5;
+const TAB = randomID();
+let queue = [];
+let active = 0;
+let resumed = false; // the queue came from an earlier visit and nothing was sent yet
+let reconnecting = false;
+let signedOut = false;
+let otherUser = false; // someone else signed in on this browser
+
+// crypto.randomUUID is missing on plain HTTP.
+function randomID() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const unfinished = () => queue.filter((u) => u.state === "wait" || u.state === "run");
+const targetURL = (u, rel) => u.dir + enc(rel.split("/"));
+
+class ConnectionLost extends Error {}
+class SignedOut extends Error {}
+class OtherUser extends Error {}
+class Failed extends Error {
+  constructor(cause) {
+    super(cause);
+    this.cause = cause;
+  }
+}
+const CAUSE_OF_STATUS = { 400: "name", 403: "forbidden", 507: "quota" };
+
+async function head(u, rel) {
+  let res;
+  try {
+    res = await api(targetURL(u, rel), { method: "HEAD", cache: "no-store", headers: { "X-Syncem-User": u.user }, signal: u.abort.signal });
+  } catch {
+    throw new ConnectionLost();
+  }
+  if (res.status === 401) throw new SignedOut();
+  if (res.status === 412) throw new OtherUser();
+  if ([502, 503, 504].includes(res.status)) throw new ConnectionLost();
+  return res;
+}
 
 // Names claimed by uploads in this page, so parallel uploads of the same name don't collide.
 const claimed = new Set();
-async function freeName(rel) {
+function* namesFor(rel) {
   const segs = rel.split("/");
   const last = segs.pop();
   const dot = last.lastIndexOf(".");
   const stem = dot > 0 ? last.slice(0, dot) : last;
   const ext = dot > 0 ? last.slice(dot) : "";
-  for (let n = 0; n < 100; n++) {
-    const name = n ? `${stem} (${n})${ext}` : last;
-    const candidate = [...segs, name].join("/");
-    if (claimed.has(candidate)) continue;
-    claimed.add(candidate);
-    const res = await api(DIR_URL + enc(candidate.split("/")), { method: "HEAD" });
+  for (let n = 0; n < 100; n++) yield [...segs, n ? `${stem} (${n})${ext}` : last].join("/");
+}
+
+async function freeName(u) {
+  for (const candidate of namesFor(u.rel)) {
+    const url = targetURL(u, candidate);
+    if (claimed.has(url)) continue;
+    claimed.add(url);
+    let res;
+    try {
+      res = await head(u, candidate);
+    } catch (err) {
+      claimed.delete(url);
+      throw err;
+    }
     if (res.status === 404) return candidate;
   }
-  throw new Error(i18n("ui.could-not-find-an-available-name"));
+  throw new Failed("name");
+}
+
+const sameSize = (u, res) => res.ok && +res.headers.get("Content-Length") === u.size;
+
+// onNode tells whether the node already has the file, and under which name.
+async function onNode(u) {
+  if (u.target && sameSize(u, await head(u, u.target))) return true;
+  for (const candidate of namesFor(u.rel)) {
+    const url = targetURL(u, candidate);
+    if (candidate === u.target || claimed.has(url)) continue;
+    const res = await head(u, candidate);
+    if (res.status === 404) return false;
+    // Without a noted name, only a file that is newer than the pick can be this one.
+    const age = Date.parse(res.headers.get("Date")) - Date.parse(res.headers.get("Last-Modified"));
+    if (!sameSize(u, res) || age > Date.now() - u.since + 1000 || claimed.has(url)) continue;
+    if (u.target) claimed.delete(targetURL(u, u.target));
+    claimed.add(url);
+    u.target = candidate;
+    return true;
+  }
+  return false;
 }
 
 function enqueue(items) {
   if (!items.length) return;
-  const panel = $(".uploads");
-  panel.hidden = false;
-  if (!$(".uploads-head", panel)) {
-    panel.innerHTML = `<div class="uploads-head"><span class="up-title"></span><button hidden>${i18n("ui.hide")}</button></div>`;
-    $(".uploads-head button", panel).onclick = () => {
-      queue.splice(0, queue.length);
-      panel.hidden = true;
-      panel.innerHTML = "";
+  const failed = queue.filter((u) => u.state === "fail");
+  const done = queue.filter((u) => u.state === "done");
+  if (!failed.length && !unfinished().length) forget(done);
+  // While something failed, a file that is picked again replaces its old entry. Phones make
+  // the user pick the whole batch again, so files that did arrive are looked up, not sent twice.
+  const take = (list, same) => list.splice(list.findIndex(same) >>> 0, 1)[0];
+  const replaced = [];
+  const at = Date.now();
+  const again = failed.length > 0;
+  const added = items.map(({ file, rel }, seq) => {
+    const same = (u) => u.dir === DIR_URL && u.rel === rel;
+    const old = again && (take(failed, same) || take(done, (u) => same(u) && u.size === file.size));
+    if (old) replaced.push(old);
+    return {
+      id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq, since: old?.since || at,
+      dir: DIR_URL, rel, target: old?.target, size: file.size, state: "wait", file, check: !!old, loaded: 0, attempts: 0,
     };
+  });
+  forget(replaced);
+  for (const u of added) {
+    if (u.target) claimed.add(targetURL(u, u.target));
+    queue.push(u);
+    note(u);
   }
-  for (const it of items) {
-    const el = document.createElement("div");
-    el.className = "up";
-    el.innerHTML = `<div class="up-name"></div><div class="up-stat">${i18n("ui.waiting")}</div><div class="bar"><i></i></div>`;
-    $(".up-name", el).textContent = it.rel;
-    panel.appendChild(el);
-    queue.push({ ...it, el, state: "wait" });
-  }
-  updateUploadHead();
-  pump();
+  startUploads();
+  keepFiles(added);
 }
 
-function updateUploadHead() {
+// The record of an upload is enough to look the file up on the node later.
+function recordOf(u) {
+  const { id, user, node, owner, at, seq, since, dir, rel, target, size, cause } = u;
+  return { id, user, node, owner, at, seq, since, dir, rel, target, size, state: u.state === "run" ? "wait" : u.state, cause };
+}
+
+function note(u) {
+  try {
+    STORE.put(recordOf(u));
+  } catch (err) {
+    u.unsaveable = true;
+    console.warn("upload not saved for resume:", err);
+  }
+}
+
+const isTaken = (u) => (STORE.get(u.id)?.owner ?? TAB) !== TAB;
+
+async function keepFiles(added) {
+  STORE.copyRecords(added.map(recordOf)).catch(() => {}); // saving the files reports the same error
+  // Uploads start at the front, so saving from the back copies fewer files.
+  for (const u of [...added].reverse()) {
+    if (u.state === "done" || !queue.includes(u)) continue;
+    try {
+      await STORE.saveFile(u.id, u.file);
+      u.saved = true;
+      if (u.state === "done" || !queue.includes(u)) await STORE.dropFiles([u.id]);
+    } catch (err) {
+      u.unsaveable = true;
+      console.warn("upload not saved for resume:", err);
+    }
+  }
+  drawUploads();
+}
+
+function forget(uploads) {
+  queue = queue.filter((u) => !uploads.includes(u));
+  for (const u of uploads) {
+    u.abort?.abort();
+    if (u.target) claimed.delete(targetURL(u, u.target));
+  }
+  const ids = uploads.filter((u) => !isTaken(u)).map((u) => u.id);
+  if (ids.length) STORE.remove(ids).catch(() => {});
+}
+
+const tabs = window.BroadcastChannel && new BroadcastChannel("syncem.uploads");
+const answers = new Set();
+tabs?.addEventListener("message", ({ data }) => {
+  if (data.ask) tabs.postMessage({ busy: queue.filter((u) => u.cause !== "account").map((u) => u.id) });
+  else data.busy.forEach((id) => answers.add(id));
+});
+
+// Another tab may take over an upload this one could not send, and finish it.
+addEventListener("storage", (e) => {
+  const u = queue.find((x) => STORE.key(x.id) === e.key);
+  if (!u || !e.newValue) return;
+  const it = JSON.parse(e.newValue);
+  if (it.owner === TAB || it.state !== "done") return;
+  Object.assign(u, { state: "done", cause: null, target: it.target, file: null });
+  showArrived(u);
+  drawUploads();
+});
+
+let restoring = false;
+async function restore() {
+  if (restoring) return;
+  restoring = true;
+  const left = () => STORE.list(DATA.user, DATA.node.id).filter((it) => !queue.some((u) => u.id === it.id));
+  try {
+    if (!left().length) return;
+    if (tabs) {
+      answers.clear();
+      tabs.postMessage({ ask: true });
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const mine = left().filter((it) => !answers.has(it.id));
+    if (!mine.length) return;
+    for (const it of mine) {
+      if (it.target) claimed.add(targetURL(it, it.target));
+      const u = { ...it, owner: TAB, check: true, loaded: 0, attempts: 0 };
+      if (u.cause === "lost" || u.cause === "account") Object.assign(u, { state: "wait", cause: null });
+      queue.push(u);
+      note(u);
+    }
+    resumed = unfinished().length > 0;
+    startUploads();
+  } finally {
+    restoring = false;
+  }
+}
+
+function drawPanel() {
   const panel = $(".uploads");
+  if (!$(".uploads-head", panel)) {
+    panel.innerHTML = `
+      <div class="uploads-head"><span class="up-title"></span><div class="up-total"><div class="bar"><i></i></div></div><span class="up-buttons">
+        <button type="button" data-retry hidden>${i18n("upload.retry")}</button>
+        <button type="button" data-stop hidden>${i18n("upload.stop")}</button>
+        <button type="button" data-hide hidden>${i18n("ui.hide")}</button>
+      </span></div>
+      <p class="up-note" hidden>${i18n("upload.unsaveable")}</p>
+      <div class="up-list"></div>`;
+    $("[data-retry]", panel).onclick = retryFailed;
+    $("[data-stop]", panel).onclick = stopUploads;
+    $("[data-hide]", panel).onclick = () => { forget(queue); drawUploads(); };
+  }
+  return panel;
+}
+
+function drawFailures(list) {
+  const causes = new Map();
+  for (const u of queue) {
+    if (u.state !== "fail") continue;
+    const folder = u.dir === DIR_URL ? "" : decodeURIComponent(u.dir.slice(ROOT.length));
+    causes.set(u.cause, [...(causes.get(u.cause) || []), folder + u.rel]);
+  }
+  [...list.children].forEach((el) => causes.has(el.dataset.cause) || el.remove());
+  for (const [cause, names] of causes) {
+    let el = [...list.children].find((x) => x.dataset.cause === cause);
+    if (!el) {
+      el = document.createElement("details");
+      el.className = "up fail";
+      el.dataset.cause = cause;
+      el.innerHTML = `<summary class="up-stat"></summary><div class="up-name"></div>`;
+      list.append(el);
+    }
+    $(".up-stat", el).textContent = i18nCount("upload.notSent", names.length, { reason: i18n("upload.cause." + cause) });
+    $(".up-name", el).textContent = names.join("\n");
+  }
+}
+
+function fmtLeft(seconds) {
+  const min = Math.ceil(seconds / 60);
+  if (min <= 1) return i18n("upload.left.soon");
+  if (min < 60) return i18n("upload.left.minutes", { minutes: min });
+  return i18n("upload.left.hours", { hours: Math.floor(min / 60), minutes: min % 60 });
+}
+
+// titleParts returns phrases that must not break across lines.
+function titleParts() {
   const done = queue.filter((u) => u.state === "done").length;
   const failed = queue.filter((u) => u.state === "fail").length;
-  const finished = done + failed === queue.length;
-  $(".up-title", panel).textContent = finished
-    ? `${i18n("ui.uploaded")}${done}/${queue.length}${failed ? ` · ${i18nCount("ui.errorCount", failed)}` : ""}`
-    : `${i18n("ui.uploading")}${done + failed}/${queue.length}`;
-  $(".uploads-head button", panel).hidden = !finished;
+  const total = queue.length;
+  const errors = failed ? [i18nCount("ui.errorCount", failed)] : [];
+  const pending = unfinished();
+  if (!pending.length) {
+    const dirs = [...new Set(queue.map((u) => u.dir))];
+    const folder = dirs.length === 1 && dirs[0] !== DIR_URL
+      ? [i18n("upload.toFolder", { folder: decodeURIComponent(dirs[0].slice(ROOT.length, -1)) || HOME })] : [];
+    return [`${i18n("ui.uploaded")}${done}/${total}`, ...folder, ...errors];
+  }
+  if (reconnecting) return [i18n("upload.reconnecting"), i18n("upload.done", { done, total }), ...errors];
+  if (resumed) return [i18n("upload.resuming"), i18n("upload.done", { done, total }), ...errors];
+  const parts = [i18n("upload.progress", { done, total }), ...errors];
+  if (!speed) return parts;
+  const left = pending.reduce((sum, u) => sum + u.size - u.loaded, 0);
+  return [...parts, `${fmtSize(speed)}/s`, fmtLeft(left / speed)];
+}
+
+function drawUploads() {
+  holdView(() => {
+    const panel = drawPanel();
+    const pending = unfinished();
+    $(".pick-hint").hidden = !IS_IOS || $("#upload").hidden || pending.length > 0;
+    panel.hidden = !queue.length;
+    if (!queue.length) return;
+    const total = queue.reduce((sum, u) => sum + u.size, 0);
+    const sent = queue.reduce((sum, u) => sum + (u.state === "done" ? u.size : u.loaded), 0);
+    drawEmpty();
+    $(".up-title", panel).innerHTML = titleParts().map((part) => `<span>${esc(part)}</span>`).join(" - ");
+    $(".up-total", panel).hidden = !pending.length;
+    $(".up-total .bar > i", panel).style.width = (total ? (sent / total) * 100 : 0) + "%";
+    $("[data-retry]", panel).hidden = !queue.some((u) => u.state === "fail" && u.cause !== "lost");
+    $("[data-stop]", panel).hidden = !pending.length;
+    $("[data-hide]", panel).hidden = pending.length > 0;
+    $(".up-note", panel).hidden = !pending.some((u) => u.unsaveable);
+    drawFailures($(".up-list", panel));
+  });
+}
+
+let ticker = 0;
+let sentBytes = 0; // by this page, resent bytes included
+let samples = [];
+let speed = null;
+let quietTicks = 0;
+function startUploads() {
+  if (!ticker) {
+    samples = [];
+    speed = null;
+    quietTicks = 0;
+    ticker = setInterval(tick, TICK_MS);
+  }
+  drawUploads();
+  if (unfinished().length) pump();
+  else finishUploads();
+}
+
+function tick() {
+  const now = performance.now();
+  const last = samples.at(-1);
+  if (reconnecting || (last && now - last.at > 6 * TICK_MS)) samples = []; // the page was asleep
+  quietTicks = !active || last?.bytes !== sentBytes ? 0 : quietTicks + 1;
+  samples.push({ at: now, bytes: sentBytes });
+  while (now - samples[0].at > SPEED_WINDOW_MS) samples.shift();
+  const seconds = (now - samples[0].at) / 1000;
+  speed = seconds >= 1.5 ? (sentBytes - samples[0].bytes) / seconds : null;
+  if (speed) resumed = false;
+  // A dead connection can stay silent for minutes. Count ticks, not time: a sleeping page is not stalled.
+  if (quietTicks > STALL_TICKS) {
+    quietTicks = 0;
+    queue.forEach((u) => u.state === "run" && u.abort.abort());
+  }
+  if (arrived && handsOff()) {
+    arrived = false;
+    holdView(renderList);
+  }
+  drawUploads();
+}
+
+function finishUploads() {
+  clearInterval(ticker);
+  ticker = 0;
+  resumed = false;
+  if (queue.every((u) => u.state === "done")) STORE.remove(queue.map((u) => u.id)).catch(() => {});
+  drawUploads();
 }
 
 function pump() {
-  while (active < CONCURRENCY) {
+  while (active < CONCURRENCY && !reconnecting && !signedOut && !otherUser) {
     const u = queue.find((x) => x.state === "wait");
     if (!u) break;
     u.state = "run";
     active++;
     upload(u).finally(() => {
       active--;
-      updateUploadHead();
-      if (!queue.some((x) => x.state === "wait" || x.state === "run")) refresh();
+      if (!unfinished().length) {
+        finishUploads();
+        if (!otherUser && !signedOut) refreshWhenStill();
+      }
       pump();
     });
   }
 }
 
+async function refreshWhenStill() {
+  while (!handsOff()) await new Promise((r) => setTimeout(r, 100));
+  refresh();
+}
+
 async function upload(u) {
-  const stat = $(".up-stat", u.el);
-  const bar = $(".bar > i", u.el);
+  u.abort = new AbortController();
+  u.loaded = 0;
   try {
-    const rel = await freeName(u.rel);
-    if (rel !== u.rel) $(".up-name", u.el).textContent = rel;
-    await new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      let t0 = performance.now();
-      xhr.open("PUT", abs(DIR_URL + enc(rel.split("/"))));
-      xhr.upload.onprogress = (e) => {
-        if (!e.lengthComputable) return;
-        const pct = (e.loaded / e.total) * 100;
-        const speed = e.loaded / Math.max((performance.now() - t0) / 1000, 0.001);
-        bar.style.width = pct + "%";
-        stat.textContent = `${Math.floor(pct)}% · ${fmtSize(speed)}/s`;
-      };
-      xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`${xhr.status} ${xhr.responseText || xhr.statusText}`)));
-      xhr.onerror = () => reject(new Error(i18n("ui.connection-lost")));
-      xhr.send(u.file);
-    });
+    await send(u);
+    if (!queue.includes(u)) return;
+    showArrived(u);
     u.state = "done";
-    u.el.classList.add("done");
-    bar.style.width = "100%";
-    stat.textContent = fmtSize(u.file.size) + " ✓";
+    u.attempts = 0;
+    u.file = null;
+    note(u);
+    STORE.dropFiles([u.id]).catch(() => {});
   } catch (err) {
-    u.state = "fail";
-    u.el.classList.add("fail");
-    stat.textContent = i18n("ui.error.prefix") + err.message;
+    u.loaded = 0;
+    if (!queue.includes(u) || u.state === "done") return;
+    // Once the queue has stopped, a refused upload can also end as a lost connection.
+    if (err instanceof OtherUser || otherUser) {
+      stopForOtherUser(u);
+    } else if (err instanceof SignedOut || (signedOut && mustStay())) {
+      u.state = "wait";
+      signInAgain();
+    } else if (err instanceof ConnectionLost && u.attempts < MAX_ATTEMPTS) {
+      u.state = "wait";
+      reconnect(u);
+    } else {
+      u.state = "fail";
+      u.cause = err instanceof ConnectionLost ? "connection" : err instanceof Failed ? err.cause : "node";
+      note(u);
+    }
   }
+}
+
+async function send(u) {
+  if (isTaken(u)) return forget([u]);
+  // An earlier try may have arrived: the page closed or the connection dropped before the answer.
+  if ((u.check || u.target) && await onNode(u)) return;
+  u.check = true;
+  u.file ||= await STORE.file(u.id).catch(() => null);
+  if (!u.file) throw new Failed("lost");
+  for (;;) {
+    u.target ||= await freeName(u);
+    if (isTaken(u)) return forget([u]);
+    note(u);
+    // Browsers may resend a request on their own, so "already exists" can mean this file.
+    if (await put(u) !== 409 || sameSize(u, await head(u, u.target))) return;
+    u.target = null;
+  }
+}
+
+function put(u) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", abs(targetURL(u, u.target)));
+    xhr.setRequestHeader("If-None-Match", "*");
+    xhr.setRequestHeader("X-Syncem-User", u.user);
+    xhr.upload.onprogress = (e) => {
+      sentBytes += Math.max(0, e.loaded - u.loaded);
+      u.loaded = e.loaded;
+    };
+    xhr.onload = () => {
+      if (xhr.status < 300 || xhr.status === 409) resolve(xhr.status);
+      else if (xhr.status === 401) reject(new SignedOut());
+      else if (xhr.status === 412) reject(new OtherUser());
+      else if ([502, 503, 504].includes(xhr.status)) reject(new ConnectionLost());
+      else reject(new Failed(CAUSE_OF_STATUS[xhr.status] || "node"));
+    };
+    xhr.onerror = xhr.onabort = () => reject(new ConnectionLost());
+    u.abort.signal.addEventListener("abort", () => xhr.abort());
+    xhr.send(u.file);
+  });
+}
+
+let wake = null;
+async function reconnect(u) {
+  u.attempts++;
+  if (reconnecting) return;
+  reconnecting = true;
+  drawUploads();
+  for (let wait = Math.min(1000 * 2 ** (u.attempts - 1), 15000); ; wait = Math.min(wait * 2, 15000)) {
+    await new Promise((r) => {
+      wake = r;
+      setTimeout(r, wait);
+    });
+    if ((await SyncemPaths.probe(location.origin)).ok) break;
+    // The node is away, so the failed tries say nothing about the files.
+    queue.forEach((x) => (x.attempts = 0));
+    if (!unfinished().length) break;
+  }
+  wake = null;
+  reconnecting = false;
+  pump();
+}
+
+// Leaving would lose files that only this page has.
+const mustStay = () => otherUser || queue.some((u) => u.state !== "done" && u.file && !u.saved);
+
+function signInAgain() {
+  signedOut = true;
+  if (!mustStay()) {
+    location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
+    return;
+  }
+  for (const u of unfinished()) {
+    u.state = "fail";
+    u.cause = "session";
+  }
+  finishUploads();
+}
+
+// stopForOtherUser leaves the records alone: the uploads resume when their user is back.
+function stopForOtherUser(u) {
+  otherUser = true;
+  for (const x of queue) {
+    if (x !== u && x.state !== "wait") continue;
+    x.state = "fail";
+    x.cause = "account";
+  }
+}
+
+function retryFailed() {
+  signedOut = false;
+  otherUser = false;
+  // Another tab that failed to send a file may never have had it; this one can still hold it.
+  forget(queue.filter((u) => isTaken(u) && STORE.get(u.id).state === "wait"));
+  for (const u of queue) {
+    if (u.state !== "fail" || u.cause === "lost") continue;
+    u.state = "wait";
+    u.cause = null;
+    u.attempts = 0;
+    u.check = true;
+    note(u);
+  }
+  startUploads();
+  restore(); // the tab that took some over may be gone
+}
+
+async function stopUploads() {
+  const left = unfinished().length;
+  const yes = await dialog({ title: i18n("upload.stop.title"), desc: i18nCount("upload.stop.desc", left), confirm: i18n("upload.stop"), danger: true });
+  if (!yes) return;
+  forget(unfinished());
+  finishUploads();
+  refresh();
 }
 
 async function walkEntry(entry, prefix, out) {
@@ -903,6 +1427,7 @@ function setupUpload() {
   label.hidden = false;
   $("#new-folder").hidden = false;
   $("#new-folder").onclick = newFolder;
+  $(".pick-hint").hidden = !IS_IOS;
   input.onchange = () => {
     enqueue([...input.files].map((file) => ({ file, rel: file.name })));
     input.value = "";
@@ -942,7 +1467,7 @@ function setupUpload() {
     })));
   });
   window.addEventListener("beforeunload", (e) => {
-    if (queue.some((u) => u.state === "wait" || u.state === "run")) e.preventDefault();
+    if (unfinished().length && !signedOut) e.preventDefault();
   });
 }
 
@@ -989,6 +1514,15 @@ document.addEventListener("error", (e) => {
   }
 }, true);
 
+const resumeNow = () => {
+  if (document.visibilityState !== "visible") return;
+  wake?.();
+  restore();
+};
+addEventListener("online", resumeNow);
+document.addEventListener("visibilitychange", resumeNow);
+addEventListener("pageshow", (e) => e.persisted && resumeNow());
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeSheet(); closeViewer(); }
   if (e.key === "ArrowRight") stepViewer(1);
@@ -998,6 +1532,15 @@ document.addEventListener("keydown", (e) => {
 
 renderCrumbs();
 setupHeader();
+// Safari can leave IndexedDB hanging: never hold the page back for it.
+const firstRestore = restore().then(STORE.recover).then((lost) => lost && restore())
+  .then(() => STORE.prune(DATA.user, DATA.node.id)).catch(() => {});
+const restoredWithin = (ms) => Promise.race([firstRestore, new Promise((r) => setTimeout(r, ms))]);
+const restored = restoredWithin(3000);
+restoredWithin(300).then(() => {
+  queueKnown = true;
+  loadThumbs();
+});
 setupNodes();
 if (DATA.kind === "Index") {
   setupList();

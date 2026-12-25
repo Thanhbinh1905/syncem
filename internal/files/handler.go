@@ -87,6 +87,11 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 	if p := auth.PrincipalFrom(r.Context()); p != nil {
 		user = p.User.Name
 	}
+	// The cookie follows the last sign-in in the browser. A page opened before
+	// that names its own user, so its uploads are not stored as someone else's.
+	if want := r.Header.Get("X-Syncem-User"); want != "" && want != user {
+		return ErrOtherUser
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		return h.get(w, r, rel)

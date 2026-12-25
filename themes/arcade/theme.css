@@ -188,14 +188,13 @@ select.chip:hover { background-color: var(--hover); }
 .node-chip { color: var(--text); }
 
 /* Upload queue */
-.uploads-head { font-size: 20px; color: var(--text); text-transform: uppercase; }
+.uploads-head { font-size: 16px; color: var(--text); text-transform: uppercase; }
 .uploads-head button { font-size: 20px; color: var(--line); border-radius: 0; text-transform: uppercase; }
 .up-name { font-size: 20px; color: var(--ok); }
 .up-stat { font-size: 20px; color: var(--ok); }
 .up + .up { border-top: 3px solid var(--tint); }
 .bar { height: 16px; padding: 3px; background: #000; border: 0; border-radius: 0; box-shadow: 0 0 0 2px #008751; }
-.bar > i, .up.done .bar > i { background: repeating-linear-gradient(90deg, #00e436 0 9px, transparent 9px 12px); }
-.up.fail .bar > i { background: repeating-linear-gradient(90deg, var(--accent) 0 9px, transparent 9px 12px); }
+.bar > i { background: repeating-linear-gradient(90deg, #00e436 0 9px, transparent 9px 12px); }
 .up.fail .up-stat { color: var(--danger); }
 
 /* File list: an inventory */

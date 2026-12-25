@@ -163,7 +163,6 @@ Some core rules keep fixed light colors from Notebook. On a dark theme, restyle 
 | `.ico.green` | light green background |
 | `.mbox.host`, `.mbox.off` | light yellow and light grey backgrounds |
 | `.toast.error`, `[data-page=auth] .error` | light red / dark red |
-| `.up.done .bar > i`, `.up.fail .bar > i` | light green and light red stripes |
 | `.polaroid` | off-white photo frame |
 | `.f input::placeholder` | grey placeholder |
 | `.trail` | grey dashes |
@@ -198,9 +197,9 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.crumbs`, `.tab`, `.tab.current` | folder path as tabs |
 | `.toolbar`, `.summary`, `.summary b`, `.summary .query` | item count and size |
 | `.files`, `.row`, `.row-main`, `.row-actions`, `.thumb`, `.thumb.dir` / `.img` / `.vid` / `.aud` / `.zip` / `.doc`, `.name`, `.meta` | the file list |
-| `.uploads`, `.uploads-head`, `.up`, `.up.done`, `.up.fail`, `.up-name`, `.up-stat`, `.bar`, `.bar > i` | upload queue and progress |
+| `.uploads`, `.uploads-head`, `.up-title`, `.up-total`, `.up-note`, `.up`, `.up.fail`, `.up-name`, `.up-stat`, `.bar`, `.bar > i` | upload queue and progress |
 | `.empty`, `.note`, `.empty-title`, `.empty-sub`, `.empty-arrow` | empty folder |
-| `.actionbar`, `#new-folder`, `#upload`, `#save` | bottom buttons |
+| `.actionbar`, `.pick-hint`, `#new-folder`, `#upload`, `#save` | bottom buttons, with a hint above them on iPhone and iPad |
 | `.dropzone`, `.dropzone-inner` | drag and drop overlay |
 | `.viewer`, `.viewer-bar`, `.polaroid`, `.viewer-hint` | photo and video viewer |
 | `.page-viewer`, `.viewer-warning`, `.page-note`, `.page-status`, `.share-frame` | the viewer while it shows an HTML file: the line that warns about passwords, notes about the page, the loading and error message, and the frame that shows the file |

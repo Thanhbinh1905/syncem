@@ -331,6 +331,8 @@ func TestSetupInviteAndPermissions(t *testing.T) {
 		{"PUT", "/Secret/x", "x", nil, 404},
 		{"PUT", "/Photos/b.jpg", "hello", nil, 201},
 		{"PUT", "/Photos/big.bin", strings.Repeat("x", 2000), nil, 507},
+		{"PUT", "/Photos/other.jpg", "x", map[string]string{"X-Syncem-User": "someone-else"}, 412},
+		{"HEAD", "/Photos/other.jpg", "", map[string]string{"X-Syncem-User": "lan"}, 404},
 		{"DELETE", "/Photos", "", nil, 403},
 		{"MOVE", "/Photos/b.jpg", "", map[string]string{"Destination": n.URL + "/Secret/b.jpg"}, 404},
 		{"MOVE", "/Photos/b.jpg", "", map[string]string{"Destination": n.URL + "/Photos/c.jpg"}, 201},

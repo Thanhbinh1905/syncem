@@ -90,7 +90,7 @@ A node can be reached through these paths, configured on its Access page:
 - `GET /__syncem/ping` answers with the node and cluster IDs, open to any origin.
 - The UI asks the node it is on for every node's addresses, measures each address of the current node with ping, and moves to a clearly faster one. It measures again when the network changes and every 5 minutes. A badge shows the path in use and its latency.
 - Moving to another address or another node keeps the login: the UI fetches its own token from `/api/handoff` and passes it in the URL fragment to the other origin's `/__syncem/handoff`, which sets the cookie there. Fragments never reach server logs. If that browser is already signed in to a different account, the page names both accounts and asks before it switches; "Keep current account" has the focus. The server refuses the switch (409) unless the request names the account being left.
-- A request already running stays on its path.
+- A request already running stays on its path. The UI does not move on its own while uploads are unfinished or failed, since their saved copies belong to the current address.
 
 ## Web UI
 
@@ -105,6 +105,24 @@ A node can be reached through these paths, configured on its Access page:
 | Access | admin | this node's name, domain, TLS port, relay pairing and a reachability check |
 
 On a node that is not the control, Account, Users and Machines open on the control. Links and Access always show the node you are on. The Tailscale badge on Access uses the page language, including when only devices on the tailnet can connect.
+
+### Uploads
+
+One rule covers the upload queue: nothing the user picked is dropped without a message, and nothing is stored twice.
+
+- The Files page keeps a record of each upload in localStorage and its file in IndexedDB (`web/ui/upload-store.js`). Both also work on plain HTTP. A record is written when the file is picked, and again with the chosen name before the file is sent. IndexedDB is slower and may take seconds to open, so uploads never wait for it. Browsers write localStorage to disk late, so IndexedDB also has a copy of the records for when the whole browser is killed.
+- Any Files page on the same address resumes the queue after a reload, a closed browser or a new sign-in. Each unfinished file starts again from its first byte.
+- An upload that was tried before is looked up on the node before it is sent. This covers resumed, retried and picked-again files, and a lost connection. A match has the noted name and the same size. Without a noted name it has the same size and is newer than the pick.
+- A record without a file is listed to be picked again, unless the file turns out to be on the node. Picking a listed file again replaces its entry.
+- Files are deleted when they are sent, when the user stops or hides them, when another user opens Files on the same browser, or after 7 days. In the last two cases the record stays, so its owner is told on the next visit.
+- A browser may refuse to save files, as private tabs do: uploads continue and the page asks to stay open. A browser that is killed as a whole before either copy is on disk loses the records.
+- A lost connection pauses the queue until the node answers a ping. Uploads carry `If-None-Match: *`, so they never replace a file.
+- Uploads name the page's user in `X-Syncem-User`. The login cookie is shared by all tabs, so after someone else signs in the node answers 412 to the older tab instead of storing its files as theirs. The tab then lists what it did not send.
+- When the session ends, the page opens the sign-in page, unless it holds files that the browser has not saved. Then it stays and lists them.
+- Open tabs tell each other which uploads they own. A tab that finds its upload taken over leaves it to the other tab, and marks it as sent when that tab finishes it. If that tab could not send it, Retry takes it back.
+- Finished files join the list as they arrive, with a thumbnail made in the browser. Other thumbnails are whole photos and load once the uploads end. The list keeps its rows, so the one in view and the focus stay in place.
+- Files that failed for the same reason share one line. The browser maps the status to a text in the page's language.
+- On iOS the photo picker converts photos before the page receives any of them, and a page cannot turn that off. While nothing is uploading, a line above the buttons names the picker setting that avoids it.
 
 ### Viewing HTML files
 
