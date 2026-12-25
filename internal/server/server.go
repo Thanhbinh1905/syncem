@@ -59,7 +59,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("/dav/", login.BasicGuard(d.DAV))
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	mux.Handle("/", login.Guard(h(d.Files.Serve)))
-	return logRequests(log, transport.PlainGuard(allowHTTP, csrf(secure(mux))))
+	return logRequests(log, transport.PlainGuard(allowHTTP, csrf(sameSite(secure(mux)))))
 }
 
 // csrf asks state-changing API calls for a custom header, which a page on
@@ -79,6 +79,41 @@ func csrf(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// sameSite keeps cookies out of cross-site requests in both directions, except
+// when they open a page in a tab. Browsers do this themselves for SameSite=Lax
+// cookies, but WebKit does not for requests from a sandboxed frame, where
+// files.ServeHTML puts uploaded pages.
+func sameSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Dest") != "document" {
+			r.Header.Del("Cookie")
+			w = &cookielessWriter{ResponseWriter: w}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type cookielessWriter struct {
+	http.ResponseWriter
+	headed bool
+}
+
+func (c *cookielessWriter) WriteHeader(code int) {
+	c.headed = true
+	c.Header().Del("Set-Cookie")
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *cookielessWriter) Write(b []byte) (int, error) {
+	if !c.headed {
+		c.WriteHeader(http.StatusOK)
+	}
+	return c.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (c *cookielessWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func handle(log *slog.Logger, fn func(http.ResponseWriter, *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

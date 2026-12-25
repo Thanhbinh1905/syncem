@@ -22,17 +22,23 @@ func IsHTML(name string) bool {
 
 // ServeHTML sends an HTML file to the frame of a viewer page, with script added
 // to it. The sandbox gives the file an opaque origin, so its scripts reach
-// neither this origin's cookies and storage nor the page around the frame. A
-// sandbox cannot stop a top-level page from navigating itself, so any other way
-// of opening the URL goes to the same path without the query. Browsers too old
-// to send Sec-Fetch-Dest get the file without scripts. It writes nothing when it
-// returns an error.
+// neither this origin's cookies and storage nor the page around the frame. The
+// server's sameSite middleware keeps the session out of the file's requests to
+// this node, which it recognizes by their Sec-Fetch headers. Browsers send none
+// over plain HTTP, and old ones never do, so there the file gets no scripts and
+// no network at all.
+//
+// A sandbox cannot stop a top-level page from navigating itself, so any other
+// way of opening the URL goes to the same path without the query. ServeHTML
+// writes nothing when it returns an error.
 func ServeHTML(w http.ResponseWriter, r *http.Request, page io.Reader, script string) error {
-	sandbox := "sandbox"
+	csp, send := "sandbox allow-scripts", io.Copy
 	switch r.Header.Get("Sec-Fetch-Dest") {
 	case "iframe":
-		sandbox = "sandbox allow-scripts"
+		script = fmt.Sprintf("<script src=%q></script>", script)
 	case "":
+		csp = "sandbox allow-popups allow-popups-to-escape-sandbox; default-src data: blob: 'unsafe-inline'"
+		script, send = "", copyWithTabLinks
 	default:
 		http.Redirect(w, r, r.URL.EscapedPath(), http.StatusSeeOther)
 		return nil
@@ -42,21 +48,65 @@ func ServeHTML(w http.ResponseWriter, r *http.Request, page io.Reader, script st
 		return err
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", sandbox+"; frame-ancestors 'self'")
+	w.Header().Set("Content-Security-Policy", csp+"; frame-ancestors 'self'")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
-		_, _ = io.Copy(w, page)
+		_, _ = send(w, page)
 	}
 	return nil
 }
 
+// copyWithTabLinks copies a page and makes its links open a new tab, except
+// links within the page. Without scripts, a link would load in the frame, which
+// refuses other sites.
+func copyWithTabLinks(w io.Writer, page io.Reader) (n int64, err error) {
+	z := html.NewTokenizer(page)
+	for {
+		kind := z.Next()
+		out := z.Raw()
+		if kind == html.StartTagToken {
+			out = bytes.Clone(out)
+			if t := z.Token(); t.Data == "a" || t.Data == "area" {
+				out = tabLink(t, out)
+			}
+		}
+		m, err := w.Write(out)
+		n += int64(m)
+		if err != nil {
+			return n, err
+		}
+		if kind == html.ErrorToken {
+			return n, z.Err()
+		}
+	}
+}
+
+func tabLink(t html.Token, raw []byte) []byte {
+	attrs := []html.Attribute{{Key: "target", Val: "_blank"}, {Key: "rel", Val: "noopener noreferrer"}}
+	outside := false
+	for _, a := range t.Attr {
+		switch a.Key {
+		case "href":
+			outside = !strings.HasPrefix(strings.TrimSpace(a.Val), "#")
+		case "target", "rel":
+			continue
+		}
+		attrs = append(attrs, a)
+	}
+	if !outside {
+		return raw
+	}
+	t.Attr = attrs
+	return []byte(t.String())
+}
+
 const headSize = 64 << 10 // how much of a page is searched for its charset and doctype
 
-// framed is the page as UTF-8 with a script added right after its doctype, as
+// framed is the page as UTF-8 with insert added right after its doctype, as
 // anything before the doctype would switch the browser to quirks mode.
-func framed(page io.Reader, script string) (io.Reader, error) {
+func framed(page io.Reader, insert string) (io.Reader, error) {
 	raw := bufio.NewReaderSize(page, headSize)
 	head, err := raw.Peek(headSize)
 	if err != nil && err != io.EOF {
@@ -75,7 +125,7 @@ func framed(page io.Reader, script string) (io.Reader, error) {
 	}
 	doctype := bytes.Clone(head[:doctypeEnd(head)])
 	_, _ = text.Discard(len(doctype))
-	return io.MultiReader(bytes.NewReader(doctype), strings.NewReader(fmt.Sprintf("<script src=%q></script>", script)), text), nil
+	return io.MultiReader(bytes.NewReader(doctype), strings.NewReader(insert), text), nil
 }
 
 // charsetOf names the encoding a page declares in a byte order mark or a meta

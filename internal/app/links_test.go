@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -148,6 +149,9 @@ const hostilePage = `<!DOCTYPE html><title>hostile</title><script>
 })();
 </script>`
 
+// hostileReport waits for the report of hostilePage, past the messages of share-frame.js.
+const hostileReport = `new Promise((done) => addEventListener("message", (e) => typeof e.data === "string" && done(e.origin + " " + e.data)))`
+
 func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	start := time.Now()
 	var later atomic.Int64
@@ -181,7 +185,7 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 			t.Fatalf("%s shows no page with a download button: %v", u, err)
 		}
 		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
-			`new Promise((done) => addEventListener("message", (e) => done(e.origin + " " + e.data), { once: true }))`, chromedp.EvalAwaitPromise))
+			hostileReport, chromedp.EvalAwaitPromise))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -241,7 +245,7 @@ func TestFolderHTMLIsShownIsolated(t *testing.T) {
 		t.Fatalf("a click on the file shows no page with a download button: %v", err)
 	}
 	got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
-		`new Promise((done) => addEventListener("message", (e) => done(e.origin + " " + e.data), { once: true }))`, chromedp.EvalAwaitPromise))
+		hostileReport, chromedp.EvalAwaitPromise))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,9 +257,23 @@ func TestFolderHTMLIsShownIsolated(t *testing.T) {
 	if err != nil || after != "/ 200" {
 		t.Errorf("after the page tried to sign the viewer out: %q %v, want the folder and a live session", after, err)
 	}
-	// Not every browser is known to ignore a cookie that a cross-site answer clears.
-	if res, _ := send(t, nil, req{method: "GET", url: pc.URL + "/logout", hdr: map[string]string{"Sec-Fetch-Site": "cross-site"}}); res.StatusCode != 403 || len(res.Cookies()) != 0 {
-		t.Errorf("cross-site logout: %d %v", res.StatusCode, res.Cookies())
+	// WebKit sends the session with a sandboxed page's requests and takes cookies from the answers.
+	c := browser(t)
+	send(t, c, req{method: "POST", url: pc.URL + "/login", body: "user=u&password=" + apptest.Password, hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}})
+	cross := map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "image"}
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/page.html", hdr: cross}); res.StatusCode != 401 {
+		t.Errorf("a cross-site request with the session reads a file: %d", res.StatusCode)
+	}
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/logout", hdr: cross}); len(res.Cookies()) != 0 {
+		t.Errorf("a cross-site logout sets %v", res.Cookies())
+	}
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/api/nodes"}); res.StatusCode != 200 {
+		t.Errorf("the session after a cross-site logout: %d", res.StatusCode)
+	}
+	// Without Sec-Fetch headers the server cannot tell the page's requests apart, so it may make none.
+	res, _ := send(t, c, req{method: "GET", url: pc.URL + "/page.html?frame"})
+	if csp := res.Header.Get("Content-Security-Policy"); !slices.Equal(cspDirective(csp, "default-src"), []string{"data:", "blob:", "'unsafe-inline'"}) || slices.Contains(cspDirective(csp, "sandbox"), "allow-scripts") {
+		t.Errorf("policy without Sec-Fetch headers: %q", csp)
 	}
 	if err := chromedp.Do(ctx, chromedp.Navigate(pc.URL+"/page.html?frame")); err != nil {
 		t.Fatal(err)

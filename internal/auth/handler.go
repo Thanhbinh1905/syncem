@@ -193,13 +193,7 @@ func originOf(raw string) string {
 
 // Logout ends the session and clears the cookie. A member node asks the
 // control to end it, which ends it on every node.
-//
-// A viewed HTML file can request this URL. Its requests are cross-site and carry
-// no cookie, but the answer could still clear the viewer's.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		return ErrForbidden
-	}
 	var err error
 	if p, aerr := h.a.Authenticate(r); aerr == nil && p.Cookie {
 		switch {
