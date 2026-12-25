@@ -399,6 +399,13 @@ select.chip:hover { background-color: var(--hover); }
 }
 .polaroid img, .polaroid video { display: block; max-width: 100%; max-height: calc(100vh - 220px); max-height: calc(100dvh - 220px); object-fit: contain; }
 .polaroid figcaption { position: absolute; left: 12px; right: 12px; bottom: 7px; text-align: center; color: var(--text-2); font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Above a theme's full-page overlay, which would cover the page too. */
+.page-viewer { z-index: 100; }
+.page-viewer ~ .toast { z-index: 101; }
+.page-viewer .viewer-bar { flex-wrap: wrap; background: rgb(var(--shade)); }
+.viewer-warning { flex-basis: 100%; margin: 0; padding: 0 6px; font-size: 15px; line-height: 1.2; color: rgba(255, 255, 255, .85); }
+.page-viewer .viewer-body { place-items: stretch; padding: 0; }
+.share-frame { width: 100%; height: 100%; border: 0; background: #fff; color-scheme: light; }
 .viewer-hint { text-align: center; padding: 2px 16px calc(14px + var(--safe-b)); color: rgba(255, 255, 255, .85); font-size: 17px; }
 
 /* Text editor */

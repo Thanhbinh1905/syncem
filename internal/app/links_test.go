@@ -221,6 +221,50 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	}
 }
 
+func TestFolderHTMLIsShownIsolated(t *testing.T) {
+	pc := apptest.Start(t, apptest.Options{Name: "PC"})
+	signsOut := `<script>setTimeout(() => {
+  new Image().src = "/logout";
+  fetch("/logout", { credentials: "include", mode: "no-cors" }).catch(() => {});
+  setTimeout(() => location.href = "/logout", 200);
+}, 1000)</script>`
+	if err := os.WriteFile(filepath.Join(pc.Root, "page.html"), []byte(hostilePage+signsOut), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := testbrowser.New(t)
+	if err := chromedp.Do(ctx, chromedp.Navigate(pc.URL+"/login"),
+		chromedp.SetValue(chromedp.CSS(`input[name=user]`), apptest.Admin),
+		chromedp.SetValue(chromedp.CSS(`input[name=password]`), apptest.Password),
+		chromedp.Click(chromedp.CSS(`form button[type=submit]`)),
+		chromedp.Click(chromedp.CSS(`.files .row-main`)),
+		chromedp.WaitVisible(chromedp.CSS(`.viewer a[download]`))); err != nil {
+		t.Fatalf("a click on the file shows no page with a download button: %v", err)
+	}
+	got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+		`new Promise((done) => addEventListener("message", (e) => done(e.origin + " " + e.data), { once: true }))`, chromedp.EvalAwaitPromise))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "null got:" {
+		t.Errorf("the page reported %q, want an opaque origin that reached nothing", got)
+	}
+	after, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+		`new Promise((done) => setTimeout(async () => done(location.pathname + " " + (await fetch("/api/nodes")).status), 2500))`, chromedp.EvalAwaitPromise))
+	if err != nil || after != "/ 200" {
+		t.Errorf("after the page tried to sign the viewer out: %q %v, want the folder and a live session", after, err)
+	}
+	// Not every browser is known to ignore a cookie that a cross-site answer clears.
+	if res, _ := send(t, nil, req{method: "GET", url: pc.URL + "/logout", hdr: map[string]string{"Sec-Fetch-Site": "cross-site"}}); res.StatusCode != 403 || len(res.Cookies()) != 0 {
+		t.Errorf("cross-site logout: %d %v", res.StatusCode, res.Cookies())
+	}
+	if err := chromedp.Do(ctx, chromedp.Navigate(pc.URL+"/page.html?frame")); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := chromedp.Run(ctx, chromedp.Evaluate[string](`location.pathname + location.search`)); err != nil || at != "/page.html" {
+		t.Errorf("the page opened outside the viewer ended up at %q %v", at, err)
+	}
+}
+
 func TestDriveFolderNamedSIsNotShadowed(t *testing.T) {
 	pc := apptest.Start(t, apptest.Options{Name: "PC"})
 	if err := os.MkdirAll(filepath.Join(pc.Root, "s"), 0o755); err != nil {

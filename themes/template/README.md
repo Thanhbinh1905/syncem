@@ -203,6 +203,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.actionbar`, `#new-folder`, `#upload`, `#save` | bottom buttons |
 | `.dropzone`, `.dropzone-inner` | drag and drop overlay |
 | `.viewer`, `.viewer-bar`, `.polaroid`, `.viewer-hint` | photo and video viewer |
+| `.page-viewer`, `.viewer-warning`, `.share-frame` | the viewer while it shows an HTML file: the line that warns about passwords, and the frame that shows the file |
 | `.editor textarea` | text editor |
 
 `.thumb` sets two custom properties of its own, `--c` (the icon's color, used as `color`) and `--bg` (its background; this `--bg` applies inside `.thumb` only). Override them on `.thumb` for generic files and on `.thumb.dir` and the other types. Photos and videos with a preview show an `<img>` that covers the thumb. `.row-main:focus-visible` is the row with keyboard focus.

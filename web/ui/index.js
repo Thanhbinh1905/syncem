@@ -60,6 +60,8 @@ const isPreviewable = (p) => {
   const k = kindOf(p);
   return k === "img" || (k === "vid" && /\.(mp4|mov|m4v|webm)$/i.test(p.name));
 };
+const isHTML = (p) => !isDir(p) && /\.html?$/i.test(p.name);
+const opensInViewer = (p) => isPreviewable(p) || isHTML(p);
 
 /* ---------- formatting ---------- */
 function fmtSize(n) {
@@ -142,7 +144,7 @@ function setupHeader() {
 }
 
 let NODES = [];
-const busyNow = () => active > 0 || !$(".editor").hidden;
+const busyNow = () => active > 0 || !$(".editor").hidden || !!$(".viewer .share-frame");
 
 async function setupNodes() {
   let data;
@@ -288,7 +290,7 @@ function renderList() {
   list.innerHTML = VIEW.map((p, i) => {
     const url = urlOf(p);
     const dir = isDir(p);
-    const attrs = dir ? "" : isPreviewable(p) ? 'data-preview' : "download";
+    const attrs = dir ? "" : opensInViewer(p) ? 'data-preview' : "download";
     return `<li class="row" data-i="${i}">
       <a class="row-main" href="${url}" ${attrs}>
         ${thumbHtml(p, url)}
@@ -422,8 +424,8 @@ function openActions(p) {
   } else {
     items.push(`<a class="sheet-item" href="${url}" download>${svg("download")}<span class="hl">${i18n("ui.download")}</span></a>`);
     if (CAN_SHARE) items.push(`<button class="sheet-item" data-act="share">${svg("share")}<span class="hl">${i18n("ui.share-save-to-photos-or-files")}</span></button>`);
-    if (isPreviewable(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></button>`);
-    else items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></a>`);
+    if (opensInViewer(p)) items.push(`<button class="sheet-item" data-act="view">${svg("eye")}<span class="hl">${i18n("ui.view")}</span></button>`);
+    if (!isPreviewable(p)) items.push(`<a class="sheet-item" href="${url}?view" target="_blank">${svg("eye")}<span class="hl">${i18n(isHTML(p) ? "ui.view-source" : "ui.view")}</span></a>`);
   }
   if (p.link) items.push(`<button class="sheet-item" data-act="link">${svg("link")}<span class="hl">${i18n("links.create.action")}</span></button>`);
   if (canMove) items.push(`<button class="sheet-item" data-act="rename">${svg("rename")}<span class="hl">${i18n("ui.rename-move")}</span></button>`);
@@ -611,27 +613,34 @@ async function newFolder() {
 /* ---------- media viewer ---------- */
 let viewerIndex = -1;
 function openViewer(p) {
-  const media = VIEW.filter(isPreviewable);
+  const media = isHTML(p) ? [p] : VIEW.filter(isPreviewable);
   viewerIndex = media.indexOf(p);
+  // The browser's Back closes a page instead of leaving the folder.
+  if (isHTML(p)) history.pushState({ viewer: true }, "");
   showViewer(media);
 }
 function showViewer(media) {
   const p = media[viewerIndex];
   const url = urlOf(p);
   const v = $(".viewer");
+  const page = isHTML(p);
   const media_ = kindOf(p) === "img"
     ? `<img src="${url}" alt="${esc(p.name)}">`
     : `<video src="${url}" controls playsinline autoplay></video>`;
-  const body = `<figure class="polaroid">${media_}<figcaption>${esc(p.name.split("/").pop())}</figcaption></figure>`;
+  const body = page
+    ? `<iframe class="share-frame" src="${url}?frame" sandbox="allow-scripts" title="${esc(p.name)}"></iframe>`
+    : `<figure class="polaroid">${media_}<figcaption>${esc(p.name.split("/").pop())}</figcaption></figure>`;
   v.innerHTML = `
     <div class="viewer-bar">
       <button class="icon-btn" data-close title="${i18n("ui.close")}">${svg("close")}</button>
-      <div class="title">${esc(p.name)} <span class="of">· ${viewerIndex + 1}/${media.length}</span></div>
+      <div class="title">${esc(p.name)}${page ? "" : ` <span class="of">· ${viewerIndex + 1}/${media.length}</span>`}</div>
       ${CAN_SHARE ? `<button class="icon-btn" data-share title="${i18n("ui.share")}">${svg("share")}</button>` : ""}
       <a class="icon-btn" href="${url}" download title="${i18n("ui.download")}">${svg("download")}</a>
+      ${page ? `<p class="viewer-warning">${i18n("share.view.warning")}</p>` : ""}
     </div>
     <div class="viewer-body">${body}</div>
     ${IS_TOUCH && kindOf(p) === "img" ? `<div class="viewer-hint">${CAN_SHARE ? i18n("ui.tap-share-or-hold-the-image-to-save-it-to-photos") : i18n("ui.hold-the-image-to-save-it-to-photos")}</div>` : ""}`;
+  v.classList.toggle("page-viewer", page);
   v.hidden = false;
   $("[data-close]", v).onclick = closeViewer;
   const share = $("[data-share]", v);
@@ -641,9 +650,13 @@ function showViewer(media) {
 }
 function closeViewer() {
   const v = $(".viewer");
+  if (v.hidden) return;
+  const page = $(".share-frame", v);
   v.hidden = true;
   v.innerHTML = "";
+  if (page && history.state?.viewer) history.back();
 }
+addEventListener("popstate", () => !history.state?.viewer && closeViewer());
 function stepViewer(d) {
   const v = $(".viewer");
   if (v.hidden || !v._media) return;
