@@ -168,7 +168,7 @@ async function setupNodes() {
     chip.hidden = false;
     chip.onclick = openNodes;
   }
-  await restored; // moving to another address would leave the saved uploads behind
+  await restored; // moving to another address would leave saved uploads behind
   measureRoute(self);
   // Addresses change (Tailscale Serve turned on, a new domain): reload them before measuring again.
   const again = async () => {
@@ -276,10 +276,10 @@ function sorted(paths) {
   });
 }
 
-// Small pictures of files sent from this page, by URL. They save downloading the files again.
 const localThumbs = new Map();
 
 async function makeThumb(file, url) {
+  localThumbs.delete(url);
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -288,6 +288,7 @@ async function makeThumb(file, url) {
     const side = Math.min(bitmap.width, bitmap.height);
     canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
     localThumbs.set(url, canvas.toDataURL("image/jpeg", 0.8));
+    arrived = true;
   } catch {
     // The list loads the file itself once the uploads are done.
   } finally {
@@ -295,11 +296,12 @@ async function makeThumb(file, url) {
   }
 }
 
-function thumbHtml(p, url) {
+// thumbHtml leaves the picture to loadThumbs unless now is set.
+function thumbHtml(p, url, now = false) {
   const k = kindOf(p);
   if (k === "img" && p.size <= PREVIEW_IMG_MAX) {
     const local = localThumbs.get(url);
-    return `<span class="thumb img"><img loading="lazy" decoding="async" ${local ? `src="${local}"` : `data-src="${url}"`} alt=""></span>`;
+    return `<span class="thumb img"><img loading="lazy" decoding="async" ${local || now ? `src="${local || url}"` : `data-src="${url}"`} alt=""></span>`;
   }
   return `<span class="thumb ${k}">${svg(k)}</span>`;
 }
@@ -314,14 +316,17 @@ function loadThumbs() {
   });
 }
 
-// showArrived adds a file sent from this page to the list without asking the node.
 let arrived = false;
+let thumbsMade = Promise.resolve();
 function showArrived(u) {
   if (u.dir !== DIR_URL || u.target.includes("/") || Q || DATA.kind !== "Index") return;
   DATA.paths = (DATA.paths || []).filter((p) => p.name !== u.target);
   DATA.paths.push({ path_type: "File", name: u.target, size: u.size, mtime: Date.now() });
   DATA.dir_exists = true;
   arrived = true;
+  const { file } = u;
+  // One at a time: a phone holds each photo unpacked in memory.
+  if (file && kindOf(DATA.paths.at(-1)) === "img") thumbsMade = thumbsMade.then(() => makeThumb(file, targetURL(u, u.target)));
 }
 
 function drawEmpty() {
@@ -349,7 +354,6 @@ function renderList() {
     </li>`;
   }).join("");
 
-  // Keep pictures that are already on screen.
   list.classList.toggle("still", shown.size > 0);
   VIEW.forEach((p, i) => {
     const old = shown.get(p.name);
@@ -485,7 +489,7 @@ function openActions(p) {
   if (DATA.allow_delete) items.push(`<button class="sheet-item danger" data-act="delete">${svg("trash")}<span class="hl">${i18n("ui.delete.action")}</span></button>`);
 
   const sheet = openSheet(`
-    <div class="sheet-head">${thumbHtml(p, url)}<div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${metaOf(p)}</div></div></div>
+    <div class="sheet-head">${thumbHtml(p, url, true)}<div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${metaOf(p)}</div></div></div>
     ${items.join("")}`);
   sheet.addEventListener("click", async (e) => {
     const a = e.target.closest(".sheet-item");
@@ -794,7 +798,6 @@ function enqueue(items) {
   keep(added);
 }
 
-// keep saves new uploads while they are already being sent.
 async function keep(added) {
   try {
     await STORE.add(added.map(({ id, user, node, owner, at, seq, dir, rel, size }) => ({ id, user, node, owner, at, seq, dir, rel, size, state: "wait" })));
@@ -849,7 +852,6 @@ tabs?.addEventListener("message", ({ data }) => {
   else data.busy.forEach((id) => answers.add(id));
 });
 
-// restore picks up uploads an earlier visit left behind, whatever folder they go to.
 let restoring = false;
 async function restore() {
   if (restoring) return;
@@ -1034,11 +1036,10 @@ async function upload(u) {
   try {
     await send(u);
     if (!queue.includes(u)) return;
-    if (u.file && kindOf({ name: u.target, path_type: "File" }) === "img") await makeThumb(u.file, targetURL(u, u.target));
+    showArrived(u);
     u.state = "done";
     u.attempts = 0;
     u.file = null;
-    showArrived(u);
     await record(u, { state: "done" });
   } catch (err) {
     u.loaded = 0;
@@ -1078,7 +1079,6 @@ async function send(u) {
   }
 }
 
-// forgetTaken drops an upload that another tab took over, leaving its record alone.
 function forgetTaken(u) {
   u.stored = false;
   forget([u]);
@@ -1105,7 +1105,6 @@ function put(u) {
   });
 }
 
-// reconnect waits until this node answers, then lets the queue go on.
 let wake = null;
 async function reconnect(u) {
   u.attempts++;
@@ -1286,7 +1285,10 @@ document.addEventListener("keydown", (e) => {
 renderCrumbs();
 setupHeader();
 // Safari can leave IndexedDB hanging: never hold the page back for it.
-const restored = Promise.race([restore(), new Promise((r) => setTimeout(r, 3000))]).then(() => {
+const firstRestore = restore();
+const restoredWithin = (ms) => Promise.race([firstRestore, new Promise((r) => setTimeout(r, ms))]);
+const restored = restoredWithin(3000);
+restoredWithin(300).then(() => {
   queueKnown = true;
   loadThumbs();
 });

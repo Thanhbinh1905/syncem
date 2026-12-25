@@ -192,7 +192,6 @@ select.chip { padding-right: 28px; }
 .up + .up { border-top: 3px dotted var(--line-soft); }
 .bar { height: 18px; padding: 3px; background: var(--line); border: 0; border-radius: 0; }
 .bar > i { background: repeating-linear-gradient(90deg, #00e436 0 10px, transparent 10px 13px); }
-.up.done .bar > i { background: repeating-linear-gradient(90deg, #00e436 0 10px, transparent 10px 13px); }
 .up.fail .bar > i { background: repeating-linear-gradient(90deg, var(--accent) 0 10px, transparent 10px 13px); }
 
 /* File list */

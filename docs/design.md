@@ -89,7 +89,7 @@ A node can be reached through these paths, configured on its Access page:
 - `GET /__syncem/ping` answers with the node and cluster IDs, open to any origin.
 - The UI asks the node it is on for every node's addresses, measures each address of the current node with ping, and moves to a clearly faster one. It measures again when the network changes and every 5 minutes. A badge shows the path in use and its latency.
 - Moving to another address or another node keeps the login: the UI fetches its own token from `/api/handoff` and passes it in the URL fragment to the other origin's `/__syncem/handoff`, which sets the cookie there. Fragments never reach server logs.
-- A request already running stays on its path.
+- A request already running stays on its path. The UI does not move on its own while uploads are unfinished or failed, since their saved copies belong to the current address.
 
 ## Web UI
 
@@ -104,6 +104,16 @@ A node can be reached through these paths, configured on its Access page:
 | Access | admin | this node's name, domain, TLS port, relay pairing and a reachability check |
 
 On a node that is not the control, Account, Users and Machines open on the control. Links and Access always show the node you are on. The Tailscale badge on Access uses the page language, including when only devices on the tailnet can connect.
+
+### Uploads
+
+- The Files page keeps the queue and the files in the browser's IndexedDB (`web/ui/upload-store.js`), which also works on plain HTTP. Any Files page on the same address resumes them after a reload, a closed browser or a new sign-in, starting each unfinished file again from its first byte.
+- Saving runs beside uploading. A file whose page closed before it was saved is listed as failed and has to be picked again. A private tab may refuse to save files: uploads continue and the page asks to stay open.
+- Saved uploads belong to one user on one node. They are deleted when they finish, when the user stops or hides them, when another user signs in on the same browser, or after 7 days.
+- A lost connection pauses the queue until the node answers a ping. The chosen name is saved before sending and the request carries `If-None-Match: *`. Before sending again, the page looks for a file with that name and size on the node, so a lost answer creates no second copy.
+- Open tabs tell each other which uploads they own; a tab that finds its upload taken over drops it.
+- Finished files join the list as they arrive, with a thumbnail made in the browser. Other thumbnails are whole photos and load once the uploads end.
+- On iOS the photo picker converts photos before the page receives any of them, and a page cannot turn that off. A line above the buttons names the picker setting that avoids it.
 
 ### Translations
 
