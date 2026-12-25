@@ -253,16 +253,18 @@ func (p *Pages) Auth(w http.ResponseWriter, r *http.Request, status int, v AuthV
 // ShareView is what a public link page shows to a visitor without an account.
 type ShareView struct {
 	Lang     string
-	Mode     string // file, folder, password, gone
+	Mode     string // file, view, folder, password, gone
 	Name     string // the shared item, or the folder being listed
 	Kind     string // icon slot: dir, img, vid, aud, zip, doc, file
 	Size     string
 	Download string
+	View     string // the shared page itself, for the frame of mode view
 	Zip      string
 	Crumbs   []ShareCrumb
 	Entries  []ShareEntry
 	Note     string
 	Error    string
+	Framed   bool // shown in the frame of mode view, so this origin may frame it
 }
 
 // ShareCrumb is one step of the path inside a shared folder; the last has no Href.
@@ -287,7 +289,12 @@ func (p *Pages) Share(w http.ResponseWriter, r *http.Request, status int, v Shar
 	out := bytes.ReplaceAll(buf.Bytes(), []byte("__LANG_CATALOG__"), catalogData)
 	out = localizeHTML(withTheme(out, p.Theme(w, r)), v.Lang)
 	PublicHeaders(w)
-	writeHTML(w, status)
+	csp := PageCSP
+	if v.Framed {
+		csp = strings.Replace(PageCSP, "frame-ancestors 'none'", "frame-ancestors 'self'", 1)
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	}
+	writePage(w, status, csp)
 	_, err := w.Write(out)
 	return err
 }
@@ -342,8 +349,10 @@ func localizeHTML(page []byte, lang string) []byte {
 const PageCSP = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 	"connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-func writeHTML(w http.ResponseWriter, status int) {
-	w.Header().Set("Content-Security-Policy", PageCSP)
+func writeHTML(w http.ResponseWriter, status int) { writePage(w, status, PageCSP) }
+
+func writePage(w http.ResponseWriter, status int, csp string) {
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)

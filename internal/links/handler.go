@@ -153,7 +153,8 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 	download := r.Method != http.MethodPost && (r.URL.Query().Has("download") || l.Dir && sub != "." && !strings.HasSuffix(r.URL.Path, "/"))
 
 	st := h.state(l)
-	mayResume := st == UsedUp && download && r.Header.Get("Range") != ""
+	_, err := r.Cookie(resumeCookie)
+	mayResume := st == UsedUp && download && (r.Header.Get("Range") != "" || err == nil)
 	if st != Active && !mayResume {
 		h.gone(w, r)
 		return
@@ -191,9 +192,15 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 		h.folder(w, r, l, base, sub, real)
 	case download:
 		h.file(w, r, l, real, full)
+	case isHTML(full) && r.URL.Query().Has("view"):
+		h.view(w, r, l, real, full)
 	default:
-		h.render(w, r, http.StatusOK, web.ShareView{Mode: "file", Name: path.Base(l.Path), Kind: kindOf(l.Path, false),
-			Size: fmtSize(e.Size), Download: base + "?download", Note: h.note(r, l)})
+		mode := "file"
+		if isHTML(full) {
+			mode = "view"
+		}
+		h.render(w, r, http.StatusOK, web.ShareView{Mode: mode, Name: path.Base(l.Path), Kind: kindOf(l.Path, false),
+			Size: fmtSize(e.Size), Download: base + "?download", View: base + "?view", Note: h.note(r, l)})
 	}
 }
 
@@ -217,7 +224,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, v w
 }
 
 func (h *Handler) gone(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, http.StatusGone, web.ShareView{Mode: "gone"})
+	h.render(w, r, http.StatusGone, web.ShareView{Mode: "gone", Framed: r.URL.Query().Has("view")})
 }
 
 const passCookie = "syncem_link"
@@ -314,6 +321,47 @@ const resumeCookie = "syncem_dl"
 // file sends one file as an attachment. A GET counts once against the limit and
 // gives the browser a cookie to resume that download for free, past the limit.
 func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, full string) {
+	ctype := mime.TypeByExtension(path.Ext(real))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	h.send(w, r, l, real, full, false, map[string]string{
+		"Content-Type":            ctype,
+		"Content-Security-Policy": "sandbox",
+		"Content-Disposition":     mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(full)}),
+	})
+}
+
+func isHTML(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	return ext == ".html" || ext == ".htm"
+}
+
+// view sends a shared HTML file to the frame in the link's page. The sandbox
+// gives the file an opaque origin, so its scripts reach neither this origin's
+// cookies and storage nor the page around the frame. A sandbox cannot stop a
+// top-level page from navigating itself, so any other way of opening the URL
+// goes to the link's page. Browsers too old to send Sec-Fetch-Dest get the file
+// without scripts.
+func (h *Handler) view(w http.ResponseWriter, r *http.Request, l Link, real, full string) {
+	sandbox := "sandbox"
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "iframe":
+		sandbox = "sandbox allow-scripts"
+	case "":
+	default:
+		http.Redirect(w, r, r.URL.EscapedPath(), http.StatusSeeOther)
+		return
+	}
+	h.send(w, r, l, real, full, true, map[string]string{
+		"Content-Type":            "text/html; charset=utf-8",
+		"Content-Security-Policy": sandbox + "; frame-ancestors 'self'",
+		"X-Frame-Options":         "SAMEORIGIN",
+	})
+}
+
+// send serves a file with the given headers, counting a GET as download does.
+func (h *Handler) send(w http.ResponseWriter, r *http.Request, l Link, real, full string, view bool, headers map[string]string) {
 	f, info, err := h.svc.Open(r.Context(), real)
 	if err != nil {
 		h.gone(w, r)
@@ -323,9 +371,9 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 	if r.Method == http.MethodGet {
 		version := fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
 		start, n := byteRange(r.Header.Get("Range"), info.Size())
-		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n, base: w.Header().Clone()}
+		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n, view: view, base: w.Header().Clone()}
 		for _, c := range r.Cookies() {
-			if c.Name == resumeCookie && h.store.Resume(c.Value, l.ID, version, start, n) {
+			if !view && c.Name == resumeCookie && h.store.Resume(c.Value, l.ID, version, start, n) {
 				d.token = c.Value
 				r.Header.Del("If-Range")
 				break
@@ -334,14 +382,10 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 		defer d.settle()
 		w = d
 	}
-	ctype := mime.TypeByExtension(path.Ext(real))
-	if ctype == "" {
-		ctype = "application/octet-stream"
+	for k, v := range headers {
+		w.Header().Set(k, v)
 	}
-	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Content-Security-Policy", "sandbox")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(full)}))
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
@@ -401,14 +445,16 @@ var errUsedUp = errors.New("public link used up")
 
 // download serves one GET of a file. Without a resume token, it counts the
 // download when the response turns out to send content (200 or 206), not for a
-// 304, 412 or 416, and issues a token for the rest of it.
+// 304, 412 or 416, and issues a token for the rest of it. A view counts the same
+// way, and its token is for one download.
 type download struct {
 	http.ResponseWriter
 	h             *Handler
 	r             *http.Request
 	l             Link
 	path, version string
-	size, n       int64       // n is the length asked for
+	size, n       int64 // n is the length asked for
+	view          bool
 	base          http.Header // the headers before the file's own, for the page sent instead of it
 	token         string
 	headed, gone  bool
@@ -426,10 +472,16 @@ func (d *download) WriteHeader(code int) {
 			d.h.gone(d.ResponseWriter, d.r)
 			return
 		}
-		d.token = d.h.store.Issue(d.l.ID, d.version, d.size, d.n)
+		what := "public link download"
+		if d.view {
+			what = "public link view"
+			d.token = d.h.store.IssueView(d.l.ID, d.version, d.size)
+		} else {
+			d.token = d.h.store.Issue(d.l.ID, d.version, d.size, d.n)
+		}
 		http.SetCookie(d.ResponseWriter, &http.Cookie{Name: resumeCookie, Value: d.token, Path: d.r.URL.EscapedPath(),
 			MaxAge: int(resumeTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(d.r)})
-		d.h.log.Info("public link download", "link", d.l.ID, "path", d.path, "ip", auth.ClientIP(d.r))
+		d.h.log.Info(what, "link", d.l.ID, "path", d.path, "ip", auth.ClientIP(d.r))
 	}
 	d.ResponseWriter.WriteHeader(code)
 }
@@ -448,7 +500,7 @@ func (d *download) Write(b []byte) (int, error) {
 
 // settle gives back what the token reserved but did not send.
 func (d *download) settle() {
-	if d.token != "" {
+	if d.token != "" && !d.view {
 		d.h.store.Sent(d.token, d.n, d.wrote)
 	}
 }

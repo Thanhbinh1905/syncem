@@ -301,6 +301,7 @@ func (s *Store) Count(id string) error {
 type resume struct {
 	link, file string // file names the path and version of the file
 	size, sent int64  // sent counts bytes served or reserved under the token
+	whole      bool   // may start at byte 0: the visitor viewed the file and has not downloaded it
 	until      time.Time
 }
 
@@ -308,6 +309,16 @@ func allowance(size int64) int64 { return min(size/4, 64<<20) }
 
 // Issue makes a resume token for a download just counted, which sends n bytes.
 func (s *Store) Issue(id, file string, size, n int64) string {
+	return s.issue(&resume{link: id, file: file, size: size, sent: n})
+}
+
+// IssueView makes a token for a view just counted. It pays for one download of
+// the same file, so reading a page and then saving it counts once.
+func (s *Store) IssueView(id, file string, size int64) string {
+	return s.issue(&resume{link: id, file: file, size: size, whole: true})
+}
+
+func (s *Store) issue(next *resume) string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	token := base64.RawURLEncoding.EncodeToString(b)
@@ -317,7 +328,7 @@ func (s *Store) Issue(id, file string, size, n int64) string {
 	var oldest string
 	kept := 0
 	for k, r := range s.resumes {
-		if r.link == id {
+		if r.link == next.link {
 			kept++
 			if oldest == "" || r.until.Before(s.resumes[oldest].until) {
 				oldest = k
@@ -327,20 +338,21 @@ func (s *Store) Issue(id, file string, size, n int64) string {
 	if kept >= maxResumes {
 		delete(s.resumes, oldest)
 	}
-	s.resumes[token] = &resume{link: id, file: file, size: size, sent: n, until: s.now().Add(resumeTTL)}
+	next.until = s.now().Add(resumeTTL)
+	s.resumes[token] = next
 	return token
 }
 
 // Resume reserves n bytes from offset start of the download token names. It
-// refuses a request that starts from the beginning, would go over the token's
-// bytes, or is for another file or a link that expired or died; the limit does
-// not matter.
+// refuses a request that starts from the beginning unless the token is from a
+// view, would go over the token's bytes, or is for another file or a link that
+// expired or died; the limit does not matter.
 func (s *Store) Resume(token, id, file string, start, n int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked()
 	r, ok := s.resumes[token]
-	if !ok || r.link != id || r.file != file || start <= 0 || r.sent+n > r.size+allowance(r.size) {
+	if !ok || r.link != id || r.file != file || start <= 0 && !r.whole || r.sent+n > r.size+allowance(r.size) {
 		return false
 	}
 	i := s.indexLocked(id)
