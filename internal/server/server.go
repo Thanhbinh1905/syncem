@@ -47,6 +47,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("GET /healthz", d.Health)
 	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })
 	mux.Handle("/login", h(login.Login))
+	mux.Handle("GET /logout", h(login.LogoutPage))
 	mux.Handle("/setup", h(login.Setup))
 	mux.Handle("/invite/{token}", h(login.Invite))
 	mux.Handle("POST /api/session", h(login.Session))

@@ -192,7 +192,7 @@ func withTheme(page []byte, t *theme.Theme) []byte {
 // AuthView is what the login, setup, invite and notice pages show.
 type AuthView struct {
 	Lang          string
-	Mode          string // login, remote, setup, invite, notice
+	Mode          string // login, remote, logout, setup, invite, notice
 	Error         string
 	ErrorParams   []any
 	User          string
@@ -222,6 +222,8 @@ func (v AuthView) PageTitle() string {
 		return T(v.Lang, "page.setup")
 	case "invite":
 		return T(v.Lang, "page.invite")
+	case "logout":
+		return T(v.Lang, "ui.sign-out")
 	case "notice":
 		return v.Title
 	default:

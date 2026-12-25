@@ -267,6 +267,10 @@ func TestFolderHTMLIsShownIsolated(t *testing.T) {
 	if res, _ := send(t, c, req{method: "POST", url: pc.URL + "/login", body: "user=u&password=" + apptest.Password, hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "empty"}}); len(res.Cookies()) != 0 {
 		t.Errorf("a cross-site login sets %v", res.Cookies())
 	}
+	// A link can open /logout, so the page only offers to sign out.
+	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/logout"}); res.StatusCode != 200 {
+		t.Errorf("the logout page: %d", res.StatusCode)
+	}
 	if res, _ := send(t, c, req{method: "DELETE", url: pc.URL + "/api/session"}); res.StatusCode != 403 {
 		t.Errorf("a logout without X-Syncem: %d", res.StatusCode)
 	}

@@ -218,6 +218,16 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// LogoutPage asks before signing out. Pages from before DELETE /api/session go
+// here when the user signs out.
+func (h *Handler) LogoutPage(w http.ResponseWriter, r *http.Request) error {
+	if p, err := h.a.Authenticate(r); err != nil || !p.Cookie {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return nil
+	}
+	return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "logout"})
+}
+
 // Setup creates the first admin, or joins this fresh node to another cluster.
 func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
 	if !h.needsSetup() {

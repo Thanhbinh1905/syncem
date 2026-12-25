@@ -673,7 +673,7 @@ function stepViewer(d) {
 /* ---------- HTML page viewer ---------- */
 let pageOpen = null;
 function openPage(p) {
-  history.pushState({ page: p.name }, "");
+  history.pushState({ page: p.name, opened: Date.now() }, "");
   showPage(p);
 }
 
@@ -744,6 +744,9 @@ function setBehindInert(on) {
 
 function closePage() {
   hidePage();
+  // Without scripts, a link within the page adds an entry that names it too, so
+  // going back once can end on another one. Closed pages must not open again.
+  sessionStorage.setItem("syncem.pageClosed", Date.now());
   if (history.state?.page) history.back();
 }
 
@@ -762,8 +765,8 @@ function hidePage() {
 // Back, Forward and a reload show what their history entry names.
 function restorePage() {
   if (pageOpen) hidePage();
-  const name = history.state?.page;
-  if (!name) return;
+  const { page: name, opened } = history.state ?? {};
+  if (!name || opened <= Number(sessionStorage.getItem("syncem.pageClosed"))) return;
   const p = VIEW.find((p) => p.name === name);
   if (p) showPage(p);
   else history.replaceState(null, "");

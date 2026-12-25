@@ -117,7 +117,8 @@ window.SyncemPaths = (() => {
 
   // signOut ends the session, on every node if the control can be told.
   async function signOut() {
-    const r = await fetch("/api/session", { method: "DELETE", headers: { "X-Syncem": "1" } });
+    // keepalive: a poll that finds the session gone may leave the page first.
+    const r = await fetch("/api/session", { method: "DELETE", headers: { "X-Syncem": "1" }, keepalive: true });
     if (!r.ok && r.status !== 502) throw new Error(`${r.status} ${r.statusText}`);
     location.href = r.ok ? "/login" : "/login?logout-partial";
   }
