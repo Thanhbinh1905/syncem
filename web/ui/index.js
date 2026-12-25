@@ -276,17 +276,62 @@ function sorted(paths) {
   });
 }
 
+// Small pictures of files sent from this page, by URL. They save downloading the files again.
+const localThumbs = new Map();
+
+async function makeThumb(file, url) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const side = Math.min(bitmap.width, bitmap.height);
+    canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
+    localThumbs.set(url, canvas.toDataURL("image/jpeg", 0.8));
+  } catch {
+    // The list loads the file itself once the uploads are done.
+  } finally {
+    bitmap?.close();
+  }
+}
+
 function thumbHtml(p, url) {
   const k = kindOf(p);
   if (k === "img" && p.size <= PREVIEW_IMG_MAX) {
-    return `<span class="thumb img"><img loading="lazy" decoding="async" src="${url}" alt=""></span>`;
+    const local = localThumbs.get(url);
+    return `<span class="thumb img"><img loading="lazy" decoding="async" ${local ? `src="${local}"` : `data-src="${url}"`} alt=""></span>`;
   }
   return `<span class="thumb ${k}">${svg(k)}</span>`;
+}
+
+// Thumbnails are whole photos. They would take the connections that uploads need, so they wait.
+let queueKnown = false;
+function loadThumbs() {
+  if (!queueKnown || unfinished().length) return;
+  document.querySelectorAll(".files img[data-src]").forEach((img) => {
+    img.src = img.dataset.src;
+    img.removeAttribute("data-src");
+  });
+}
+
+// showArrived adds a file sent from this page to the list without asking the node.
+let arrived = false;
+function showArrived(u) {
+  if (u.dir !== DIR_URL || u.target.includes("/") || Q || DATA.kind !== "Index") return;
+  DATA.paths = (DATA.paths || []).filter((p) => p.name !== u.target);
+  DATA.paths.push({ path_type: "File", name: u.target, size: u.size, mtime: Date.now() });
+  DATA.dir_exists = true;
+  arrived = true;
+}
+
+function drawEmpty() {
+  $(".empty").hidden = VIEW.length > 0 || unfinished().some((u) => u.dir === DIR_URL);
 }
 
 let VIEW = [];
 function renderList() {
   const list = $(".files");
+  const shown = new Map([...list.querySelectorAll(".row")].map((row) => [VIEW[row.dataset.i].name, $(".thumb", row)]));
   VIEW = sorted(DATA.paths || []);
   list.innerHTML = VIEW.map((p, i) => {
     const url = urlOf(p);
@@ -304,14 +349,21 @@ function renderList() {
     </li>`;
   }).join("");
 
+  // Keep pictures that are already on screen.
+  list.classList.toggle("still", shown.size > 0);
+  VIEW.forEach((p, i) => {
+    const old = shown.get(p.name);
+    if ($("img[src]", old || document.createElement("i"))) $(".thumb", list.children[i]).replaceWith(old);
+  });
+  loadThumbs();
+
   const files = VIEW.filter((p) => !isDir(p));
   const total = files.reduce((s, p) => s + p.size, 0);
   const summary = $(".summary");
   if (Q) summary.innerHTML = `<b>${VIEW.length}</b> ${i18n("ui.results-for")}<span class="query">“${esc(Q)}”</span>`;
   else summary.innerHTML = VIEW.length ? `${i18nCount("ui.itemCount", VIEW.length, { count: `<b>${VIEW.length}</b>` })}${files.length ? ` · <b>${fmtSize(total)}</b>` : ""}` : "";
 
-  const empty = $(".empty");
-  empty.hidden = VIEW.length > 0;
+  drawEmpty();
   if (!VIEW.length) {
     if (Q) {
       $(".empty-title").textContent = i18n("ui.not-found");
@@ -751,7 +803,9 @@ async function keep(added) {
     if (stopped.length) await STORE.remove(stopped.map((u) => u.id));
     // An upload may have moved on before its record existed.
     await Promise.all(added.map((u) => record(u, { state: u.state === "run" ? "wait" : u.state, target: u.target, error: u.error })));
-  } catch {
+  } catch (err) {
+    added.forEach((u) => (u.unsaveable = true));
+    console.warn("uploads not saved for resume:", err);
     return;
   }
   for (const u of added) {
@@ -759,8 +813,9 @@ async function keep(added) {
     try {
       await STORE.saveFile(u.id, u.file);
       u.saved = true;
-    } catch {
-      // The page says which files are not saved.
+    } catch (err) {
+      u.unsaveable = true;
+      console.warn("upload not saved for resume:", err);
     }
   }
   if (!unfinished().length) finishUploads();
@@ -893,16 +948,17 @@ function drawUploads() {
   const pending = unfinished();
   const total = queue.reduce((sum, u) => sum + u.size, 0);
   const sent = queue.reduce((sum, u) => sum + (u.state === "done" ? u.size : u.loaded), 0);
+  drawEmpty();
   $(".up-title", panel).textContent = titleText();
   $(".up-total", panel).hidden = !pending.length;
   $(".up-total .bar > i", panel).style.width = (total ? (sent / total) * 100 : 0) + "%";
   $("[data-retry]", panel).hidden = !queue.some((u) => u.state === "fail" && !u.lost);
   $("[data-stop]", panel).hidden = !pending.length;
   $("[data-hide]", panel).hidden = pending.length > 0;
-  const unsaved = pending.filter((u) => !u.saved && Date.now() - u.at > 1000).length;
+  const unsaved = pending.filter((u) => !u.saved && Date.now() - u.at > 1000);
   const note = $(".up-note", panel);
-  note.hidden = !unsaved;
-  if (unsaved) note.textContent = i18nCount("upload.unsaved", unsaved);
+  note.hidden = !unsaved.length;
+  if (unsaved.length) note.textContent = i18n(unsaved.some((u) => u.unsaveable) ? "upload.unsaveable" : "upload.saving");
   queue.forEach(drawRow);
 }
 
@@ -937,6 +993,10 @@ function tick() {
   if (quietTicks > STALL_TICKS) {
     quietTicks = 0;
     queue.forEach((u) => u.state === "run" && u.abort.abort());
+  }
+  if (arrived) {
+    arrived = false;
+    renderList();
   }
   drawUploads();
 }
@@ -973,9 +1033,12 @@ async function upload(u) {
   u.loaded = 0;
   try {
     await send(u);
+    if (!queue.includes(u)) return;
+    if (u.file && kindOf({ name: u.target, path_type: "File" }) === "img") await makeThumb(u.file, targetURL(u, u.target));
     u.state = "done";
     u.attempts = 0;
     u.file = null;
+    showArrived(u);
     await record(u, { state: "done" });
   } catch (err) {
     u.loaded = 0;
@@ -1223,7 +1286,10 @@ document.addEventListener("keydown", (e) => {
 renderCrumbs();
 setupHeader();
 // Safari can leave IndexedDB hanging: never hold the page back for it.
-const restored = Promise.race([restore(), new Promise((r) => setTimeout(r, 3000))]);
+const restored = Promise.race([restore(), new Promise((r) => setTimeout(r, 3000))]).then(() => {
+  queueKnown = true;
+  loadThumbs();
+});
 setupNodes();
 if (DATA.kind === "Index") {
   setupList();
