@@ -39,6 +39,7 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	}
 	assets := d.Pages.Assets()
 	login := d.Login
+	form := func(fn func(http.ResponseWriter, *http.Request) error) http.Handler { return h(sameOriginForm(fn)) }
 
 	mux := http.NewServeMux()
 	mux.Handle(web.AssetsPrefix, assets)
@@ -46,10 +47,10 @@ func New(log *slog.Logger, d Deps, allowHTTP bool) http.Handler {
 	mux.Handle("GET /apple-touch-icon.png", assets)
 	mux.Handle("GET /healthz", d.Health)
 	mux.HandleFunc("GET /__syncem/handoff", func(w http.ResponseWriter, r *http.Request) { _ = d.Pages.Handoff(w, r) })
-	mux.Handle("/login", h(login.Login))
+	mux.Handle("/login", form(login.Login))
 	mux.Handle("GET /logout", h(login.LogoutPage))
-	mux.Handle("/setup", h(login.Setup))
-	mux.Handle("/invite/{token}", h(login.Invite))
+	mux.Handle("/setup", form(login.Setup))
+	mux.Handle("/invite/{token}", form(login.Invite))
 	mux.Handle("POST /api/session", h(login.Session))
 	mux.Handle("DELETE /api/session", h(login.Logout))
 	mux.Handle("POST /api/token", h(login.Token))
@@ -79,6 +80,21 @@ func csrf(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameOriginForm refuses a form sent from another origin. The pages that start
+// a session use it.
+func sameOriginForm(next func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	protection := http.NewCrossOriginProtection()
+	return func(w http.ResponseWriter, r *http.Request) error {
+		seen := *r
+		// Behind a proxy, Host may not be the host the browser asked for.
+		_, seen.Host, _ = strings.Cut(auth.Origin(r), "://")
+		if protection.Check(&seen) != nil {
+			return auth.ErrForbidden
+		}
+		return next(w, r)
+	}
 }
 
 // sameSite keeps cookies out of cross-site requests in both directions, except
