@@ -107,13 +107,17 @@ On a node that is not the control, Account, Users and Machines open on the contr
 
 ### Uploads
 
-- The Files page keeps the queue and the files in the browser's IndexedDB (`web/ui/upload-store.js`), which also works on plain HTTP. Any Files page on the same address resumes them after a reload, a closed browser or a new sign-in, starting each unfinished file again from its first byte.
-- Uploads never wait for IndexedDB. Changes to the queue and writes of files use separate stores and transactions, because file writes are slow.
-- After a restart, a file that was not saved is first looked up on the node: it may have arrived before the page noted it. If not, it is listed to be picked again, and picking it again replaces the old entry. A private tab may refuse to save files: uploads continue and the page asks to stay open.
-- Saved uploads belong to one user on one node. They are deleted when they finish, when the user stops or hides them, when another user opens Files on the same browser, or after 7 days. A dropped upload is noted in localStorage until IndexedDB has deleted it, so closing the page right after Stop does not bring it back.
-- A lost connection pauses the queue until the node answers a ping. Uploads carry `If-None-Match: *`. Before sending again, the page looks for a file with that name and size on the node, so a lost answer creates no second copy.
+One rule covers the upload queue: nothing the user picked is dropped without a message, and nothing is stored twice.
+
+- The Files page keeps a record of each upload in localStorage and its file in IndexedDB (`web/ui/upload-store.js`). Both also work on plain HTTP. A record is written when the file is picked, and again with the chosen name before the file is sent. IndexedDB is slower and may take seconds to open, so uploads never wait for it.
+- Any Files page on the same address resumes the queue after a reload, a closed browser or a new sign-in. Each unfinished file starts again from its first byte.
+- An upload that was tried before is looked up on the node before it is sent. This covers resumed, retried and picked-again files, and a lost connection. A match has the noted name and the same size. Without a noted name it has the same size and is newer than the pick.
+- A record without a file is listed to be picked again, unless the file turns out to be on the node. Picking a listed file again replaces its entry.
+- Files are deleted when they are sent, when the user stops or hides them, when another user opens Files on the same browser, or after 7 days. In the last two cases the record stays, so its owner is told on the next visit.
+- A browser may refuse to save files, as private tabs do: uploads continue and the page asks to stay open. A browser that crashes in the first seconds may lose the records.
+- A lost connection pauses the queue until the node answers a ping. Uploads carry `If-None-Match: *`, so they never replace a file.
 - Uploads name the page's user in `X-Syncem-User`. The login cookie is shared by all tabs, so after someone else signs in the node answers 412 to the older tab instead of storing its files as theirs. The tab then lists what it did not send.
-- Open tabs tell each other which uploads they own; a tab that finds its upload taken over drops it.
+- Open tabs tell each other which uploads they own. A tab that finds its upload taken over leaves it to the other tab, and marks it as sent when that tab finishes it.
 - Finished files join the list as they arrive, with a thumbnail made in the browser. Other thumbnails are whole photos and load once the uploads end. The list keeps its rows, so the one in view and the focus stay in place.
 - Files that failed for the same reason share one line. The browser maps the status to a text in the page's language.
 - On iOS the photo picker converts photos before the page receives any of them, and a page cannot turn that off. While nothing is uploading, a line above the buttons names the picker setting that avoids it.

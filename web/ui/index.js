@@ -814,14 +814,17 @@ async function head(u, rel) {
 
 // Names claimed by uploads in this page, so parallel uploads of the same name don't collide.
 const claimed = new Set();
-async function freeName(u) {
-  const segs = u.rel.split("/");
+function* namesFor(rel) {
+  const segs = rel.split("/");
   const last = segs.pop();
   const dot = last.lastIndexOf(".");
   const stem = dot > 0 ? last.slice(0, dot) : last;
   const ext = dot > 0 ? last.slice(dot) : "";
-  for (let n = 0; n < 100; n++) {
-    const candidate = [...segs, n ? `${stem} (${n})${ext}` : last].join("/");
+  for (let n = 0; n < 100; n++) yield [...segs, n ? `${stem} (${n})${ext}` : last].join("/");
+}
+
+async function freeName(u) {
+  for (const candidate of namesFor(u.rel)) {
     const url = targetURL(u, candidate);
     if (claimed.has(url)) continue;
     claimed.add(url);
@@ -837,73 +840,85 @@ async function freeName(u) {
   throw new Failed("name");
 }
 
+const sameSize = (u, res) => res.ok && +res.headers.get("Content-Length") === u.size;
+
+// onNode tells whether the node already has the file, and under which name.
+async function onNode(u) {
+  if (u.target && sameSize(u, await head(u, u.target))) return true;
+  for (const candidate of namesFor(u.rel)) {
+    const url = targetURL(u, candidate);
+    if (candidate === u.target || claimed.has(url)) continue;
+    const res = await head(u, candidate);
+    if (res.status === 404) return false;
+    // Without a noted name, only a file that is newer than the pick can be this one.
+    const age = Date.parse(res.headers.get("Date")) - Date.parse(res.headers.get("Last-Modified"));
+    if (!sameSize(u, res) || age > Date.now() - u.since + 1000 || claimed.has(url)) continue;
+    if (u.target) claimed.delete(targetURL(u, u.target));
+    claimed.add(url);
+    u.target = candidate;
+    return true;
+  }
+  return false;
+}
+
 function enqueue(items) {
   if (!items.length) return;
   const failed = queue.filter((u) => u.state === "fail");
   const done = queue.filter((u) => u.state === "done");
-  if (failed.length) {
-    // Picking a failed file again replaces it. A phone makes the user pick the whole batch
-    // again, so files of that batch that did arrive are not sent twice.
-    const take = (list, same) => list.splice(list.findIndex(same) >>> 0, 1)[0];
-    const replaced = [];
-    items = items.filter(({ file, rel }) => {
-      const same = (u) => u.dir === DIR_URL && u.rel === rel;
-      const old = take(failed, same);
-      if (old) replaced.push(old);
-      return old || !take(done, (u) => same(u) && u.size === file.size);
-    });
-    forget(replaced);
-  } else if (!unfinished().length) forget(done);
+  if (!failed.length && !unfinished().length) forget(done);
+  // While something failed, a file that is picked again replaces its old entry. Phones make
+  // the user pick the whole batch again, so files that did arrive are looked up, not sent twice.
+  const take = (list, same) => list.splice(list.findIndex(same) >>> 0, 1)[0];
+  const replaced = [];
   const at = Date.now();
-  const added = items.map(({ file, rel }, seq) => ({
-    id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq,
-    dir: DIR_URL, rel, size: file.size, state: "wait", file, loaded: 0, attempts: 0,
-  }));
-  queue.push(...added);
+  const again = failed.length > 0;
+  const added = items.map(({ file, rel }, seq) => {
+    const same = (u) => u.dir === DIR_URL && u.rel === rel;
+    const old = again && (take(failed, same) || take(done, (u) => same(u) && u.size === file.size));
+    if (old) replaced.push(old);
+    return {
+      id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq, since: old?.since || at,
+      dir: DIR_URL, rel, target: old?.target, size: file.size, state: "wait", file, check: !!old, loaded: 0, attempts: 0,
+    };
+  });
+  forget(replaced);
+  for (const u of added) {
+    if (u.target) claimed.add(targetURL(u, u.target));
+    queue.push(u);
+    note(u);
+  }
   startUploads();
-  keep(added);
+  keepFiles(added);
 }
 
-async function keep(added) {
+// note writes the record of an upload. What it says is enough to look the file up on the node later.
+function note(u) {
+  const { id, user, node, owner, at, seq, since, dir, rel, target, size, cause } = u;
+  const state = u.state === "run" ? "wait" : u.state;
   try {
-    await STORE.add(added.map(({ id, user, node, owner, at, seq, dir, rel, size }) => ({ id, user, node, owner, at, seq, dir, rel, size, state: "wait" })));
+    STORE.put({ id, user, node, owner, at, seq, since, dir, rel, target, size, state, cause });
   } catch (err) {
-    added.forEach((u) => (u.unsaveable = true));
-    console.warn("uploads not saved for resume:", err);
-    return;
+    u.unsaveable = true;
+    console.warn("upload not saved for resume:", err);
   }
-  for (const u of added) {
-    u.stored = true;
-    // An upload may have moved on before its record existed.
-    record(u, { state: u.state === "run" ? "wait" : u.state, target: u.target, cause: u.cause });
-  }
+}
+
+const isTaken = (u) => (STORE.get(u.id)?.owner ?? TAB) !== TAB;
+
+async function keepFiles(added) {
   // Uploads start at the front, so saving from the back copies fewer files.
   for (const u of [...added].reverse()) {
     if (u.state === "done" || !queue.includes(u)) continue;
     try {
       await STORE.saveFile(u.id, u.file);
       u.saved = true;
-      if (u.state === "done" || !queue.includes(u)) await STORE.dropFile(u.id);
+      if (u.state === "done" || !queue.includes(u)) await STORE.dropFiles([u.id]);
     } catch (err) {
       u.unsaveable = true;
       console.warn("upload not saved for resume:", err);
     }
   }
-  if (!unfinished().length) finishUploads();
-}
-
-// record does not hold up the upload: without it, restore finds the file on the node.
-async function record(u, changes) {
-  if (!u.stored) return;
-  try {
-    if (await STORE.update(u.id, TAB, changes) === "taken") {
-      u.taken = true;
-      forget([u]);
-      drawUploads();
-    } else if (changes.state === "done") await STORE.dropFile(u.id);
-  } catch {
-    // The upload itself goes on.
-  }
+  drawUploads();
 }
 
 function forget(uploads) {
@@ -912,7 +927,7 @@ function forget(uploads) {
     u.abort?.abort();
     if (u.target) claimed.delete(targetURL(u, u.target));
   }
-  const ids = uploads.filter((u) => !u.taken).map((u) => u.id);
+  const ids = uploads.filter((u) => !isTaken(u)).map((u) => u.id);
   if (ids.length) STORE.remove(ids).catch(() => {});
 }
 
@@ -923,31 +938,40 @@ tabs?.addEventListener("message", ({ data }) => {
   else data.busy.forEach((id) => answers.add(id));
 });
 
+// Another tab may take over an upload this one could not send, and finish it.
+addEventListener("storage", (e) => {
+  const u = queue.find((x) => STORE.key(x.id) === e.key);
+  if (!u || !e.newValue) return;
+  const it = JSON.parse(e.newValue);
+  if (it.owner === TAB || it.state !== "done") return;
+  Object.assign(u, { state: "done", cause: null, target: it.target, file: null });
+  showArrived(u);
+  drawUploads();
+});
+
 let restoring = false;
-async function restore(prune) {
+async function restore() {
   if (restoring) return;
   restoring = true;
+  const left = () => STORE.list(DATA.user, DATA.node.id).filter((it) => !queue.some((u) => u.id === it.id));
   try {
-    const items = (await STORE.list(DATA.user, DATA.node.id, prune)).filter((it) => !queue.some((u) => u.id === it.id));
-    if (!items.length) return;
+    if (!left().length) return;
     if (tabs) {
       answers.clear();
       tabs.postMessage({ ask: true });
       await new Promise((r) => setTimeout(r, 300));
     }
-    const saved = new Set(items.filter((it) => it.saved).map((it) => it.id));
-    const mine = await STORE.claim(items.map((it) => it.id).filter((id) => !answers.has(id)), TAB);
+    const mine = left().filter((it) => !answers.has(it.id));
     if (!mine.length) return;
     for (const it of mine) {
       if (it.target) claimed.add(targetURL(it, it.target));
-      const u = { ...it, saved: saved.has(it.id), stored: true, restored: true, loaded: 0, attempts: 0 };
-      if (u.state === "fail" && !u.saved) u.state = "wait"; // it may have arrived after all
+      const u = { ...it, owner: TAB, check: true, loaded: 0, attempts: 0 };
+      if (u.cause === "lost" || u.cause === "account") Object.assign(u, { state: "wait", cause: null });
       queue.push(u);
+      note(u);
     }
     resumed = unfinished().length > 0;
     startUploads();
-  } catch {
-    // Without IndexedDB there is nothing to resume.
   } finally {
     restoring = false;
   }
@@ -1085,9 +1109,7 @@ function finishUploads() {
   clearInterval(ticker);
   ticker = 0;
   resumed = false;
-  if (queue.every((u) => u.state === "done")) {
-    STORE.remove(queue.filter((u) => u.stored).map((u) => u.id)).catch(() => {});
-  }
+  if (queue.every((u) => u.state === "done")) STORE.remove(queue.map((u) => u.id)).catch(() => {});
   drawUploads();
 }
 
@@ -1123,10 +1145,11 @@ async function upload(u) {
     u.state = "done";
     u.attempts = 0;
     u.file = null;
-    record(u, { state: "done" });
+    note(u);
+    STORE.dropFiles([u.id]).catch(() => {});
   } catch (err) {
     u.loaded = 0;
-    if (!queue.includes(u)) return;
+    if (!queue.includes(u) || u.state === "done") return;
     if (err instanceof SignedOut) {
       u.state = "wait";
       signInAgain();
@@ -1138,35 +1161,24 @@ async function upload(u) {
     } else {
       u.state = "fail";
       u.cause = err instanceof ConnectionLost ? "connection" : err instanceof Failed ? err.cause : "node";
-      if (u.cause === "lost" && u.target) claimed.delete(targetURL(u, u.target));
-      record(u, { state: "fail", cause: u.cause });
+      note(u);
     }
   }
 }
 
 async function send(u) {
-  // The connection can drop after the file arrived but before the answer did,
-  // and browsers may resend a request on their own: look before sending again.
-  const arrived = async (rel) => {
-    const res = await head(u, rel);
-    if (!res.ok || +res.headers.get("Content-Length") !== u.size) return false;
-    if (rel === u.target) return true;
-    // The page closed before it noted a name: only a file newer than the pick can be this one.
-    const age = Date.parse(res.headers.get("Date")) - Date.parse(res.headers.get("Last-Modified"));
-    return age <= Date.now() - u.at + 2000;
-  };
-  if (u.target && await arrived(u.target)) return;
-  if (!u.target && u.restored && !claimed.has(targetURL(u, u.rel)) && await arrived(u.rel)) {
-    u.target = u.rel;
-    return;
-  }
-  if (!u.file && !u.saved) throw new Failed("lost");
+  if (isTaken(u)) return forget([u]);
+  // An earlier try may have arrived: the page closed or the connection dropped before the answer.
+  if ((u.check || u.target) && await onNode(u)) return;
+  u.check = true;
+  u.file ||= await STORE.file(u.id).catch(() => null);
+  if (!u.file) throw new Failed("lost");
   for (;;) {
     u.target ||= await freeName(u);
-    record(u, { target: u.target, state: "wait" });
-    u.file ||= await STORE.file(u.id);
-    if (!u.file) throw new Failed("lost");
-    if (await put(u) !== 409 || await arrived(u.target)) return;
+    if (isTaken(u)) return forget([u]);
+    note(u);
+    // Browsers may resend a request on their own, so "already exists" can mean this file.
+    if (await put(u) !== 409 || sameSize(u, await head(u, u.target))) return;
     u.target = null;
   }
 }
@@ -1240,14 +1252,16 @@ function stopForOtherUser(u) {
 function retryFailed() {
   signedOut = false;
   otherUser = false;
+  forget(queue.filter(isTaken));
   for (const u of queue) {
     if (u.state !== "fail" || u.cause === "lost") continue;
     u.state = "wait";
     u.cause = null;
     u.attempts = 0;
-    record(u, { state: "wait", cause: null });
+    u.check = true;
   }
   startUploads();
+  restore(); // the tab that took some over may be gone
 }
 
 async function stopUploads() {
@@ -1370,7 +1384,7 @@ document.addEventListener("error", (e) => {
 const resumeNow = () => {
   if (document.visibilityState !== "visible") return;
   wake?.();
-  restore(false); // this page may be older than the current sign-in
+  restore();
 };
 addEventListener("online", resumeNow);
 document.addEventListener("visibilitychange", resumeNow);
@@ -1386,7 +1400,8 @@ document.addEventListener("keydown", (e) => {
 renderCrumbs();
 setupHeader();
 // Safari can leave IndexedDB hanging: never hold the page back for it.
-const firstRestore = restore(true);
+const firstRestore = restore();
+STORE.prune(DATA.user, DATA.node.id).catch(() => {});
 const restoredWithin = (ms) => Promise.race([firstRestore, new Promise((r) => setTimeout(r, ms))]);
 const restored = restoredWithin(3000);
 restoredWithin(300).then(() => {
