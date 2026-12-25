@@ -241,10 +241,11 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.notice-text`, `.routes`, `.spinner` | notices and the hand-off page |
 | `.foot` | line under the card |
 | `.doodle`, `.plane`, `.trail` | paper plane doodle |
-| `body[data-share]` | public link page: `file`, `folder`, `password` or `gone` |
+| `body[data-share]` | public link page: `file`, `view` (a shared HTML file), `folder`, `password` or `gone` |
 | `.share-item`, `.share-name`, `.share-meta`, `.thumb` | the shared file, its size and its type icon (`.thumb.dir`, `.img`, `.vid`, `.doc`, `.zip`, `.aud`) |
 | `.share-crumbs`, `.share-list`, `.share-row`, `.share-main`, `.icon-btn` | folder listing: path, rows, the link that opens a row, its download button |
 | `.share-note` | expiry and downloads left |
+| `.share-bar`, `.share-warning`, `.share-frame` | shared HTML file: the bar with name, size and download button, the line that warns about passwords, and the frame that shows the file |
 
 ## Icons
 

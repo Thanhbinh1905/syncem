@@ -49,4 +49,20 @@
 .share-row .icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .share-empty { margin: 8px 0 0; }
 .go svg[data-icon="download"] { width: 24px; height: 24px; }
+/* Above a theme's full-page overlay, which would cover the shared page too. */
+.share-view { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; }
+.share-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  background: var(--surface); border-bottom: 2.5px solid var(--line);
+}
+.share-bar .share-name { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-warning { flex-basis: 100%; margin: 0; font-size: 15px; line-height: 1.2; color: var(--text-2); }
+.share-bar .go { flex: none; height: 44px; margin: 0; padding: 0 16px; font-size: 19px; text-decoration: none; }
+.share-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; color-scheme: light; }
+@media (max-width: 480px) { .share-bar .thumb { display: none; } }
+@media (max-width: 359px) {
+  .share-bar .share-info { flex-basis: 100%; }
+  .share-bar .go { flex: 1; }
+}
 }

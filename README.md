@@ -61,7 +61,7 @@ Docker: `docker compose -f deployments/compose.yaml up -d`, then take the setup 
 | Page | What you do there |
 | --- | --- |
 | Account | Change your password, sign devices out, make a token for an agent or for mounting a drive, pick a theme |
-| Links | See and revoke public links: a file or folder anyone can download without an account, created from the file's menu |
+| Links | See and revoke public links: a file or folder anyone can download, or an HTML page anyone can read, without an account, created from the file's menu |
 | Users | Invite people by link, choose which folders on which machine they see, read or write, with a size limit |
 | Devices | A diagram of the devices and their relays; add one with a join code, open one for its addresses, remove one |
 | Access | Name this machine and choose how it is reached: Tailscale, your own domain, a relay |

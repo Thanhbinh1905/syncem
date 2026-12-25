@@ -5,11 +5,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
 
 	"github.com/Thanhbinh1905/syncem/internal/apptest"
 	"github.com/Thanhbinh1905/syncem/internal/control"
 	"github.com/Thanhbinh1905/syncem/internal/policy"
+	"github.com/Thanhbinh1905/syncem/internal/testbrowser"
 )
 
 func TestPublicLinkOption(t *testing.T) {
@@ -124,6 +129,95 @@ func TestPublicLinkEndToEnd(t *testing.T) {
 	_, body = send(t, nil, req{method: "GET", url: pc.URL + "/api/links", bearer: adminTok})
 	if !strings.Contains(body, `"used":1`) || !strings.Contains(body, `"state":"used_up"`) {
 		t.Errorf("links list: %s", body)
+	}
+}
+
+// hostilePage tries what a shared page must not do and reports what worked.
+const hostilePage = `<!DOCTYPE html><title>hostile</title><script>
+(async () => {
+  const got = [];
+  const attempt = async (name, f) => { try { if (await f()) got.push(name); } catch {} };
+  await attempt("cookie", () => { document.cookie; return true; });
+  await attempt("storage", () => { localStorage.length; return true; });
+  await attempt("parent", () => parent.document.title);
+  await attempt("api", async () => (await fetch("/api/links", { credentials: "include" })).ok);
+  await attempt("popup", () => open("/"));
+  if (top === self) location.href = "/hijacked";
+  await attempt("top", () => { top.location.href = "/hijacked"; return true; });
+  setInterval(() => parent.postMessage("got:" + got, "*"), 50);
+})();
+</script>`
+
+func TestSharedHTMLIsShownIsolated(t *testing.T) {
+	start := time.Now()
+	var later atomic.Int64
+	pc := apptest.Start(t, apptest.Options{Name: "PC", Domain: "files.example.test",
+		Now: func() time.Time { return start.Add(time.Duration(later.Load())) }})
+	if err := os.WriteFile(filepath.Join(pc.Root, "page.html"), []byte(hostilePage), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adminTok := token(t, pc.URL, apptest.Admin, apptest.Password)
+	share := func(body string) string {
+		res, out := send(t, nil, req{method: "POST", url: pc.URL + "/api/links", body: body, hdr: api, bearer: adminTok})
+		var v struct{ URL string }
+		_ = json.Unmarshal([]byte(out), &v)
+		if res.StatusCode != 200 {
+			t.Fatalf("create: %d %s", res.StatusCode, out)
+		}
+		return pc.URL + strings.TrimPrefix(v.URL, "https://files.example.test")
+	}
+	ctx := testbrowser.New(t)
+	// The viewer is signed in, so a page that could act as them would show it.
+	if err := chromedp.Do(ctx, chromedp.Navigate(pc.URL+"/login"),
+		chromedp.SetValue(chromedp.CSS(`input[name=user]`), apptest.Admin),
+		chromedp.SetValue(chromedp.CSS(`input[name=password]`), apptest.Password),
+		chromedp.Click(chromedp.CSS(`form button[type=submit]`)),
+		chromedp.WaitVisible(chromedp.CSS(`.files`))); err != nil {
+		t.Fatal(err)
+	}
+	link := share(`{"path":"/page.html"}`)
+	for _, u := range []string{link, link + "/?view"} {
+		if err := chromedp.Do(ctx, chromedp.Navigate(u), chromedp.WaitVisible(chromedp.CSS(`.share-bar a.go`))); err != nil {
+			t.Fatalf("%s shows no page with a download button: %v", u, err)
+		}
+		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+			`new Promise((done) => addEventListener("message", (e) => done(e.origin + " " + e.data), { once: true }))`, chromedp.EvalAwaitPromise))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "null got:" {
+			t.Errorf("%s: the shared page reported %q, want an opaque origin that reached nothing", u, got)
+		}
+		at, err := chromedp.Run(ctx, chromedp.Evaluate[string](`location.pathname`))
+		if err != nil || !strings.HasPrefix(at, "/__syncem/s/") {
+			t.Errorf("%s: the viewer ended up at %q %v", u, at, err)
+		}
+	}
+
+	// A view uses up a limit of one, and still includes the viewer's download.
+	once := share(`{"path":"/page.html","limit":1}`)
+	c := browser(t)
+	frame := map[string]string{"Sec-Fetch-Dest": "iframe"}
+	for range 2 {
+		if res, body := send(t, c, req{method: "GET", url: once, hdr: map[string]string{"Accept-Language": "en"}}); res.StatusCode != 200 || !strings.Contains(body, "1 download left") {
+			t.Fatalf("page: %d %q", res.StatusCode, body)
+		}
+		if res, body := send(t, c, req{method: "GET", url: once + "/?view", hdr: frame}); res.StatusCode != 200 || !strings.Contains(body, "<title>hostile</title>") {
+			t.Fatalf("view: %d %q", res.StatusCode, body)
+		}
+	}
+	if res, _ := send(t, nil, req{method: "GET", url: once + "/?view", hdr: frame}); res.StatusCode != 410 {
+		t.Errorf("a second visitor's view over a limit of one: %d", res.StatusCode)
+	}
+	if res, body := send(t, c, req{method: "GET", url: once + "/?download"}); res.StatusCode != 200 || body != hostilePage || !strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") {
+		t.Errorf("download after the view: %d %q", res.StatusCode, body)
+	}
+	if res, _ := send(t, c, req{method: "GET", url: once + "/?download"}); res.StatusCode != 410 {
+		t.Errorf("second download after the view: %d", res.StatusCode)
+	}
+	later.Store(int64(10 * time.Minute))
+	if res, _ := send(t, c, req{method: "GET", url: once}); res.StatusCode != 410 {
+		t.Errorf("page 10 minutes after the only view: %d", res.StatusCode)
 	}
 }
 

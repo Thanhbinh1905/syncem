@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"mime"
@@ -153,7 +154,8 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 	download := r.Method != http.MethodPost && (r.URL.Query().Has("download") || l.Dir && sub != "." && !strings.HasSuffix(r.URL.Path, "/"))
 
 	st := h.state(l)
-	mayResume := st == UsedUp && download && r.Header.Get("Range") != ""
+	seen, owed := h.viewed(r, l)
+	mayResume := st == UsedUp && (seen || download && (r.Header.Get("Range") != "" || owed))
 	if st != Active && !mayResume {
 		h.gone(w, r)
 		return
@@ -191,9 +193,22 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 		h.folder(w, r, l, base, sub, real)
 	case download:
 		h.file(w, r, l, real, full)
+	case isHTML(full) && r.URL.Query().Has("view"):
+		h.view(w, r, l, real, full, seen)
 	default:
-		h.render(w, r, http.StatusOK, web.ShareView{Mode: "file", Name: path.Base(l.Path), Kind: kindOf(l.Path, false),
-			Size: fmtSize(e.Size), Download: base + "?download", Note: h.note(r, l)})
+		v := web.ShareView{Mode: "file", Name: path.Base(l.Path), Kind: kindOf(l.Path, false),
+			Size: fmtSize(e.Size), Download: base + "?download"}
+		if isHTML(full) {
+			v.Mode, v.View = "view", base+"?view"
+		}
+		if seen && owed {
+			l.Used-- // the view counted this visitor's download already
+		}
+		if l.Limit > 0 && l.Used >= l.Limit {
+			v.Download = ""
+		}
+		v.Note = h.note(r, l)
+		h.render(w, r, http.StatusOK, v)
 	}
 }
 
@@ -217,7 +232,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, v w
 }
 
 func (h *Handler) gone(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, http.StatusGone, web.ShareView{Mode: "gone"})
+	h.render(w, r, http.StatusGone, web.ShareView{Mode: "gone", Framed: r.URL.Query().Has("view")})
 }
 
 const passCookie = "syncem_link"
@@ -311,6 +326,11 @@ func (h *Handler) folder(w http.ResponseWriter, r *http.Request, l Link, base, s
 
 const resumeCookie = "syncem_dl"
 
+// version names a file and the content it has now.
+func version(full string, info fs.FileInfo) string {
+	return fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
+}
+
 // file sends one file as an attachment. A GET counts once against the limit and
 // gives the browser a cookie to resume that download for free, past the limit.
 func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, full string) {
@@ -321,7 +341,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 	}
 	defer f.Close()
 	if r.Method == http.MethodGet {
-		version := fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
+		version := version(full, info)
 		start, n := byteRange(r.Header.Get("Range"), info.Size())
 		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n, base: w.Header().Clone()}
 		for _, c := range r.Cookies() {
@@ -401,14 +421,16 @@ var errUsedUp = errors.New("public link used up")
 
 // download serves one GET of a file. Without a resume token, it counts the
 // download when the response turns out to send content (200 or 206), not for a
-// 304, 412 or 416, and issues a token for the rest of it.
+// 304, 412 or 416, and issues a token for the rest of it. A view counts the same
+// way, and its token is for one download.
 type download struct {
 	http.ResponseWriter
 	h             *Handler
 	r             *http.Request
 	l             Link
 	path, version string
-	size, n       int64       // n is the length asked for
+	size, n       int64 // n is the length asked for
+	view          bool
 	base          http.Header // the headers before the file's own, for the page sent instead of it
 	token         string
 	headed, gone  bool
@@ -426,10 +448,17 @@ func (d *download) WriteHeader(code int) {
 			d.h.gone(d.ResponseWriter, d.r)
 			return
 		}
-		d.token = d.h.store.Issue(d.l.ID, d.version, d.size, d.n)
-		http.SetCookie(d.ResponseWriter, &http.Cookie{Name: resumeCookie, Value: d.token, Path: d.r.URL.EscapedPath(),
+		what, cookiePath := "public link download", d.r.URL.EscapedPath()
+		if d.view {
+			// The link's own page needs the cookie too, and its URL has no trailing slash.
+			what, cookiePath = "public link view", strings.TrimSuffix(cookiePath, "/")
+			d.token = d.h.store.IssueView(d.l.ID, d.version, d.size)
+		} else {
+			d.token = d.h.store.Issue(d.l.ID, d.version, d.size, d.n)
+		}
+		http.SetCookie(d.ResponseWriter, &http.Cookie{Name: resumeCookie, Value: d.token, Path: cookiePath,
 			MaxAge: int(resumeTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsHTTPS(d.r)})
-		d.h.log.Info("public link download", "link", d.l.ID, "path", d.path, "ip", auth.ClientIP(d.r))
+		d.h.log.Info(what, "link", d.l.ID, "path", d.path, "ip", auth.ClientIP(d.r))
 	}
 	d.ResponseWriter.WriteHeader(code)
 }

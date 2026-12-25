@@ -16,6 +16,18 @@
   <title>{{if .Name}}{{.Name}}{{else}}{{.T "share.page"}}{{end}} · syncem</title>
 </head>
 <body data-page="share" data-share="{{.Mode}}">
+{{if eq .Mode "view"}}
+  <main class="share-view">
+    <header class="share-bar">
+      {{template "thumb" .Kind}}
+      <div class="share-info"><div class="share-name" title="{{.Name}}">{{.Name}}</div><div class="share-meta">{{.Size}}{{if .Note}} · {{.Note}}{{end}}</div></div>
+      {{if .Download}}<a class="go" href="{{.Download}}" download>{{.T "share.download"}}{{template "download"}}</a>{{end}}
+      <p class="share-warning">{{.T "share.view.warning"}}</p>
+    </header>
+    <iframe class="share-frame" src="{{.View}}" sandbox="allow-scripts" title="{{.Name}}"></iframe>
+  </main>
+  <script src="{{asset "share-view.js"}}"></script>
+{{else}}
   <svg class="doodle plane" data-icon="plane" viewBox="0 0 64 48" aria-hidden="true"><path d="M3 22 60 4 44 44 30 30zM30 30l30-26M30 30l-2 14 8-8"/></svg>
   <svg class="doodle trail" data-icon="trail" viewBox="0 0 120 40" aria-hidden="true"><path d="M2 36c20-4 30-30 56-26s30 18 58-6"/></svg>
 
@@ -90,6 +102,7 @@
   <script type="application/json" id="language-catalog">__LANG_CATALOG__</script>
   <script src="{{asset "language.js"}}"></script>
   <script src="{{asset "auth.js"}}"></script>
+{{end}}
 </body>
 </html>
 
