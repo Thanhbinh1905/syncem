@@ -1272,11 +1272,12 @@ async function upload(u) {
   } catch (err) {
     u.loaded = 0;
     if (!queue.includes(u) || u.state === "done") return;
-    if (err instanceof SignedOut) {
+    // Once the queue has stopped, a refused upload can also end as a lost connection.
+    if (err instanceof OtherUser || otherUser) {
+      stopForOtherUser(u);
+    } else if (err instanceof SignedOut || (signedOut && mustStay())) {
       u.state = "wait";
       signInAgain();
-    } else if (err instanceof OtherUser) {
-      stopForOtherUser(u);
     } else if (err instanceof ConnectionLost && u.attempts < MAX_ATTEMPTS) {
       u.state = "wait";
       reconnect(u);
@@ -1378,13 +1379,15 @@ function stopForOtherUser(u) {
 function retryFailed() {
   signedOut = false;
   otherUser = false;
-  forget(queue.filter(isTaken));
+  // Another tab that failed to send a file may never have had it; this one can still hold it.
+  forget(queue.filter((u) => isTaken(u) && STORE.get(u.id).state === "wait"));
   for (const u of queue) {
     if (u.state !== "fail" || u.cause === "lost") continue;
     u.state = "wait";
     u.cause = null;
     u.attempts = 0;
     u.check = true;
+    note(u);
   }
   startUploads();
   restore(); // the tab that took some over may be gone

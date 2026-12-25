@@ -119,7 +119,7 @@ One rule covers the upload queue: nothing the user picked is dropped without a m
 - A lost connection pauses the queue until the node answers a ping. Uploads carry `If-None-Match: *`, so they never replace a file.
 - Uploads name the page's user in `X-Syncem-User`. The login cookie is shared by all tabs, so after someone else signs in the node answers 412 to the older tab instead of storing its files as theirs. The tab then lists what it did not send.
 - When the session ends, the page opens the sign-in page, unless it holds files that the browser has not saved. Then it stays and lists them.
-- Open tabs tell each other which uploads they own. A tab that finds its upload taken over leaves it to the other tab, and marks it as sent when that tab finishes it.
+- Open tabs tell each other which uploads they own. A tab that finds its upload taken over leaves it to the other tab, and marks it as sent when that tab finishes it. If that tab could not send it, Retry takes it back.
 - Finished files join the list as they arrive, with a thumbnail made in the browser. Other thumbnails are whole photos and load once the uploads end. The list keeps its rows, so the one in view and the focus stay in place.
 - Files that failed for the same reason share one line. The browser maps the status to a text in the page's language.
 - On iOS the photo picker converts photos before the page receives any of them, and a page cannot turn that off. While nothing is uploading, a line above the buttons names the picker setting that avoids it.
