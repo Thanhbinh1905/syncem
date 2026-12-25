@@ -240,6 +240,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.error` | wrong password and other errors |
 | `.tabs`, `.tabs button[aria-selected=true]`, `.code-box`, `.hint` | setup: create or join |
 | `.notice-text`, `.routes`, `.spinner` | notices and the hand-off page |
+| `.link-btn` | second choice when a hand-off would change the account |
 | `.foot` | line under the card |
 | `.doodle`, `.plane`, `.trail` | paper plane doodle |
 | `body[data-share]` | public link page: `file`, `view` (a shared HTML file), `folder`, `password` or `gone` |

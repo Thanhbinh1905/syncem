@@ -88,7 +88,7 @@ A node can be reached through these paths, configured on its Access page:
 
 - `GET /__syncem/ping` answers with the node and cluster IDs, open to any origin.
 - The UI asks the node it is on for every node's addresses, measures each address of the current node with ping, and moves to a clearly faster one. It measures again when the network changes and every 5 minutes. A badge shows the path in use and its latency.
-- Moving to another address or another node keeps the login: the UI fetches its own token from `/api/handoff` and passes it in the URL fragment to the other origin's `/__syncem/handoff`, which sets the cookie there. Fragments never reach server logs.
+- Moving to another address or another node keeps the login: the UI fetches its own token from `/api/handoff` and passes it in the URL fragment to the other origin's `/__syncem/handoff`, which sets the cookie there. Fragments never reach server logs. If that browser is already signed in to a different account, the page names both accounts and asks before it switches; "Keep current account" has the focus. The server refuses the switch (409) unless the request names the account being left.
 - A request already running stays on its path.
 
 ## Web UI

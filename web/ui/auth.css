@@ -119,7 +119,11 @@ form { display: flex; flex-direction: column; gap: 16px; }
   background: var(--surface); border: 2px solid var(--line); border-radius: 9px 13px 8px 12px / 12px 8px 14px 9px; outline: 0;
 }
 .code-box:focus-visible { outline: 2px dashed var(--info); outline-offset: 2px; }
-.notice-text { margin: 18px 0 0; font-size: 20px; line-height: 1.4; color: var(--text-2); }
+.notice-text { margin: 18px 0 0; font-size: 20px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
+.notice-text + form { margin-top: 20px; }
+.link-btn { min-height: 44px; font: inherit; font-size: 19px; color: var(--link); text-decoration: underline; background: none; border: 0; cursor: pointer; }
+.link-btn:disabled { opacity: .5; cursor: default; }
+.link-btn:focus-visible { outline: 2px dashed var(--info); outline-offset: 2px; }
 .routes { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
 .routes a { font-size: 18px; color: var(--link); word-break: break-all; }
 .spinner { display: inline-block; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; border: 2.5px solid var(--line); border-right-color: transparent; border-radius: 50% 45% 55% 50%; animation: spin .9s linear infinite; }

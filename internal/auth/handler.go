@@ -352,10 +352,13 @@ func joinError(err error) (string, []any) {
 
 type sessionRequest struct {
 	Token string `json:"token"`
+	// Replace names the signed-in account the person agreed to leave.
+	Replace string `json:"replace"`
 }
 
 // Session turns a token handed over from another node into this origin's
-// session cookie (POST /api/session).
+// session cookie (POST /api/session). It answers 409 with both account names
+// when that would replace a different account the request does not name.
 func (h *Handler) Session(w http.ResponseWriter, r *http.Request) error {
 	var req sessionRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
@@ -367,6 +370,17 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) error {
 	}
 	if p.Session.Kind != policy.KindBrowser {
 		return ErrUnauthorized
+	}
+	if ck, err := r.Cookie(CookieName); err == nil {
+		current, err := h.a.FromToken(r.Context(), ck.Value)
+		if err != nil && !errors.Is(err, ErrUnauthorized) {
+			return err
+		}
+		if err == nil && current.User.ID != p.User.ID && current.User.Name != req.Replace {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			return writeJSON(w, map[string]string{"current": current.User.Name, "new": p.User.Name})
+		}
 	}
 	h.setCookie(w, r, req.Token, p.Session)
 	w.WriteHeader(http.StatusNoContent)
