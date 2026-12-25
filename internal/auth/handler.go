@@ -80,6 +80,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 		} else if err == nil && p.Cookie {
 			return h.finish(w, r, p.Token, p.Session, to, next)
 		}
+		if q.Has("logout-partial") {
+			return h.pages.Auth(w, r, http.StatusOK, web.AuthView{Mode: "notice",
+				Title: "errors.logoutPartial", Message: "errors.logoutPartialMessage"})
+		}
 		if h.ctrl() == nil {
 			return h.remoteLogin(w, r, next)
 		}
@@ -191,8 +195,9 @@ func originOf(raw string) string {
 	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
 
-// Logout ends the session and clears the cookie. A member node asks the
-// control to end it, which ends it on every node.
+// Logout ends the session and clears the cookie (DELETE /api/session). A member
+// node asks the control to end it, which ends it on every node. It is not a
+// page, because any link could then sign the user out.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	var err error
 	if p, aerr := h.a.Authenticate(r); aerr == nil && p.Cookie {
@@ -206,10 +211,10 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: IsHTTPS(r)})
 	if err != nil && !errors.Is(err, control.ErrNotFound) {
 		h.log.Warn("logout: session not ended on the control", "err", err)
-		return h.pages.Auth(w, r, http.StatusBadGateway, web.AuthView{Mode: "notice",
-			Title: "errors.logoutPartial", Message: "errors.logoutPartialMessage"})
+		w.WriteHeader(http.StatusBadGateway)
+		return nil
 	}
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

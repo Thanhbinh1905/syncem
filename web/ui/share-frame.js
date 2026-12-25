@@ -2,6 +2,7 @@
 
 // Runs inside a viewed HTML file, before its own content, and tells
 // share-view.js what the page around the frame cannot see.
+const own = document.currentScript.src;
 document.currentScript.remove();
 const tell = (message) => parent.postMessage(message, location.origin);
 const resolve = (href) => {
@@ -32,8 +33,8 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.defaultPrevented) tell({ close: true });
 });
 
-// Files next to the page need the session, which the page's requests never carry.
-addEventListener("error", (event) => {
-  const from = event.target.src || event.target.href;
-  if (typeof from === "string" && resolve(from)?.origin === location.origin) tell({ missing: true });
-}, true);
+// Files next to the page need the session, which the page's requests never
+// carry, so each request to this node is for a file that did not load.
+new PerformanceObserver((list) => {
+  if (list.getEntries().some(({ name }) => name !== own && resolve(name)?.origin === location.origin)) tell({ missing: true });
+}).observe({ type: "resource", buffered: true });

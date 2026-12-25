@@ -66,7 +66,7 @@ func copyWithTabLinks(w io.Writer, page io.Reader) (n int64, err error) {
 	for {
 		kind := z.Next()
 		out := z.Raw()
-		if kind == html.StartTagToken {
+		if kind == html.StartTagToken || kind == html.SelfClosingTagToken {
 			out = bytes.Clone(out)
 			if t := z.Token(); t.Data == "a" || t.Data == "area" {
 				out = tabLink(t, out)
@@ -88,7 +88,7 @@ func tabLink(t html.Token, raw []byte) []byte {
 	outside := false
 	for _, a := range t.Attr {
 		switch a.Key {
-		case "href":
+		case "href", "xlink:href":
 			outside = !strings.HasPrefix(strings.TrimSpace(a.Val), "#")
 		case "target", "rel":
 			continue

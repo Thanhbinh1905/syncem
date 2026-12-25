@@ -40,7 +40,7 @@ Each node is the only owner of its drive. Nothing is replicated: users reach fil
 - `POST /api/me/tokens` accepts `scopes`, a list of objects with `node_id`, `path`, and `access` (`read` or `write`). Use `/` for the whole drive. A folder need not exist: a CLI upload inside it can create it if the token and account can both write there. A read-only token has to wait for someone else to create the folder.
 - The control and members read old `scope` records as one-item lists. Older nodes deny folder access for new tokens with multiple scopes. Removing a node revokes tokens that reference it.
 - Agent token creation returns `server`, the control's preferred public HTTPS address if advertised, otherwise a private HTTPS address or the current origin. The result uses that address for `SYNCEM_SERVER`. The address does not change the token's permissions. Create separate tokens to revoke each agent or device independently.
-- Logging out on a member node asks the control to end that session. `syncem logout` clears the saved login once the server revokes or rejects the token. If the server cannot be reached or fails to revoke the token, the CLI keeps the saved login so you can retry.
+- `DELETE /api/session` ends the browser's session. Logging out on a member node asks the control to end that session. `syncem logout` clears the saved login once the server revokes or rejects the token. If the server cannot be reached or fails to revoke the token, the CLI keeps the saved login so you can retry.
 
 ### Device authorization
 
@@ -107,7 +107,7 @@ On a node that is not the control, Account, Users and Machines open on the contr
 
 ### Viewing HTML files
 
-Opening an `.html` or `.htm` file on Files shows the page in the viewer, under a bar with close, share and download buttons and the warning that a user uploaded it. The browser's Back and Escape also close it. The file's menu keeps "View source", which opens the text in a new tab. The viewer asks for the file with HEAD first, so a deleted file, an ended session or a lost connection gets a message or the sign-in page.
+Opening an `.html` or `.htm` file on Files shows the page in the viewer, under a bar with close, share and download buttons and the warning that a user uploaded it. The browser's Back and Escape also close it; Forward and a reload show it again. The file's menu keeps "View source", which opens the text in a new tab. The viewer asks for the file with HEAD first, so a deleted file, an ended session or a lost connection gets a message or the sign-in page.
 
 The viewer frames the file's URL with `?frame`, served to users who may read the file. A [public link](#public-links) frames `?view`. Both use the same response, and which one the browser gets depends on whether it sends `Sec-Fetch-Dest`:
 
@@ -119,8 +119,8 @@ The viewer frames the file's URL with `?frame`, served to users who may read the
 | Requests to this node | carry no session | none |
 | Links to other sites | the viewer names the site and offers to open it | open a new tab |
 
-- **The page cannot act as the viewer.** The opaque origin keeps scripts from cookies, storage, API answers and the page around the frame. It does not keep WebKit from sending `SameSite=Lax` cookies with the frame's requests to this node, or from accepting the cookies in the answers. The server therefore drops `Cookie` and `Set-Cookie` itself on every request with `Sec-Fetch-Site: cross-site` that does not open a page in a tab. Where browsers do not send that header, the policy leaves the page no request to make.
-- **Files next to the page do not load**, because its requests carry no session. The viewer says so when an element of the page fails to load one.
+- **The page cannot act as the viewer.** The opaque origin keeps scripts from cookies, storage, API answers and the page around the frame. It does not keep WebKit from sending `SameSite=Lax` cookies with the frame's requests to this node, or from accepting the cookies in the answers. The server therefore drops `Cookie` and `Set-Cookie` itself on every request with `Sec-Fetch-Site: cross-site` that does not open a page in a tab. Where browsers do not send that header, the policy leaves the page no request to make; only a tap on a link leaves it, and opens a tab. Signing out is `DELETE /api/session` with the `X-Syncem` header, so no link can end the session.
+- **Files next to the page do not load**, because its requests carry no session. The viewer says so when the page asks for one.
 - **Links.** The node adds a script to the page, after its doctype, that reports clicks on links to the page around the frame. The file could send the same report without a click, so a report opens nothing: the viewer shows the site's name with a link to tap, which opens a tab with `noopener`. Links to other files on this node do not open, and the viewer says so.
 - **Outside a frame**, `?frame` redirects to the file's own URL, which runs no scripts, and `?view` to the link's page. A sandbox does not stop a top-level page from navigating itself.
 - **Charset.** The page is sent as UTF-8, converted from the charset it declares in a byte order mark or a meta tag. The download is always the unchanged file.

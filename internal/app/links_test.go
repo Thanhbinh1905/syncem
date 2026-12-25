@@ -228,8 +228,8 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 func TestFolderHTMLIsShownIsolated(t *testing.T) {
 	pc := apptest.Start(t, apptest.Options{Name: "PC"})
 	signsOut := `<script>setTimeout(() => {
-  new Image().src = "/logout";
-  fetch("/logout", { credentials: "include", mode: "no-cors" }).catch(() => {});
+  fetch("/api/session", { method: "DELETE", credentials: "include", headers: { "X-Syncem": "1" } }).catch(() => {});
+  fetch("/login", { method: "POST", credentials: "include", mode: "no-cors", body: new URLSearchParams({ user: "u", password: "password1" }) }).catch(() => {});
   setTimeout(() => location.href = "/logout", 200);
 }, 1000)</script>`
 	if err := os.WriteFile(filepath.Join(pc.Root, "page.html"), []byte(hostilePage+signsOut), 0o644); err != nil {
@@ -264,11 +264,14 @@ func TestFolderHTMLIsShownIsolated(t *testing.T) {
 	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/page.html", hdr: cross}); res.StatusCode != 401 {
 		t.Errorf("a cross-site request with the session reads a file: %d", res.StatusCode)
 	}
-	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/logout", hdr: cross}); len(res.Cookies()) != 0 {
-		t.Errorf("a cross-site logout sets %v", res.Cookies())
+	if res, _ := send(t, c, req{method: "POST", url: pc.URL + "/login", body: "user=u&password=" + apptest.Password, hdr: map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "empty"}}); len(res.Cookies()) != 0 {
+		t.Errorf("a cross-site login sets %v", res.Cookies())
+	}
+	if res, _ := send(t, c, req{method: "DELETE", url: pc.URL + "/api/session"}); res.StatusCode != 403 {
+		t.Errorf("a logout without X-Syncem: %d", res.StatusCode)
 	}
 	if res, _ := send(t, c, req{method: "GET", url: pc.URL + "/api/nodes"}); res.StatusCode != 200 {
-		t.Errorf("the session after a cross-site logout: %d", res.StatusCode)
+		t.Errorf("the session after these requests: %d", res.StatusCode)
 	}
 	// Without Sec-Fetch headers the server cannot tell the page's requests apart, so it may make none.
 	res, _ := send(t, c, req{method: "GET", url: pc.URL + "/page.html?frame"})

@@ -140,7 +140,7 @@ function setupHeader() {
     const btn = $("#logout");
     btn.hidden = false;
     btn.title = `${i18n("ui.sign-out")} (${DATA.user})`;
-    btn.onclick = () => (location.href = abs("/logout"));
+    btn.onclick = () => SyncemPaths.signOut().catch((err) => toast(i18n("ui.could-not-sign-out") + err.message, true));
   }
 }
 
@@ -673,6 +673,11 @@ function stepViewer(d) {
 /* ---------- HTML page viewer ---------- */
 let pageOpen = null;
 function openPage(p) {
+  history.pushState({ page: p.name }, "");
+  showPage(p);
+}
+
+function showPage(p) {
   const url = urlOf(p);
   const v = $(".viewer");
   const note = (name, html) => `<p class="page-note" data-note="${name}" role="status" hidden>${html}</p>`;
@@ -696,7 +701,6 @@ function openPage(p) {
   v.hidden = false;
   pageOpen = p;
   setBehindInert(true);
-  history.pushState({ viewer: true }, "");
   $("[data-close]", v).onclick = closePage;
   $("[data-close]", v).focus();
   const share = $("[data-share]", v);
@@ -739,6 +743,11 @@ function setBehindInert(on) {
 }
 
 function closePage() {
+  hidePage();
+  if (history.state?.page) history.back();
+}
+
+function hidePage() {
   const v = $(".viewer");
   const { name } = pageOpen;
   pageOpen = null;
@@ -748,17 +757,21 @@ function closePage() {
   v.role = v.ariaModal = v.ariaLabel = null;
   setBehindInert(false);
   $(`.row[data-i="${VIEW.findIndex((p) => p.name === name)}"] .row-main`)?.focus({ preventScroll: true });
-  if (history.state?.viewer) history.back();
 }
 
-addEventListener("popstate", () => {
-  if (pageOpen && !history.state?.viewer) closePage();
-});
+// Back, Forward and a reload show what their history entry names.
+function restorePage() {
+  if (pageOpen) hidePage();
+  const name = history.state?.page;
+  if (!name) return;
+  const p = VIEW.find((p) => p.name === name);
+  if (p) showPage(p);
+  else history.replaceState(null, "");
+}
+addEventListener("popstate", restorePage);
 addEventListener("message", (event) => {
   if (pageOpen && event.data?.close && event.source === $(".share-frame")?.contentWindow) closePage();
 });
-// A reload keeps the entry of the page that was open, but not the page.
-if (history.state?.viewer) history.replaceState(null, "");
 
 /* ---------- uploads ---------- */
 const queue = [];
@@ -985,6 +998,7 @@ setupHeader();
 setupNodes();
 if (DATA.kind === "Index") {
   setupList();
+  restorePage();
   setupUpload();
 } else {
   setupEditor();
