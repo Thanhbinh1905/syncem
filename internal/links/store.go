@@ -37,8 +37,9 @@ const (
 	Missing    = "missing"   // the item was deleted or moved
 	Forbidden  = "forbidden" // the creator lost read access or the grant's link option
 	resumeTTL  = 24 * time.Hour
-	secretSize = 18  // bytes: 144 bits
-	maxResumes = 100 // resume tokens kept per link; issuing one more drops the oldest
+	secretSize = 18               // bytes: 144 bits
+	reviewTTL  = 10 * time.Minute // how long a counted view may be repeated for free
+	maxResumes = 100              // resume tokens kept per link; issuing one more drops the oldest
 )
 
 // PassTTL is how long a correct password opens a link in one browser.
@@ -301,8 +302,8 @@ func (s *Store) Count(id string) error {
 type resume struct {
 	link, file string // file names the path and version of the file
 	size, sent int64  // sent counts bytes served or reserved under the token
-	whole      bool   // may start at byte 0: the visitor viewed the file and has not downloaded it
 	until      time.Time
+	viewed     time.Time // when a view paid for the token; such a token may start at byte 0
 }
 
 func allowance(size int64) int64 { return min(size/4, 64<<20) }
@@ -315,7 +316,7 @@ func (s *Store) Issue(id, file string, size, n int64) string {
 // IssueView makes a token for a view just counted. It pays for one download of
 // the same file, so reading a page and then saving it counts once.
 func (s *Store) IssueView(id, file string, size int64) string {
-	return s.issue(&resume{link: id, file: file, size: size, whole: true})
+	return s.issue(&resume{link: id, file: file, size: size, viewed: s.now()})
 }
 
 func (s *Store) issue(next *resume) string {
@@ -352,7 +353,7 @@ func (s *Store) Resume(token, id, file string, start, n int64) bool {
 	defer s.mu.Unlock()
 	s.pruneLocked()
 	r, ok := s.resumes[token]
-	if !ok || r.link != id || r.file != file || start <= 0 && !r.whole || r.sent+n > r.size+allowance(r.size) {
+	if !ok || r.link != id || r.file != file || start <= 0 && r.viewed.IsZero() || r.sent+n > r.size+allowance(r.size) {
 		return false
 	}
 	i := s.indexLocked(id)
@@ -364,6 +365,19 @@ func (s *Store) Resume(token, id, file string, start, n int64) bool {
 	}
 	r.sent += n
 	return true
+}
+
+// Viewed tells whether the token's browser viewed the link recently enough to
+// see it again for free, and whether the download that view paid for is unused.
+func (s *Store) Viewed(token, id string) (again, owed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	r, ok := s.resumes[token]
+	if !ok || r.link != id || r.viewed.IsZero() {
+		return false, false
+	}
+	return s.now().Before(r.viewed.Add(reviewTTL)), r.sent == 0
 }
 
 // Sent settles a reservation of n bytes once wrote bytes went out.

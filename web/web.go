@@ -257,7 +257,7 @@ type ShareView struct {
 	Name     string // the shared item, or the folder being listed
 	Kind     string // icon slot: dir, img, vid, aud, zip, doc, file
 	Size     string
-	Download string
+	Download string // "" when none is left
 	View     string // the shared page itself, for the frame of mode view
 	Zip      string
 	Crumbs   []ShareCrumb
@@ -304,6 +304,9 @@ func PublicHeaders(w http.ResponseWriter) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 }
+
+// AssetURL is the path of a UI asset, for a response this package does not write.
+func (p *Pages) AssetURL(name string) string { return AssetsPrefix + p.version + "/" + name }
 
 // Assets serves files under AssetsPrefix/<version>/ and a few well-known root paths.
 func (p *Pages) Assets() http.Handler {

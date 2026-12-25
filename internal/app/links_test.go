@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 
@@ -147,7 +149,10 @@ const hostilePage = `<!DOCTYPE html><title>hostile</title><script>
 </script>`
 
 func TestSharedHTMLIsShownIsolated(t *testing.T) {
-	pc := apptest.Start(t, apptest.Options{Name: "PC", Domain: "files.example.test"})
+	start := time.Now()
+	var later atomic.Int64
+	pc := apptest.Start(t, apptest.Options{Name: "PC", Domain: "files.example.test",
+		Now: func() time.Time { return start.Add(time.Duration(later.Load())) }})
 	if err := os.WriteFile(filepath.Join(pc.Root, "page.html"), []byte(hostilePage), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -193,8 +198,13 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	once := share(`{"path":"/page.html","limit":1}`)
 	c := browser(t)
 	frame := map[string]string{"Sec-Fetch-Dest": "iframe"}
-	if res, body := send(t, c, req{method: "GET", url: once + "/?view", hdr: frame}); res.StatusCode != 200 || body != hostilePage {
-		t.Fatalf("view: %d %q", res.StatusCode, body)
+	for range 2 {
+		if res, body := send(t, c, req{method: "GET", url: once, hdr: map[string]string{"Accept-Language": "en"}}); res.StatusCode != 200 || !strings.Contains(body, "1 download left") {
+			t.Fatalf("page: %d %q", res.StatusCode, body)
+		}
+		if res, body := send(t, c, req{method: "GET", url: once + "/?view", hdr: frame}); res.StatusCode != 200 || !strings.Contains(body, "<title>hostile</title>") {
+			t.Fatalf("view: %d %q", res.StatusCode, body)
+		}
 	}
 	if res, _ := send(t, nil, req{method: "GET", url: once + "/?view", hdr: frame}); res.StatusCode != 410 {
 		t.Errorf("a second visitor's view over a limit of one: %d", res.StatusCode)
@@ -204,6 +214,10 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	}
 	if res, _ := send(t, c, req{method: "GET", url: once + "/?download"}); res.StatusCode != 410 {
 		t.Errorf("second download after the view: %d", res.StatusCode)
+	}
+	later.Store(int64(10 * time.Minute))
+	if res, _ := send(t, c, req{method: "GET", url: once}); res.StatusCode != 410 {
+		t.Errorf("page 10 minutes after the only view: %d", res.StatusCode)
 	}
 }
 
