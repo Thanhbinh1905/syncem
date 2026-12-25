@@ -1230,12 +1230,14 @@ async function reconnect(u) {
 function signInAgain() {
   if (signedOut) return;
   signedOut = true;
-  const unsaved = unfinished().filter((u) => u.file && !u.saved);
-  for (const u of unsaved) {
-    u.state = "fail";
-    u.cause = "session";
+  // Leaving would lose files that only this page has.
+  if (otherUser || queue.some((u) => u.state !== "done" && u.file && !u.saved)) {
+    for (const u of unfinished()) {
+      u.state = "fail";
+      u.cause = "session";
+    }
+    return finishUploads();
   }
-  if (unsaved.length) return finishUploads();
   location.href = abs("/login?next=" + encodeURIComponent(location.pathname + location.search));
 }
 
