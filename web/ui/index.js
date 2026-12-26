@@ -1012,6 +1012,7 @@ async function matchRepick(u) {
     if (old.at >= u.at || !mayBeRepick(u, old)) continue;
     const done = old.state === "done";
     let stream;
+    let lost = false;
     if (done && old.target) {
       const res = await readTarget(u, old.target, "GET");
       if (!sameSize(u, res)) {
@@ -1020,14 +1021,16 @@ async function matchRepick(u) {
         continue;
       }
       stream = res.body;
-    } else if (old.state === "fail" && old.cause !== "lost") {
+    } else if (old.state === "fail") {
       const file = old.file || await Promise.race([
         STORE.file(old.id).catch(() => null),
         new Promise((resolve) => signal.addEventListener("abort", () => resolve(null), { once: true })),
       ]);
       stream = file?.stream();
+      // With no saved copy to compare, the modification time is what is left.
+      lost = !file && old.lastModified === u.lastModified;
     }
-    if (!stream || !await sameContents(u.file, stream, signal)) continue;
+    if (!lost && !(stream && await sameContents(u.file, stream, signal))) continue;
     if (signal.aborted || isTaken(u)) return false;
     if (!queue.includes(old) || old.state === "run" || isTaken(old)) continue;
     u.since = old.since;
@@ -1047,7 +1050,8 @@ function enqueue(items) {
   const repick = queue.some((u) => u.state === "fail");
   const added = items.map(({ file, rel }, seq) => ({
     id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq, since: at,
-    dir: DIR_URL, rel, size: file.size, state: "wait", file, repick, loaded: 0, attempts: 0,
+    dir: DIR_URL, rel, size: file.size, lastModified: file.lastModified,
+    state: "wait", file, repick, loaded: 0, attempts: 0,
   }));
   for (const u of added) {
     queue.push(u);
@@ -1059,8 +1063,8 @@ function enqueue(items) {
 
 // The record of an upload is enough to look the file up on the node later.
 function recordOf(u) {
-  const { id, user, node, owner, at, seq, since, dir, rel, target, size, repick, cause } = u;
-  return { id, user, node, owner, at, seq, since, dir, rel, target, size, repick, state: u.state === "run" ? "wait" : u.state, cause };
+  const { id, user, node, owner, at, seq, since, dir, rel, target, size, lastModified, repick, cause } = u;
+  return { id, user, node, owner, at, seq, since, dir, rel, target, size, lastModified, repick, state: u.state === "run" ? "wait" : u.state, cause };
 }
 
 function note(u) {
