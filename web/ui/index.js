@@ -908,6 +908,7 @@ function randomID() {
 }
 
 const unfinished = () => queue.filter((u) => u.state === "wait" || u.state === "run");
+const uploadsPaused = () => signedOut || otherUser;
 const targetURL = (u, rel) => u.dir + enc(rel.split("/"));
 
 class ConnectionLost extends Error {}
@@ -995,12 +996,13 @@ function enqueue(items) {
   const at = Date.now();
   const again = failed.length > 0;
   const added = items.map(({ file, rel }, seq) => {
-    const same = (u) => u.dir === DIR_URL && u.rel === rel;
-    const old = again && (take(failed, same) || take(done, (u) => same(u) && u.size === file.size));
+    const same = (u) => u.dir === DIR_URL && u.rel === rel && u.size === file.size && u.lastModified === file.lastModified;
+    const old = again && (take(failed, same) || take(done, same));
     if (old) replaced.push(old);
     return {
       id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq, since: old?.since || at,
-      dir: DIR_URL, rel, target: old?.target, size: file.size, state: "wait", file, check: !!old, loaded: 0, attempts: 0,
+      dir: DIR_URL, rel, target: old?.target, size: file.size, lastModified: file.lastModified,
+      state: "wait", file, check: !!old, loaded: 0, attempts: 0,
     };
   });
   forget(replaced);
@@ -1015,8 +1017,8 @@ function enqueue(items) {
 
 // The record of an upload is enough to look the file up on the node later.
 function recordOf(u) {
-  const { id, user, node, owner, at, seq, since, dir, rel, target, size, cause } = u;
-  return { id, user, node, owner, at, seq, since, dir, rel, target, size, state: u.state === "run" ? "wait" : u.state, cause };
+  const { id, user, node, owner, at, seq, since, dir, rel, target, size, lastModified, cause } = u;
+  return { id, user, node, owner, at, seq, since, dir, rel, target, size, lastModified, state: u.state === "run" ? "wait" : u.state, cause };
 }
 
 function note(u) {
@@ -1121,12 +1123,13 @@ function drawPanel() {
   return panel;
 }
 
-function drawFailures(list) {
+function drawFailures(list, paused) {
   const causes = new Map();
   for (const u of queue) {
-    if (u.state !== "fail") continue;
+    const cause = u.state === "fail" ? u.cause : paused && u.state === "wait" ? "paused" : null;
+    if (!cause) continue;
     const folder = u.dir === DIR_URL ? "" : decodeURIComponent(u.dir.slice(ROOT.length));
-    causes.set(u.cause, [...(causes.get(u.cause) || []), folder + u.rel]);
+    causes.set(cause, [...(causes.get(cause) || []), folder + u.rel]);
   }
   [...list.children].forEach((el) => causes.has(el.dataset.cause) || el.remove());
   for (const [cause, names] of causes) {
@@ -1151,18 +1154,18 @@ function fmtLeft(seconds) {
 }
 
 // titleParts returns phrases that must not break across lines.
-function titleParts() {
+function titleParts(pending, paused) {
   const done = queue.filter((u) => u.state === "done").length;
   const failed = queue.filter((u) => u.state === "fail").length;
   const total = queue.length;
   const errors = failed ? [i18nCount("ui.errorCount", failed)] : [];
-  const pending = unfinished();
   if (!pending.length) {
     const dirs = [...new Set(queue.map((u) => u.dir))];
     const folder = dirs.length === 1 && dirs[0] !== DIR_URL
       ? [i18n("upload.toFolder", { folder: decodeURIComponent(dirs[0].slice(ROOT.length, -1)) || HOME })] : [];
     return [`${i18n("ui.uploaded")}${done}/${total}`, ...folder, ...errors];
   }
+  if (paused) return [i18n("upload.paused"), i18n("upload.done", { done, total })];
   if (reconnecting) return [i18n("upload.reconnecting"), i18n("upload.done", { done, total }), ...errors];
   if (resumed) return [i18n("upload.resuming"), i18n("upload.done", { done, total }), ...errors];
   const parts = [i18n("upload.progress", { done, total }), ...errors];
@@ -1181,14 +1184,15 @@ function drawUploads() {
     const total = queue.reduce((sum, u) => sum + u.size, 0);
     const sent = queue.reduce((sum, u) => sum + (u.state === "done" ? u.size : u.loaded), 0);
     drawEmpty();
-    $(".up-title", panel).innerHTML = titleParts().map((part) => `<span>${esc(part)}</span>`).join(" - ");
-    $(".up-total", panel).hidden = !pending.length;
+    const paused = uploadsPaused();
+    $(".up-title", panel).innerHTML = titleParts(pending, paused).map((part) => `<span>${esc(part)}</span>`).join(" - ");
+    $(".up-total", panel).hidden = paused || !pending.length;
     $(".up-total .bar > i", panel).style.width = (total ? (sent / total) * 100 : 0) + "%";
-    $("[data-retry]", panel).hidden = !queue.some((u) => u.state === "fail" && u.cause !== "lost");
+    $("[data-retry]", panel).hidden = !queue.some((u) => (u.state === "fail" && u.cause !== "lost") || (paused && u.state === "wait"));
     $("[data-stop]", panel).hidden = !pending.length;
     $("[data-hide]", panel).hidden = pending.length > 0;
     $(".up-note", panel).hidden = !pending.some((u) => u.unsaveable);
-    drawFailures($(".up-list", panel));
+    drawFailures($(".up-list", panel), paused);
   });
 }
 
@@ -1240,7 +1244,7 @@ function finishUploads() {
 }
 
 function pump() {
-  while (active < CONCURRENCY && !reconnecting && !signedOut && !otherUser) {
+  while (active < CONCURRENCY && !reconnecting && !uploadsPaused()) {
     const u = queue.find((x) => x.state === "wait");
     if (!u) break;
     u.state = "run";
