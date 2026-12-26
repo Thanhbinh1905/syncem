@@ -908,6 +908,7 @@ function randomID() {
 }
 
 const unfinished = () => queue.filter((u) => u.state === "wait" || u.state === "run");
+const uploadsPaused = () => signedOut || otherUser;
 const targetURL = (u, rel) => u.dir + enc(rel.split("/"));
 
 class ConnectionLost extends Error {}
@@ -921,10 +922,10 @@ class Failed extends Error {
 }
 const CAUSE_OF_STATUS = { 400: "name", 403: "forbidden", 507: "quota" };
 
-async function head(u, rel) {
+async function readTarget(u, rel, method = "HEAD") {
   let res;
   try {
-    res = await api(targetURL(u, rel), { method: "HEAD", cache: "no-store", headers: { "X-Syncem-User": u.user }, signal: u.abort.signal });
+    res = await api(targetURL(u, rel), { method, cache: "no-store", headers: { "X-Syncem-User": u.user }, signal: u.abort.signal });
   } catch {
     throw new ConnectionLost();
   }
@@ -952,7 +953,7 @@ async function freeName(u) {
     claimed.add(url);
     let res;
     try {
-      res = await head(u, candidate);
+      res = await readTarget(u, candidate);
     } catch (err) {
       claimed.delete(url);
       throw err;
@@ -966,11 +967,11 @@ const sameSize = (u, res) => res.ok && +res.headers.get("Content-Length") === u.
 
 // onNode tells whether the node already has the file, and under which name.
 async function onNode(u) {
-  if (u.target && sameSize(u, await head(u, u.target))) return true;
+  if (u.target && sameSize(u, await readTarget(u, u.target))) return true;
   for (const candidate of namesFor(u.rel)) {
     const url = targetURL(u, candidate);
     if (candidate === u.target || claimed.has(url)) continue;
-    const res = await head(u, candidate);
+    const res = await readTarget(u, candidate);
     if (res.status === 404) return false;
     // Without a noted name, only a file that is newer than the pick can be this one.
     const age = Date.parse(res.headers.get("Date")) - Date.parse(res.headers.get("Last-Modified"));
@@ -983,29 +984,76 @@ async function onNode(u) {
   return false;
 }
 
+const mayBeRepick = (a, b) => a.dir === b.dir && a.rel === b.rel && a.size === b.size;
+
+async function sameContents(file, stream, signal) {
+  const reader = stream.getReader();
+  let offset = 0;
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) return offset === file.size;
+      quietTicks = 0;
+      const chunk = new Uint8Array(await file.slice(offset, offset + value.length).arrayBuffer());
+      if (chunk.length !== value.length || !chunk.every((byte, i) => byte === value[i])) return false;
+      offset += chunk.length;
+    }
+    return false;
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
+// Phones make the user pick the whole batch again, so a match takes over the earlier entry.
+async function matchRepick(u) {
+  const signal = u.abort.signal;
+  for (const old of queue.slice(0, queue.indexOf(u))) {
+    if (signal.aborted) return false;
+    if (old.at >= u.at || !mayBeRepick(u, old)) continue;
+    const done = old.state === "done";
+    let stream;
+    let lost = false;
+    if (done && old.target) {
+      const res = await readTarget(u, old.target, "GET");
+      if (!sameSize(u, res)) {
+        res.body?.cancel().catch(() => {});
+        if (!res.ok && res.status !== 404) throw new Failed(CAUSE_OF_STATUS[res.status] || "node");
+        continue;
+      }
+      stream = res.body;
+    } else if (old.state === "fail") {
+      const file = old.file || await Promise.race([
+        STORE.file(old.id).catch(() => null),
+        new Promise((resolve) => signal.addEventListener("abort", () => resolve(null), { once: true })),
+      ]);
+      stream = file?.stream();
+      // With no saved copy to compare, the modification time is what is left.
+      lost = !file && old.lastModified === u.lastModified;
+    }
+    if (!lost && !(stream && await sameContents(u.file, stream, signal))) continue;
+    if (signal.aborted || isTaken(u)) return false;
+    if (!queue.includes(old) || old.state === "run" || isTaken(old)) continue;
+    u.since = old.since;
+    u.target = old.target;
+    note(u);
+    forget([old]);
+    if (u.target) claimed.add(targetURL(u, u.target));
+    return done || (u.target ? onNode(u) : false);
+  }
+  return false;
+}
+
 function enqueue(items) {
   if (!items.length) return;
-  const failed = queue.filter((u) => u.state === "fail");
-  const done = queue.filter((u) => u.state === "done");
-  if (!failed.length && !unfinished().length) forget(done);
-  // While something failed, a file that is picked again replaces its old entry. Phones make
-  // the user pick the whole batch again, so files that did arrive are looked up, not sent twice.
-  const take = (list, same) => list.splice(list.findIndex(same) >>> 0, 1)[0];
-  const replaced = [];
+  if (queue.every((u) => u.state === "done")) forget(queue);
   const at = Date.now();
-  const again = failed.length > 0;
-  const added = items.map(({ file, rel }, seq) => {
-    const same = (u) => u.dir === DIR_URL && u.rel === rel;
-    const old = again && (take(failed, same) || take(done, (u) => same(u) && u.size === file.size));
-    if (old) replaced.push(old);
-    return {
-      id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq, since: old?.since || at,
-      dir: DIR_URL, rel, target: old?.target, size: file.size, state: "wait", file, check: !!old, loaded: 0, attempts: 0,
-    };
-  });
-  forget(replaced);
+  const repick = queue.some((u) => u.state === "fail");
+  const added = items.map(({ file, rel }, seq) => ({
+    id: randomID(), user: DATA.user, node: DATA.node.id, owner: TAB, at, seq, since: at,
+    dir: DIR_URL, rel, size: file.size, lastModified: file.lastModified,
+    state: "wait", file, repick, loaded: 0, attempts: 0,
+  }));
   for (const u of added) {
-    if (u.target) claimed.add(targetURL(u, u.target));
     queue.push(u);
     note(u);
   }
@@ -1015,8 +1063,8 @@ function enqueue(items) {
 
 // The record of an upload is enough to look the file up on the node later.
 function recordOf(u) {
-  const { id, user, node, owner, at, seq, since, dir, rel, target, size, cause } = u;
-  return { id, user, node, owner, at, seq, since, dir, rel, target, size, state: u.state === "run" ? "wait" : u.state, cause };
+  const { id, user, node, owner, at, seq, since, dir, rel, target, size, lastModified, repick, cause } = u;
+  return { id, user, node, owner, at, seq, since, dir, rel, target, size, lastModified, repick, state: u.state === "run" ? "wait" : u.state, cause };
 }
 
 function note(u) {
@@ -1121,12 +1169,13 @@ function drawPanel() {
   return panel;
 }
 
-function drawFailures(list) {
+function drawFailures(list, paused) {
   const causes = new Map();
   for (const u of queue) {
-    if (u.state !== "fail") continue;
+    const cause = u.state === "fail" ? u.cause : paused && u.state === "wait" ? "paused" : null;
+    if (!cause) continue;
     const folder = u.dir === DIR_URL ? "" : decodeURIComponent(u.dir.slice(ROOT.length));
-    causes.set(u.cause, [...(causes.get(u.cause) || []), folder + u.rel]);
+    causes.set(cause, [...(causes.get(cause) || []), folder + u.rel]);
   }
   [...list.children].forEach((el) => causes.has(el.dataset.cause) || el.remove());
   for (const [cause, names] of causes) {
@@ -1138,7 +1187,7 @@ function drawFailures(list) {
       el.innerHTML = `<summary class="up-stat"></summary><div class="up-name"></div>`;
       list.append(el);
     }
-    $(".up-stat", el).textContent = i18nCount("upload.notSent", names.length, { reason: i18n("upload.cause." + cause) });
+    $(".up-stat", el).textContent = i18nCount("upload.notSent", names.length, { reason: i18n("upload.cause." + cause, { user: DATA.user }) });
     $(".up-name", el).textContent = names.join("\n");
   }
 }
@@ -1151,18 +1200,18 @@ function fmtLeft(seconds) {
 }
 
 // titleParts returns phrases that must not break across lines.
-function titleParts() {
+function titleParts(pending, paused) {
   const done = queue.filter((u) => u.state === "done").length;
   const failed = queue.filter((u) => u.state === "fail").length;
   const total = queue.length;
   const errors = failed ? [i18nCount("ui.errorCount", failed)] : [];
-  const pending = unfinished();
   if (!pending.length) {
     const dirs = [...new Set(queue.map((u) => u.dir))];
     const folder = dirs.length === 1 && dirs[0] !== DIR_URL
       ? [i18n("upload.toFolder", { folder: decodeURIComponent(dirs[0].slice(ROOT.length, -1)) || HOME })] : [];
     return [`${i18n("ui.uploaded")}${done}/${total}`, ...folder, ...errors];
   }
+  if (paused) return [i18n("upload.paused"), i18n("upload.done", { done, total })];
   if (reconnecting) return [i18n("upload.reconnecting"), i18n("upload.done", { done, total }), ...errors];
   if (resumed) return [i18n("upload.resuming"), i18n("upload.done", { done, total }), ...errors];
   const parts = [i18n("upload.progress", { done, total }), ...errors];
@@ -1181,14 +1230,15 @@ function drawUploads() {
     const total = queue.reduce((sum, u) => sum + u.size, 0);
     const sent = queue.reduce((sum, u) => sum + (u.state === "done" ? u.size : u.loaded), 0);
     drawEmpty();
-    $(".up-title", panel).innerHTML = titleParts().map((part) => `<span>${esc(part)}</span>`).join(" - ");
-    $(".up-total", panel).hidden = !pending.length;
+    const paused = uploadsPaused();
+    $(".up-title", panel).innerHTML = titleParts(pending, paused).map((part) => `<span>${esc(part)}</span>`).join(" - ");
+    $(".up-total", panel).hidden = paused || !pending.length;
     $(".up-total .bar > i", panel).style.width = (total ? (sent / total) * 100 : 0) + "%";
-    $("[data-retry]", panel).hidden = !queue.some((u) => u.state === "fail" && u.cause !== "lost");
+    $("[data-retry]", panel).hidden = !queue.some((u) => (u.state === "fail" && u.cause !== "lost") || (paused && u.state === "wait"));
     $("[data-stop]", panel).hidden = !pending.length;
     $("[data-hide]", panel).hidden = pending.length > 0;
     $(".up-note", panel).hidden = !pending.some((u) => u.unsaveable);
-    drawFailures($(".up-list", panel));
+    drawFailures($(".up-list", panel), paused);
   });
 }
 
@@ -1240,10 +1290,12 @@ function finishUploads() {
 }
 
 function pump() {
-  while (active < CONCURRENCY && !reconnecting && !signedOut && !otherUser) {
-    const u = queue.find((x) => x.state === "wait");
+  const running = queue.filter((x) => x.state === "run");
+  while (active < CONCURRENCY && !reconnecting && !uploadsPaused()) {
+    const u = queue.find((x) => x.state === "wait" && !running.some((other) => (x.repick || other.repick) && mayBeRepick(x, other)));
     if (!u) break;
     u.state = "run";
+    running.push(u);
     active++;
     upload(u).finally(() => {
       active--;
@@ -1297,15 +1349,18 @@ async function send(u) {
   if (isTaken(u)) return forget([u]);
   // An earlier try may have arrived: the page closed or the connection dropped before the answer.
   if ((u.check || u.target) && await onNode(u)) return;
-  u.check = true;
   u.file ||= await STORE.file(u.id).catch(() => null);
   if (!u.file) throw new Failed("lost");
+  if (!queue.includes(u) || isTaken(u)) return forget([u]);
+  if (u.repick && !u.target && await matchRepick(u)) return;
+  if (!queue.includes(u) || isTaken(u)) return forget([u]);
+  u.check = true;
   for (;;) {
     u.target ||= await freeName(u);
     if (isTaken(u)) return forget([u]);
     note(u);
     // Browsers may resend a request on their own, so "already exists" can mean this file.
-    if (await put(u) !== 409 || sameSize(u, await head(u, u.target))) return;
+    if (await put(u) !== 409 || sameSize(u, await readTarget(u, u.target))) return;
     u.target = null;
   }
 }
