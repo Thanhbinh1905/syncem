@@ -27,7 +27,7 @@
       <p class="page-note" data-note="no-scripts" hidden>{{.T "share.view.noScripts"}}</p>
       <p class="page-note" data-note="missing" role="status" hidden>{{.T "share.view.missing"}}</p>
       <p class="page-note" data-note="other-file" role="status" hidden>{{.T "share.view.otherFile"}}</p>
-      <p class="page-note" data-note="link" role="status" hidden>{{.T "share.view.link"}} <a target="_blank" rel="noopener noreferrer">{{.T "share.open"}} <b></b></a></p>
+      <p class="page-note" data-note="link" role="status" hidden>{{.T "share.view.link"}} <span class="page-link">{{.T "share.open"}} <b></b></span></p>
     </header>
     <iframe class="share-frame" src="{{.View}}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="{{.Name}}"></iframe>
   </main>

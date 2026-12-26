@@ -39,6 +39,7 @@ const (
 	resumeTTL  = 24 * time.Hour
 	secretSize = 18               // bytes: 144 bits
 	reviewTTL  = 10 * time.Minute // how long a counted view may be repeated for free
+	maxReviews = 10               // how many times it may
 	maxResumes = 100              // resume tokens kept per link; issuing one more drops the oldest
 )
 
@@ -304,6 +305,7 @@ type resume struct {
 	size, sent int64  // sent counts bytes served or reserved under the token
 	until      time.Time
 	viewed     time.Time // when a view paid for the token; such a token may start at byte 0
+	reviews    int       // free repeats of that view so far
 }
 
 func allowance(size int64) int64 { return min(size/4, 64<<20) }
@@ -367,17 +369,38 @@ func (s *Store) Resume(token, id, file string, start, n int64) bool {
 	return true
 }
 
-// Viewed tells whether the token's browser viewed the link recently enough to
-// see it again for free, and whether the download that view paid for is unused.
-func (s *Store) Viewed(token, id string) (again, owed bool) {
+// Viewed tells whether the token's browser may see this version of the file
+// again for free, and whether the download that its view paid for is unused.
+func (s *Store) Viewed(token, id, file string) (again, owed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	r := s.viewLocked(token, id, file)
+	return s.repeatable(r), r != nil && r.sent == 0
+}
+
+// Review uses up one free repeat of the view that paid for the token.
+func (s *Store) Review(token, id, file string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.viewLocked(token, id, file)
+	if !s.repeatable(r) {
+		return false
+	}
+	r.reviews++
+	return true
+}
+
+func (s *Store) viewLocked(token, id, file string) *resume {
 	s.pruneLocked()
 	r, ok := s.resumes[token]
-	if !ok || r.link != id || r.viewed.IsZero() {
-		return false, false
+	if !ok || r.link != id || r.file != file || r.viewed.IsZero() {
+		return nil
 	}
-	return s.now().Before(r.viewed.Add(reviewTTL)), r.sent == 0
+	return r
+}
+
+func (s *Store) repeatable(r *resume) bool {
+	return r != nil && r.reviews < maxReviews && s.now().Before(r.viewed.Add(reviewTTL))
 }
 
 // Sent settles a reservation of n bytes once wrote bytes went out.

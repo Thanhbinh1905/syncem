@@ -223,6 +223,28 @@ func TestSharedHTMLIsShownIsolated(t *testing.T) {
 	if res, _ := send(t, c, req{method: "GET", url: once}); res.StatusCode != 410 {
 		t.Errorf("page 10 minutes after the only view: %d", res.StatusCode)
 	}
+	c = browser(t)
+	once = share(`{"path":"/page.html","limit":1}`)
+	for i := range 12 {
+		want := 200
+		if i > 10 {
+			want = 410
+		}
+		if res, _ := send(t, c, req{method: "GET", url: once + "/?view", hdr: frame}); res.StatusCode != want {
+			t.Errorf("view %d with one cookie: %d, want %d", i+1, res.StatusCode, want)
+		}
+	}
+	c = browser(t)
+	once = share(`{"path":"/page.html","limit":1}`)
+	send(t, c, req{method: "GET", url: once + "/?view", hdr: frame})
+	if err := os.WriteFile(filepath.Join(pc.Root, "page.html"), []byte("replaced"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{once, once + "/?view", once + "/?download"} {
+		if res, body := send(t, c, req{method: "GET", url: u, hdr: frame}); res.StatusCode != 410 {
+			t.Errorf("%s after the viewed file was replaced: %d %q", strings.TrimPrefix(u, once), res.StatusCode, body)
+		}
+	}
 }
 
 func TestFolderHTMLIsShownIsolated(t *testing.T) {

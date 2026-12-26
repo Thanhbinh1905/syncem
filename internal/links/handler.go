@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"mime"
@@ -194,7 +193,7 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 	case download:
 		h.file(w, r, l, real, full)
 	case files.IsHTML(full) && r.URL.Query().Has("view"):
-		h.view(w, r, l, real, full, seen)
+		h.view(w, r, l, real, full)
 	default:
 		v := web.ShareView{Mode: "file", Name: path.Base(l.Path), Kind: kindOf(l.Path, false),
 			Size: fmtSize(e.Size), Download: base + "?download"}
@@ -327,8 +326,8 @@ func (h *Handler) folder(w http.ResponseWriter, r *http.Request, l Link, base, s
 const resumeCookie = "syncem_dl"
 
 // version names a file and the content it has now.
-func version(full string, info fs.FileInfo) string {
-	return fmt.Sprintf("%s|%d|%d", full, info.Size(), info.ModTime().UnixNano())
+func version(full string, size int64, modified time.Time) string {
+	return fmt.Sprintf("%s|%d|%d", full, size, modified.UnixNano())
 }
 
 // file sends one file as an attachment. A GET counts once against the limit and
@@ -341,7 +340,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request, l Link, real, ful
 	}
 	defer f.Close()
 	if r.Method == http.MethodGet {
-		version := version(full, info)
+		version := version(full, info.Size(), info.ModTime())
 		start, n := byteRange(r.Header.Get("Range"), info.Size())
 		d := &download{ResponseWriter: w, h: h, r: r, l: l, path: full, version: version, size: info.Size(), n: n, base: w.Header().Clone()}
 		for _, c := range r.Cookies() {
