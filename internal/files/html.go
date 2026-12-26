@@ -102,7 +102,10 @@ func tabLink(t html.Token, raw []byte) []byte {
 	return []byte(t.String())
 }
 
-const headSize = 64 << 10 // how much of a page is searched for its charset and doctype
+const (
+	headSize    = 64 << 10 // how much of a page is searched for its charset
+	doctypeSize = 1 << 20  // how much of a page is searched for the end of its doctype
+)
 
 // framed is the page as UTF-8 with insert added right after its doctype, as
 // anything before the doctype would switch the browser to quirks mode.
@@ -120,12 +123,13 @@ func framed(page io.Reader, insert string) (io.Reader, error) {
 	if bom, _ := text.Peek(3); string(bom) == "\ufeff" {
 		_, _ = text.Discard(3)
 	}
-	if head, err = text.Peek(headSize); err != nil && err != io.EOF {
+	var start bytes.Buffer
+	end, err := doctypeEnd(io.TeeReader(text, &start))
+	if err != nil {
 		return nil, err
 	}
-	doctype := bytes.Clone(head[:doctypeEnd(head)])
-	_, _ = text.Discard(len(doctype))
-	return io.MultiReader(bytes.NewReader(doctype), strings.NewReader(insert), text), nil
+	doctype := bytes.NewReader(start.Next(end))
+	return io.MultiReader(doctype, strings.NewReader(insert), &start, text), nil
 }
 
 // charsetOf names the encoding a page declares in a byte order mark or a meta
@@ -169,18 +173,23 @@ func charsetOf(head []byte) string {
 	}
 }
 
-// doctypeEnd is the offset just after the page's doctype, or 0 without one.
-func doctypeEnd(head []byte) int {
-	z := html.NewTokenizer(bytes.NewReader(head))
-	for end := 0; ; {
+// doctypeEnd is the offset just after the page's doctype, or 0 without one in
+// the first doctypeSize bytes.
+func doctypeEnd(page io.Reader) (int, error) {
+	z := html.NewTokenizer(page)
+	z.SetMaxBuf(doctypeSize)
+	for end := 0; end < doctypeSize; {
 		t := z.Next()
 		end += len(z.Raw())
 		switch {
 		case t == html.DoctypeToken:
-			return end
+			return end, nil
 		case t == html.CommentToken, t == html.TextToken && len(bytes.TrimSpace(z.Raw())) == 0:
+		case t == html.ErrorToken && z.Err() != io.EOF && z.Err() != html.ErrBufferExceeded:
+			return 0, z.Err()
 		default:
-			return 0
+			return 0, nil
 		}
 	}
+	return 0, nil
 }

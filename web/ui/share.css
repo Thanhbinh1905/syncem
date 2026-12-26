@@ -60,7 +60,8 @@
 .share-warning { flex-basis: 100%; margin: 0; font-size: 15px; line-height: 1.2; color: var(--text-2); }
 .share-bar .go { flex: none; height: 44px; margin: 0; padding: 0 16px; font-size: 19px; text-decoration: none; }
 .page-note { flex-basis: 100%; margin: 0; font-size: 15px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-.page-note a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.page-link { position: relative; display: inline-block; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.page-link iframe { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); border: 0; color-scheme: light; }
 .share-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; color-scheme: light; }
 @media (max-width: 480px) { .share-bar .thumb { display: none; } }
 @media (max-width: 359px) {

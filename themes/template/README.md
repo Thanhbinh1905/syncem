@@ -202,7 +202,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.actionbar`, `.pick-hint`, `#new-folder`, `#upload`, `#save` | bottom buttons, with a hint above them on iPhone and iPad |
 | `.dropzone`, `.dropzone-inner` | drag and drop overlay |
 | `.viewer`, `.viewer-bar`, `.polaroid`, `.viewer-hint` | photo and video viewer |
-| `.page-viewer`, `.viewer-warning`, `.page-note`, `.page-status`, `.share-frame` | the viewer while it shows an HTML file: the line that warns about passwords, notes about the page, the loading and error message, and the frame that shows the file |
+| `.page-viewer`, `.viewer-warning`, `.page-note`, `.page-link`, `.page-status`, `.share-frame` | the viewer while it shows an HTML file: the line that warns about passwords, notes about the page, the link a note offers, the loading and error message, and the frame that shows the file |
 | `.editor textarea` | text editor |
 
 `.thumb` sets two custom properties of its own, `--c` (the icon's color, used as `color`) and `--bg` (its background; this `--bg` applies inside `.thumb` only). Override them on `.thumb` for generic files and on `.thumb.dir` and the other types. Photos and videos with a preview show an `<img>` that covers the thumb. `.row-main:focus-visible` is the row with keyboard focus.
@@ -246,7 +246,7 @@ These class names are a stable contract: syncem keeps them across releases of sc
 | `.share-item`, `.share-name`, `.share-meta`, `.thumb` | the shared file, its size and its type icon (`.thumb.dir`, `.img`, `.vid`, `.doc`, `.zip`, `.aud`) |
 | `.share-crumbs`, `.share-list`, `.share-row`, `.share-main`, `.icon-btn` | folder listing: path, rows, the link that opens a row, its download button |
 | `.share-note` | expiry and downloads left |
-| `.share-bar`, `.share-warning`, `.page-note`, `.share-frame` | shared HTML file: the bar with name, size and download button, the line that warns about passwords, notes about the page, and the frame that shows the file |
+| `.share-bar`, `.share-warning`, `.page-note`, `.page-link`, `.share-frame` | shared HTML file: the bar with name, size and download button, the line that warns about passwords, notes about the page, the link a note offers, and the frame that shows the file |
 
 ## Icons
 

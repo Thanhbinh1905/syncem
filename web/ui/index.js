@@ -801,7 +801,7 @@ function showPage(p) {
       ${note("no-scripts", i18n("share.view.noScripts"))}
       ${note("missing", i18n("share.view.missing"))}
       ${note("other-file", i18n("share.view.otherFile"))}
-      ${note("link", `${i18n("share.view.link")} <a target="_blank" rel="noopener noreferrer">${i18n("share.open")} <b></b></a>`)}
+      ${note("link", `${i18n("share.view.link")} <span class="page-link">${i18n("share.open")} <b></b></span>`)}
     </div>
     <div class="viewer-body"></div>`;
   v.className = "viewer page-viewer";
@@ -884,7 +884,7 @@ function restorePage() {
 }
 addEventListener("popstate", restorePage);
 addEventListener("message", (event) => {
-  if (pageOpen && event.data?.close && event.source === $(".share-frame")?.contentWindow) closePage();
+  if (pageOpen && event.data?.close && [".share-frame", ".page-link iframe"].some((s) => $(s)?.contentWindow === event.source)) closePage();
 });
 
 /* ---------- uploads ---------- */

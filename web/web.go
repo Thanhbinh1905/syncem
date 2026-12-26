@@ -350,9 +350,10 @@ func localizeHTML(page []byte, lang string) []byte {
 
 // PageCSP keeps every page, and the theme it wears, to this origin: styles,
 // fonts and images come from syncem itself. Pages measure other nodes'
-// addresses, so connections may go anywhere.
+// addresses, so connections may go anywhere. share-view.js frames a data: URL,
+// which never has this origin.
 const PageCSP = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
-	"connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+	"connect-src 'self' https: http:; frame-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 func writeHTML(w http.ResponseWriter, status int) { writePage(w, status, PageCSP) }
 
